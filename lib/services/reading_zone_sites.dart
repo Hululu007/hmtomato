@@ -25,6 +25,22 @@ import 'zone_source_gate.dart';
 /// 占一个可选项；持久化里选中它等价于无选择（存取时互相转换）。
 const readingZoneMergedSiteId = '__merged__';
 
+/// 内置区里的 jar 听书站（2026-12-03 用户令「飞卢听书怎么没有内置
+/// 进来」）：站点库把这几个站的 kind 记成 jarImport，按区判据只
+/// 进「导入区」——用户要它在听书区的内置区里直接看到。
+///
+/// id 与站点库登记行（`stations.site_id`）逐字一致，消费端照旧按
+/// 登记表把该 id 解析成 jar 源，这里只改它出在哪一组，不动取数。
+/// 成人站不在此列（成人区照旧按境界锁走导入区那一套）。
+const List<({String id, String name, ReadingZone zone})>
+builtinJarReadingStations = [
+  (
+    id: 'jar:zakatv:go_tingshu',
+    name: '飞卢听书',
+    zone: ReadingZone.audio,
+  ),
+];
+
 /// 阅读区站表（纯函数，可单测）：「多源合并」默认项 + 本区内置
 /// 核心站（内置区）+ 本区导入源（导入区），只列本区源，跨区源
 /// 不串入。
@@ -77,6 +93,16 @@ List<SiteGridEntry> readingZoneSiteEntries(
       name: coreReadingSiteNames[id] ?? id,
       zone: SiteGridZone.builtin,
       group: coreAdultReadingSiteIds.contains(id) ? adultGroup : plainGroup,
+    ));
+  }
+  for (final entry in builtinJarReadingStations) {
+    if (entry.zone != zone) continue;
+    if (!seen.add(entry.id)) continue;
+    entries.add((
+      id: entry.id,
+      name: entry.name,
+      zone: SiteGridZone.builtin,
+      group: plainGroup,
     ));
   }
   for (final entry in customEntries) {

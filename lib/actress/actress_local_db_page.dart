@@ -73,6 +73,9 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
   String _mainPath = '';
   int? _mainSize;
 
+  /// 多库时当前看的是哪一个（只存路径；默认第一个）。
+  String? _selectedPath;
+
   @override
   void initState() {
     super.initState();
@@ -125,14 +128,6 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     if (bytes == null || bytes <= 0) return '';
     final mb = bytes / (1024 * 1024);
     return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} MB';
-  }
-
-  String _mountedAtText(int ms) {
-    if (ms <= 0) return '';
-    final at = DateTime.fromMillisecondsSinceEpoch(ms);
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${at.year}-${two(at.month)}-${two(at.day)} '
-        '${two(at.hour)}:${two(at.minute)}';
   }
 
   Future<String?> _pickDbFile() async {
@@ -200,20 +195,6 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     await _refresh();
   }
 
-  void _openMounted(MountedLibraryEntry entry) {
-    unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => MountedLibraryPage(
-            entry: entry,
-            repository: widget.repository,
-            store: widget.store,
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openManage() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -238,196 +219,180 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
+  MountedLibraryEntry? get _activeEntry {
+    if (_entries.isEmpty) return null;
+    final selected = _selectedPath;
+    if (selected != null) {
+      for (final entry in _entries) {
+        if (entry.path == selected) return entry;
+      }
+    }
+    return _entries.first;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final active = _activeEntry;
     return Scaffold(
       backgroundColor: Neon.bg,
       appBar: AppBar(
         backgroundColor: Neon.bg,
         foregroundColor: Neon.text,
         elevation: 0,
-        title: const Text('本地数据库', style: TextStyle(fontSize: 17)),
+        // 2026-12-03 用户令：本页不显示「本地数据库」标题。
+        title: const SizedBox.shrink(),
+        actions: [_menuButton()],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-        children: [
-          _mainLibraryCard(),
-          const SizedBox(height: 14),
-          _mountCard(),
-        ],
-      ),
-    );
-  }
-
-  /// 女优主库卡：当前生效的那一份，只读呈现 + 进管理页。
-  Widget _mainLibraryCard() {
-    final name = _mainPath.isEmpty ? '' : path.basename(_mainPath);
-    final size = _sizeText(_mainSize);
-    return Container(
-      key: const ValueKey('local-db-main-card'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Neon.surface,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '女优主库',
-            style: TextStyle(
-              color: Neon.text,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          if (_loading)
-            const Text(
-              '正在读库…',
-              style: TextStyle(color: Neon.textDim, fontSize: 12),
-            )
-          else if (_mainPath.isEmpty)
-            const Text(
-              '还没激活女优库：进数据库管理导入 .sql / .sql.gz / .db，'
-              '导入成功即激活。',
-              style: TextStyle(color: Neon.textDim, fontSize: 12),
-            )
-          else ...[
-            Text(
-              size.isEmpty ? name : '$name（$size）',
-              key: const ValueKey('local-db-main-name'),
-              style: const TextStyle(color: Neon.cyan, fontSize: 13),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _mainPath,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Neon.textFaint, fontSize: 11),
-            ),
-          ],
-          const SizedBox(height: 10),
-          OutlinedButton(
-            key: const ValueKey('local-db-manage'),
-            onPressed: _busy ? null : () => unawaited(_openManage()),
-            child: const Text('数据库管理（导入 / 激活 / 删除）'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 挂载库卡：另挂的 .db 全列在这儿（2026-12-03 用户令：
-  /// 「把挂载的 db 在新增的本地数据库界面显示」）。
-  Widget _mountCard() {
-    return Container(
-      key: const ValueKey('local-db-mount-card'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Neon.surface,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                '挂载库',
-                style: TextStyle(
-                  color: Neon.text,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                _entries.isEmpty ? '' : '${_entries.length} 个',
-                style: const TextStyle(color: Neon.textDim, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            '另外挂的 .db 只登记路径直读，不搬数据；点开按分类看标题、'
-            '封面，能播。和女优库分开，不进女优名单与搜索。',
-            style: TextStyle(color: Neon.textDim, fontSize: 12),
-          ),
-          if (_entries.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 10),
-              child: Text(
-                '还没有挂载库。下面「添加挂载库」选一份 .db 就行；'
-                'MYTV/db 里的 .db 走一键导入会自动挂上。',
-                key: ValueKey('local-db-mount-empty'),
-                style: TextStyle(color: Neon.textFaint, fontSize: 12),
-              ),
-            )
-          else
-            for (final entry in _entries) ...[
-              const SizedBox(height: 10),
-              _mountRow(entry),
-            ],
-          const SizedBox(height: 12),
-          OutlinedButton(
-            key: const ValueKey('local-db-mount-add'),
-            onPressed: _busy ? null : () => unawaited(_addMount()),
-            child: const Text('添加挂载库（选 .db 文件）'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mountRow(MountedLibraryEntry entry) {
-    final size = _sizeText(entry.sizeBytes);
-    final mountedAt = _mountedAtText(entry.mountedAtMs);
-    return Container(
-      key: ValueKey('local-db-mount-${entry.path}'),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Neon.surfaceHigh,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => _openMounted(entry),
-                  child: Text(
-                    entry.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Neon.cyan, fontSize: 13),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : active == null
+          ? _emptyState()
+          : Column(
+              children: [
+                if (_entries.length > 1) _switcherBar(active),
+                // 进页就是分类条＋封面网格，不再二次跳转
+                // （2026-12-03 用户令）。
+                Expanded(
+                  child: MountedLibraryBrowser(
+                    key: ValueKey('local-db-browser-${active.path}'),
+                    entry: active,
+                    repository: widget.repository,
+                    store: widget.store,
                   ),
                 ),
-              ),
-              TextButton(
-                key: ValueKey('local-db-unmount-${entry.path}'),
-                onPressed: _busy ? null : () => unawaited(_unmount(entry)),
-                child: const Text('取消挂载', style: TextStyle(fontSize: 12)),
-              ),
+              ],
+            ),
+    );
+  }
+
+  /// 右上角菜单：添加 / 管理 / 取消挂载 / 切换库，都收在这
+  /// 一颗里，页面上不出标题、不出库名。
+  Widget _menuButton() {
+    return PopupMenuButton<String>(
+      key: const ValueKey('local-db-menu'),
+      enabled: !_busy,
+      icon: const Icon(Icons.more_vert),
+      tooltip: '更多',
+      onSelected: (value) {
+        if (value == 'add') {
+          unawaited(_addMount());
+        } else if (value == 'manage') {
+          unawaited(_openManage());
+        } else if (value == 'unmount') {
+          final active = _activeEntry;
+          if (active != null) unawaited(_unmount(active));
+        } else if (value.startsWith('switch:')) {
+          setState(() => _selectedPath = value.substring('switch:'.length));
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem<String>(
+          value: 'add',
+          child: Text('添加挂载库（选 .db 文件）'),
+        ),
+        PopupMenuItem<String>(
+          value: 'manage',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('数据库管理（导入 / 激活 / 删除）'),
+              if (_mainPath.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '女优主库：${path.basename(_mainPath)}'
+                    '${_sizeText(_mainSize).isEmpty ? '' : '（${_sizeText(_mainSize)}）'}',
+                    style: const TextStyle(
+                      color: Neon.textDim,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
             ],
           ),
-          Text(
-            [
-              if (size.isNotEmpty) size,
-              if (mountedAt.isNotEmpty) '挂载于 $mountedAt',
-            ].join('  ·  '),
-            style: const TextStyle(color: Neon.textDim, fontSize: 11),
+        ),
+        if (_entries.isNotEmpty)
+          const PopupMenuItem<String>(
+            value: 'unmount',
+            child: Text('取消挂载当前库'),
           ),
-          const SizedBox(height: 2),
-          Text(
-            entry.path,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Neon.textFaint, fontSize: 11),
-          ),
+        for (final entry in _entries)
+          if (entry.path != _activeEntry?.path)
+            PopupMenuItem<String>(
+              value: 'switch:${entry.path}',
+              child: Text('切换到 ${entry.name}'),
+            ),
+      ],
+    );
+  }
+
+  /// 挂了多个库时才出这一条细胶囊行，用来换库（库名只在这里
+  /// 出现，单库时不显示）。
+  Widget _switcherBar(MountedLibraryEntry active) {
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        children: [
+          for (final entry in _entries)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(entry.name),
+                selected: entry.path == active.path,
+                onSelected: (_) =>
+                    setState(() => _selectedPath = entry.path),
+                labelStyle: const TextStyle(fontSize: 12),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  /// 一个库都没有时的空态：只给两条路（挂一个 / 进管理导入），
+  /// 不放标题卡片。
+  Widget _emptyState() {
+    return Center(
+      key: const ValueKey('local-db-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.storage_rounded, color: Neon.textDim, size: 40),
+            const SizedBox(height: 14),
+            const Text(
+              '还没有挂载库',
+              style: TextStyle(
+                color: Neon.text,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '挂一份 .db 进来，这里就直接按分类铺标题和封面，能播；'
+              '不搬数据，只登记路径直读。',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Neon.textDim, fontSize: 12),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              key: const ValueKey('local-db-mount-add'),
+              onPressed: _busy ? null : () => unawaited(_addMount()),
+              child: const Text('添加挂载库（选 .db 文件）'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const ValueKey('local-db-manage'),
+              onPressed: _busy ? null : () => unawaited(_openManage()),
+              child: const Text('数据库管理（导入 / 激活 / 删除）'),
+            ),
+          ],
+        ),
       ),
     );
   }

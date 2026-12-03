@@ -1773,7 +1773,9 @@ class _LivePageState extends State<LivePage> {
     if (_channels.isEmpty) {
       return LiveStatusPanel(
         title: _group == _favouritesId ? '还没有收藏频道' : '没有可用频道',
-        message: _group == _favouritesId ? '播放时点星标即可加入收藏。' : '可以切换其他分类或直播源。',
+        message: _group == _favouritesId
+            ? '频道格长按即可收藏，或起播后点画面上的星标。'
+            : '可以切换其他分类或直播源。',
         icon: Icons.live_tv_rounded,
       );
     }
@@ -1892,22 +1894,53 @@ class _LivePageState extends State<LivePage> {
     if (index >= visible.length) return const SizedBox(height: 48);
     final channel = visible[index];
     final selected = identical(channel, current);
+    final favourite = _store.isFavourite(channel.key);
     return InkWell(
       key: ValueKey('live-channel-$index'),
       onTap: () {
         final original = _channels.indexOf(channel);
         if (original >= 0) _selectChannel(original);
       },
+      // 2026-12-03 用户令「直播要添加频道收藏功能」：频道格直接长按
+      // 就能收藏/取消收藏，不用先切到那个频道再点画面上的星标。
+      onLongPress: () => unawaited(_toggleChannelFavourite(channel)),
       // 频道格只剩频道名一个 Text：源名不重复显示（源名只在切换
-      // 弹窗与报错标题里出现；2026-11-24 用户令）。
+      // 弹窗与报错标题里出现；2026-11-24 用户令）。已收藏的格名
+      // 前挂一颗金星，收藏态在列表里一眼可见。
       child: _gridCell(
         selected: selected,
-        child: Text(
-          channel.title,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _gridCellText(selected),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (favourite) ...[
+              const Icon(Icons.star_rounded, size: 13, color: moyiGold),
+              const SizedBox(width: 2),
+            ],
+            Flexible(
+              child: Text(
+                channel.title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _gridCellText(selected),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 频道格长按收藏/取消收藏（列表内直接收藏，不必先起播）。
+  Future<void> _toggleChannelFavourite(LiveChannel channel) async {
+    final wasFavourite = _store.isFavourite(channel.key);
+    await _store.toggleFavourite(channel);
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 1),
+        content: Text(
+          wasFavourite ? '已取消收藏：${channel.title}' : '已收藏：${channel.title}',
         ),
       ),
     );

@@ -574,10 +574,17 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             children: [
               _coreAction('本地导入', _importCoreFromFile),
               const SizedBox(width: 6),
-              if (state.source == CoreLibrarySource.imported)
-                _coreAction('恢复内置', _restoreBundledCore),
-              if (state.source == CoreLibrarySource.imported)
-                const SizedBox(width: 6),
+              // 2026-12-03 用户令「换了内核想换回原来内核怎么搞」：
+              // 换回内置这颗**常显**——不管现在用的是内置还是导入核，
+              // 都摆在明面上（已经是内置时点一下只回一句提示），
+              // 不让人换了核之后找不到回头路。
+              _coreAction(
+                state.source == CoreLibrarySource.imported
+                    ? '换回内置核心'
+                    : '已是内置核心',
+                _restoreBundledCore,
+              ),
+              const SizedBox(width: 6),
               _coreAction('市场源', _editCoreSource),
               const Spacer(),
               IconButton(
@@ -828,6 +835,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
 
   Future<void> _restoreBundledCore() async {
     if (_coreBusyVersion.isNotEmpty) return;
+    if (_core.currentState.source != CoreLibrarySource.imported) {
+      _toast('当前用的就是内置核心，不用换');
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => _XpConfirmDialog(
