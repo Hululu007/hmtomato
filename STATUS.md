@@ -382,3 +382,39 @@
   sha256 `726ada9bb1b4c2b9f38e3a4b9110e74cae9708d45ef5d5739153e40e38de2395`
 - `output/SHA256SUMS-2026.12.16.txt`
 - 签名证书 SHA-256 `0e8a2779…415b`，与前几版同一把 → 覆盖安装
+
+## 2026.12.20（20261220）—— 内核外置 + 市场换核
+
+**内核拆出去了**：产物、源码、校验、市场索引搬到独立仓库
+`hoyittvggfh45/fqapi-core`（tag v2026.12.20）。主仓留 `prebuilt/core/`
+一份可用产物，`scripts/stage_core.sh` 可把它铺进 jniLibs（不装 Rust 也能出包）。
+
+**换核走现成的插件市场**（不再单独开设置页）：
+- 分类条新增固定分类「内核」，位置：全部插件 → 内核 → 影视 → …
+- 当前核心卡：来源（内置/导入）+ 版本 + 待重启标记 + 本机架构
+- 版本行：「换用」= 下载 → sha256 → ELF 头 → 架构 → FRB 符号 → content-hash → 落盘
+- 底部：本地导入 / 恢复内置（仅导入态）/ 市场源 / 刷新
+- 下载直连不通自动换镜像（jsDelivr ↔ GitHub raw）
+
+**启动链**（lib/services/backend_transport.dart）：
+- `_defaultRuntimeInit` 先 `prepareForStartup()`；导入核存在则
+  `ExternalLibrary.open(导入路径)`，否则 `RustLib.init()`
+- 导入核初始化失败 → `rollBackImportedCore()` → 当场用内置核重试一次
+- `backend_service` 健康检查通过后 `markStartupHealthy()`；没通过则 journal
+  保持 attempting，下次启动自动删导入核并回滚（manager 原有机制）
+
+**Android**：`CoreRestartActivity`（独立进程 `:core_restart`，300ms 杀主进程
+→ 300ms 拉回 MainActivity）+ MainActivity `fqapp/core_restart` 通道 +
+manifest 注册。前后台交接，不在后台硬 kill。
+
+**验证**：
+- `flutter analyze` 全量 0 error / 0 warning（103 info 全为历史风格提示）
+- `flutter test`：backend 四件套 + 插件市场 + idj 存储 69/69 全过；
+  新增 `test/core_market_parse_test.dart` 11/11（索引解析 / 架构挑包 / 镜像互换）
+- 产物：`core/` 三 ABI 经 `verify-core.py` 全 OK（ELF 机器码 + FRB 符号）
+- 线上 manifest 两条通道 200（raw + jsDelivr），产物 HEAD content-length 与清单一致
+- 包内核对：versionCode 20261220 / 2026.12.20、label 鸿蒙番茄、三 ABI
+  libfqapi_core.so 齐、CoreRestartActivity 已注册（:core_restart）、
+  新文案（内核/市场源/换用/恢复内置/正在校验/换核没成功）均在 libapp.so
+- 签名 SHA-256 `0e8a2779…415b`（与 12.19 同一把，可覆盖安装）
+- **真机未验**（换核重启、下载安装整链需真机点一遍）
