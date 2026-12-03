@@ -46,6 +46,8 @@ import '../widgets/series_detail/series_detail_theme.dart';
 import '../widgets/series_detail/series_detail_top_bar.dart';
 import '../widgets/series_detail/film_inline_player.dart';
 import '../widgets/series_detail/film_stills_gallery.dart';
+import '../watch_party/watch_party_launch_sheet.dart';
+import '../watch_party/watch_party_protocol.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'detail_page.dart' show openBookDetail;
 import 'kernel_player_page.dart' show KernelPlayerPage;
@@ -1334,9 +1336,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       if (reservedError == null || !mounted) return;
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(error)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
 
   /// 预约登记（组件 onReserveChanged 同步过来）：只活在本
@@ -1553,6 +1553,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                   ),
                   const SizedBox(height: 12),
                   _followButton(),
+                  const SizedBox(height: 8),
+                  _watchPartyButton(),
                   // 信息卡（番号补全）：站源卡片之后、选集之前；
                   // 整卡无任何行时不画。
                   ..._filmInfoCardBlock(),
@@ -1792,7 +1794,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
             const Text(
               '这个番号在女优库里挂有磁力，点按任意一条复制链接；'
               '要走 115 网盘播放，去演员库打开这部作品。',
-              style: TextStyle(fontSize: 12, height: 1.5, color: Colors.white54),
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: Colors.white54,
+              ),
             ),
             for (var i = 0; i < magnets.length; i++)
               InkWell(
@@ -1800,9 +1806,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: magnets[i]));
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('磁力链接已复制')),
-                  );
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('磁力链接已复制')));
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -2056,6 +2062,62 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
           onPressed: _toggleShelf,
         );
       },
+    );
+  }
+
+  /// 「一起看」：用本片剧集清单开房 / 进房。房主这边本地起播并广播
+  /// 地址与进度，客人跟着走；剧集没取流时房间页按需向站点取。
+  Widget _watchPartyButton() {
+    return SizedBox(
+      height: 42,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('film-detail-watch-party'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            unawaited(
+              WatchPartyLaunchSheet.openRoom(
+                context,
+                seriesTitle: _titleText,
+                tab: '短剧',
+                startIndex: _currentIndex,
+                contentLoader: widget.contentLoader,
+                tracks: <WatchPartyTrack>[
+                  for (final Chapter chapter in _episodes)
+                    WatchPartyTrack(
+                      title: chapter.title,
+                      itemId: chapter.itemId,
+                    ),
+                ],
+              ),
+            );
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: moyiPurple.withValues(alpha: 0.55)),
+              color: Colors.white.withValues(alpha: 0.04),
+            ),
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: const <Widget>[
+                Icon(Icons.theater_comedy_rounded, size: 17, color: moyiPurple),
+                SizedBox(width: 6),
+                Text(
+                  '一起看',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

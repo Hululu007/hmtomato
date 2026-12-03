@@ -14,6 +14,8 @@ import '../../services/native_player.dart';
 import '../../services/pip_window.dart';
 import '../../services/player_history.dart';
 import '../../services/shell_proxy_url.dart';
+import '../../watch_party/watch_party_launch_sheet.dart';
+import '../../watch_party/watch_party_protocol.dart';
 
 /// 影视区详情页顶部的内联播放器：照火蚁TV播放详情页的版式。
 ///
@@ -382,7 +384,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
 
   Future<void> _cycleRate() async {
     final current = _session.rate.value;
-    final next = _speedSteps[( _speedSteps.indexOf(current) + 1) % _speedSteps.length];
+    final next =
+        _speedSteps[(_speedSteps.indexOf(current) + 1) % _speedSteps.length];
     await _session.selectRate(next);
     _showControlsTemporarily();
   }
@@ -404,10 +407,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ListTile(
-              title: Text('画质'),
-              dense: true,
-            ),
+            const ListTile(title: Text('画质'), dense: true),
             for (final variant in variants)
               ListTile(
                 title: Text(variant.name),
@@ -450,10 +450,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
           value: PlaybackOrientationMode.landscape,
           child: Text('横屏全屏'),
         ),
-        PopupMenuItem(
-          value: PlaybackOrientationMode.auto,
-          child: Text('跟随系统'),
-        ),
+        PopupMenuItem(value: PlaybackOrientationMode.auto, child: Text('跟随系统')),
       ],
     ).then((mode) {
       if (mode == null || !mounted) return;
@@ -532,8 +529,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     if (width <= 0) return;
     final total = _session.duration.value.inMilliseconds.toDouble();
     setState(
-      () => _scrubMs = (details.localPosition.dx / width).clamp(0.0, 1.0) *
-          total,
+      () =>
+          _scrubMs = (details.localPosition.dx / width).clamp(0.0, 1.0) * total,
     );
   }
 
@@ -696,9 +693,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
               height: 44,
               child: CircularProgressIndicator(
                 strokeWidth: 3,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Color(0xFFFF6B4A),
-                ),
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF6B4A)),
               ),
             ),
             if (episode != null) ...[
@@ -831,6 +826,24 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     );
   }
 
+  /// 「推送到一起看」：用当前这部的剧集清单开房，房主这边本地起播并广播
+  /// 地址与进度，客人跟着走。剧集没取流时房间页会按需向站点取。
+  void _openWatchParty() {
+    unawaited(
+      WatchPartyLaunchSheet.openRoom(
+        context,
+        seriesTitle: widget.title,
+        tab: '短剧',
+        startIndex: widget.episodeIndex,
+        contentLoader: widget.contentLoader,
+        tracks: <WatchPartyTrack>[
+          for (final Chapter chapter in widget.episodes)
+            WatchPartyTrack(title: chapter.title, itemId: chapter.itemId),
+        ],
+      ),
+    );
+  }
+
   Widget _topBar() {
     return Positioned(
       top: 0,
@@ -867,11 +880,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
             _barButton(
               key: const ValueKey('film-inline-watchroom'),
               tooltip: '推送到一起看',
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('一起看房间还没做好')),
-                );
-              },
+              onPressed: _openWatchParty,
               icon: Icons.home_rounded,
             ),
             _barButton(
@@ -899,9 +908,9 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
         key: const ValueKey('film-inline-core'),
         borderRadius: BorderRadius.circular(10),
         onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('当前播放器：原生 ExoPlayer')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('当前播放器：原生 ExoPlayer')));
         },
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
@@ -953,7 +962,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
               children: [
                 _pillButton(
                   key: const ValueKey('film-inline-speed'),
-                  label: '${rate.toStringAsFixed(rate.truncateToDouble() == rate ? 1 : 2)}x',
+                  label:
+                      '${rate.toStringAsFixed(rate.truncateToDouble() == rate ? 1 : 2)}x',
                   tooltip: '倍速',
                   onPressed: _cycleRate,
                 ),
