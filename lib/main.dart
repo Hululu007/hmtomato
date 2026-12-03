@@ -1161,7 +1161,7 @@ class _RootShellState extends State<RootShell>
                   onSwitchToVideo: () => _flipToTab(3),
                 ),
                 const HomePage(),
-                const DramaPage(),
+                DramaPage(active: index == 2),
                 _actressLibraryTab(),
                 const LivePage(),
                 LibraryPage(
@@ -1334,7 +1334,7 @@ class _RootShellState extends State<RootShell>
               HomePage(
                 scrollController: _homeScroll,
               ),
-              const DramaPage(),
+              DramaPage(active: _index == 2),
               _actressLibraryTab(),
               const LivePage(),
               // 空书架上的「去书城找书」切回首页 tab；收藏空态的「找短剧」

@@ -498,6 +498,13 @@ class HomeNotifier extends Notifier<HomeState> {
   /// 都与顺序无关，不重不漏。首页实例保持关闭、原序不动。
   final bool shuffleOnLoad;
 
+  /// 是否用落地缓存续接上次停留的那张卡（`HomeFeedCache`）。
+  ///
+  /// 短剧页实例关掉它（用户 2026-12-18 令：每次进去都要随机，不能接着
+  /// 上次的顺序播）。关掉后 [load] 一律当整页替换处理，快照既不播种
+  /// 列表也不参与去重，随机洗牌就直接决定首卡。
+  final bool resumeFeedCache;
+
   /// 洗牌种子来源（测试缝）：缺省用系统随机源，每次 [load] 新起一个
   /// [Random]；测试注入固定/序列种子即可断言两次打开顺序不同。
   final int Function()? _shuffleSeedSource;
@@ -531,6 +538,7 @@ class HomeNotifier extends Notifier<HomeState> {
     this.usesLocalTabs = false,
     this.panTabEnabled = false,
     this.shuffleOnLoad = false,
+    this.resumeFeedCache = true,
     int Function()? shuffleSeedSource,
   }) : _feedCache = feedCache ?? HomeFeedCache.instance,
        _shuffleSeedSource = shuffleSeedSource, // ignore: prefer_initializing_formals
@@ -659,7 +667,9 @@ class HomeNotifier extends Notifier<HomeState> {
     }
     // Stale-while-revalidate: show the last rendered cards while the network
     // refresh runs. The cursors stay reset, so the response replaces page one.
-    final snapshot = manualRefresh ? null : _feedCache?.load(tabIndex);
+    final snapshot = (manualRefresh || !resumeFeedCache)
+        ? null
+        : _feedCache?.load(tabIndex);
     if (snapshot != null) {
       final resumeIndex = snapshot.lastVid == null
           ? -1
@@ -1645,5 +1655,8 @@ final dramaProvider = NotifierProvider<HomeNotifier, HomeState>(
     // 短剧区每次打开随机显示（用户 2026-11-29 令）：只这个实例开，
     // 首页与最近/收藏（本地源、不经 feed）都不受影响。
     shuffleOnLoad: true,
+    // 不续接落地缓存里上次停留的那张卡：短剧区每次进去都要随机洗牌
+    // 决定首卡，接着上次的顺序播就是用户反馈的「老按顺序来」。
+    resumeFeedCache: false,
   ),
 );

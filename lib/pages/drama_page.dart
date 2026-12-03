@@ -314,6 +314,7 @@ class DramaPage extends ConsumerStatefulWidget {
     this.seriesCommentLoader,
     this.adultMixLoader,
     this.bottomInset,
+    this.active = true,
   });
 
   /// Test seams. The official feed plays the on-screen card inline and still
@@ -353,6 +354,14 @@ class DramaPage extends ConsumerStatefulWidget {
 
   /// 底部避让间距（主界面悬浮液态玻璃底栏），null 时按 context 动态计算。
   final double? bottomInset;
+
+  /// 这一页当前是不是壳层选中的那个底栏分区。
+  ///
+  /// 壳层用保活的 [LazyIndexedStack]，切走再切回来不会重建 State，`initState`
+  /// 只跑一次。短剧区要「每次进去都重新随机一批」（用户 2026-12-18 令），
+  /// 只能靠这个由假变真的那一刻触发——见 [_DramaPageState._shuffleOnEnter]。
+  /// 孤立使用（测试、桌面单独挂载）时缺省为 true，永远算可见。
+  final bool active;
 
   @override
   ConsumerState<DramaPage> createState() => _DramaPageState();
@@ -616,6 +625,28 @@ class _DramaPageState extends ConsumerState<DramaPage>
       if (mounted) unawaited(_loadChannels());
       if (mounted) _showGuide();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant DramaPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 从别的底栏分区切回短剧区：重新随机一批，从第一张随机卡起播。
+    if (!oldWidget.active && widget.active) _shuffleOnEnter();
+  }
+
+  /// 重新挑一批随机卡（用户 2026-12-18 令：进去就要随机播放，不接上次顺序）。
+  ///
+  /// 走 `manualRefresh`：整页替换、重置游标、新起一轮洗牌随机源，落地缓存也
+  /// 不参与——短剧 provider 本身关了 `resumeFeedCache`，两条一起保证首卡每次
+  /// 都不一样。换一批的同时把页码收回第一张、停掉旧播放器，免得旧卡的声音
+  /// 盖在新卡上。
+  void _shuffleOnEnter() {
+    if (!_current.isFeed) return;
+    setState(() => _screenIndex = 0);
+    if (_pages.hasClients) _pages.jumpToPage(0);
+    unawaited(_inline.releaseAll());
+    unawaited(_loadAdultMix(force: true));
+    unawaited(ref.read(dramaProvider.notifier).load(manualRefresh: true));
   }
 
   @override
