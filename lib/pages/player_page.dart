@@ -29,6 +29,7 @@ import '../services/player_panel_preferences.dart';
 import '../services/playlet_interaction_posting.dart';
 import '../services/watched_episodes.dart';
 import '../services/nonvideo_play.dart';
+import '../services/screen_awake.dart';
 import 'listen_mode_page.dart';
 import 'pics_viewer_page.dart';
 import 'reader_page.dart';
@@ -370,6 +371,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Duration _duration = Duration.zero;
   bool _playing = false;
 
+  /// 本页在「屏幕常亮」账本上的持有者名（见 [ScreenAwake]）。
+  final String _screenAwakeOwner = ScreenAwake.owner('player');
+
   /// 本机是否支持系统画中画（initState 异步查一次，未知前按不支持、
   /// 小窗钮不摆）。与 #24 悬浮窗是两套机制，见 [PipWindowService]。
   bool _pipSupported = false;
@@ -412,7 +416,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // 小米公平运行内存：KILL 广播到达时刷一次播放进度，避免被杀丢进度。
     _unregisterFairMemoryFlush = FairMemoryService.instance
         .registerFlushHandler(_persistProgress);
-    unawaited(NativePlayer.setKeepScreenOn(true).catchError((Object _) {}));
+    // 看剧期间不许系统按超时息屏；走统一账本，和阅读页/短剧 feed 不互踩。
+    unawaited(ScreenAwake.set(_screenAwakeOwner, true));
     unawaited(PlayerPreferences.loadFloatingWindow());
     unawaited(PlayerPreferences.loadPipAutoEnter());
     unawaited(_loadPipSupport());
@@ -1445,7 +1450,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _unregisterFairMemoryFlush?.call();
     _unregisterFairMemoryFlush = null;
-    unawaited(NativePlayer.setKeepScreenOn(false).catchError((Object _) {}));
+    unawaited(ScreenAwake.set(_screenAwakeOwner, false));
     unawaited(_stopFloating());
     _progressTimer?.cancel();
     _prefetchTimer?.cancel();
@@ -2501,6 +2506,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         // 官方在暂停时写 video_progress：心跳改成 5s 后不能只靠它兜底。
         if (_playing && !playing) unawaited(_persistProgress());
         if (_playing != playing) setState(() => _playing = playing);
+        // 暂停就放开常亮，让系统锁屏照常生效。
+        unawaited(ScreenAwake.set(_screenAwakeOwner, playing));
         _syncWatchClock();
         _updatePrefetch();
         // 悬浮窗通知里的播放状态跟着变（系统按最后同步的位置 + 倍速外推）。

@@ -4238,11 +4238,6 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                 child: _topInfoLine(landscape: landscape),
               ),
             ),
-            IconButton(
-              tooltip: '投屏',
-              onPressed: () => showPlayerCastSheet(context),
-              icon: const Icon(Icons.cast, color: Colors.white, size: 21),
-            ),
             if (widget.onAddToShelf != null)
               IconButton(
                 tooltip: '收藏',

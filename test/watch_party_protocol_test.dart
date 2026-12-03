@@ -231,4 +231,48 @@ void _hostLeaveTests() {
       expect(WatchPartyProtocol.readBool(legacy['host']), isFalse);
     });
   });
+
+  group('房间服务器通道', () {
+    test('国内节点排在最前面', () {
+      expect(WatchPartyProtocol.brokers.first, contains('broker-cn.emqx.io'));
+      expect(WatchPartyProtocol.brokers.length, greaterThanOrEqualTo(3));
+    });
+
+    test('没有历史记录时,第一波是列表最前面两条', () {
+      final List<List<String>> waves = WatchPartyProtocol.brokerWaves();
+      expect(waves.first.length, WatchPartyProtocol.fastLaneCount);
+      expect(
+        waves.first,
+        WatchPartyProtocol.brokers.take(WatchPartyProtocol.fastLaneCount),
+      );
+    });
+
+    test('上次连通的通道会提到第一波第一个', () {
+      final String last = WatchPartyProtocol.brokers.last;
+      final List<List<String>> waves = WatchPartyProtocol.brokerWaves(
+        preferred: last,
+      );
+      expect(waves.first.first, last);
+      expect(waves.first.length, WatchPartyProtocol.fastLaneCount);
+    });
+
+    test('两波合起来不重不漏,覆盖全部通道', () {
+      for (final String? preferred in <String?>[
+        null,
+        WatchPartyProtocol.brokers.first,
+        WatchPartyProtocol.brokers.last,
+        'wss://not-in-list.example/mqtt',
+      ]) {
+        final List<String> flat = <String>[
+          for (final List<String> wave in WatchPartyProtocol.brokerWaves(
+            preferred: preferred,
+          ))
+            ...wave,
+        ];
+        expect(flat.length, WatchPartyProtocol.brokers.length);
+        expect(flat.toSet().length, flat.length);
+        expect(flat.toSet(), WatchPartyProtocol.brokers.toSet());
+      }
+    });
+  });
 }

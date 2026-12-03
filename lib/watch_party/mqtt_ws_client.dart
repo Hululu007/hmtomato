@@ -27,7 +27,17 @@ class MqttWsClient {
   /// keep-alive 秒数随 CONNECT 报给 broker；心跳按它的一半发 PINGREQ。
   static const int _keepAliveSeconds = 30;
   static const Duration _heartbeatInterval = Duration(seconds: 15);
-  static const Duration _connectTimeout = Duration(seconds: 12);
+
+  /// 连不上时多久放弃换下一个。移动网络下 8 秒已经够判定：真能连的
+  /// broker 一般 1~2 秒就 CONNACK。
+  static const Duration _connectTimeout = Duration(seconds: 8);
+
+  /// 连上以后这么久收不到 broker 任何字节（含 PINGRESP）就当这条链路死了。
+  /// 手机切网、VPN 掉线这种半死连接不会给 FIN，只能靠这个兜。
+  static const Duration _idleTimeout = Duration(seconds: 45);
+
+  /// 连接断掉时通知外面（只在连成功过之后触发一次）。会话层拿它做自动重连。
+  void Function()? onDisconnected;
 
   WebSocket? _socket;
   StreamSubscription<dynamic>? _socketSub;
@@ -35,6 +45,9 @@ class MqttWsClient {
   final List<int> _incoming = <int>[];
   int _nextPacketId = 0;
   bool _closed = false;
+  bool _everConnected = false;
+  bool _lostNotified = false;
+  DateTime _lastInbound = DateTime.now();
 
   final StreamController<MqttPublishEvent> _publishes =
       StreamController<MqttPublishEvent>.broadcast();
@@ -65,7 +78,10 @@ class MqttWsClient {
       ).timeout(_connectTimeout);
     } on Object {
       // 少数 broker 见到不需要的子协议会直接拒握手，退回不带子协议。
-      socket = await WebSocket.connect(resolved).timeout(_connectTimeout);
+      // 这一趟给的时间短一些：真不通的时候别在这儿再耗八秒。
+      socket = await WebSocket.connect(
+        resolved,
+      ).timeout(const Duration(seconds: 4));
     }
     socket.pingInterval = null;
     _socket = socket;
@@ -150,10 +166,15 @@ class MqttWsClient {
   void _ping() {
     final WebSocket? socket = _socket;
     if (socket == null || _closed) return;
+    if (DateTime.now().difference(_lastInbound) > _idleTimeout) {
+      _fail('连接超时');
+      return;
+    }
     socket.add(const <int>[0xc0, 0x00]);
   }
 
   void _onSocketData(dynamic data) {
+    _lastInbound = DateTime.now();
     if (data is String) {
       _incoming.addAll(utf8.encode(data));
     } else if (data is List<int>) {
@@ -188,6 +209,8 @@ class MqttWsClient {
         if (body.length >= 2) {
           final int code = body[1];
           if (code == 0) {
+            _everConnected = true;
+            _lastInbound = DateTime.now();
             if (!_connected.isCompleted) _connected.complete();
           } else {
             _fail('broker 拒绝连接（$code）');
@@ -237,8 +260,12 @@ class MqttWsClient {
   }
 
   void _fail(String message) {
-    if (_failure.isCompleted) return;
-    _failure.complete(message);
+    if (!_failure.isCompleted) _failure.complete(message);
+    if (_everConnected && !_closed && !_lostNotified) {
+      _lostNotified = true;
+      _heartbeat?.cancel();
+      onDisconnected?.call();
+    }
   }
 
   static String _normalizeUrl(String url) {

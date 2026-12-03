@@ -28,6 +28,7 @@ import '../services/native_player.dart';
 import '../services/playback_format.dart';
 import '../services/player_history.dart';
 import '../services/player_style_config.dart';
+import '../services/screen_awake.dart';
 import '../services/shelf_store.dart';
 import '../services/short_series_font_scale.dart';
 import '../services/swipe_guide_store.dart';
@@ -513,6 +514,9 @@ class _DramaPageState extends ConsumerState<DramaPage>
 
   late final InlineVideoPlayback _inline;
 
+  /// 本页在「屏幕常亮」账本上的持有者名（见 [ScreenAwake]）。
+  final String _screenAwakeOwner = ScreenAwake.owner('drama-feed');
+
   /// 弹幕取数调度器（与播放页同款单飞 + seek 优先语义）。取数实现把
   /// seriesId 按 vid 回查，切剧的旧请求由调度器代际作废。
   late final DanmakuLoader _feedDanmakuLoader = DanmakuLoader(
@@ -577,6 +581,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
     unawaited(ShortSeriesFontScale.load());
     _inline.activeVid.addListener(_onFeedVidChanged);
     _inline.seeked.addListener(_onFeedSeeked);
+    // 竖滑看短剧时屏幕不许按系统超时息屏（用户反馈：看着看着到点就锁屏）。
+    _inline.playing.addListener(_syncScreenAwake);
     // 进度心跳每秒喂一次调度器（与播放页一致：不逐帧，预取/补数都靠它）。
     _feedDanmakuTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_feedDanmakuEnabled || !_inline.playing.value) return;
@@ -620,6 +626,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
     WidgetsBinding.instance.removeObserver(this);
     _inline.activeVid.removeListener(_onFeedVidChanged);
     _inline.seeked.removeListener(_onFeedSeeked);
+    _inline.playing.removeListener(_syncScreenAwake);
+    unawaited(ScreenAwake.set(_screenAwakeOwner, false));
     _feedDanmakuTimer?.cancel();
     _feedDanmakuFlight?.cancel();
     _feedDanmakuLoader.dispose();
@@ -1465,6 +1473,13 @@ class _DramaPageState extends ConsumerState<DramaPage>
     final startMs = _inline.position.value.inMilliseconds;
     _feedDanmakuLoader.reset(vid: vid, startMs: startMs < 0 ? 0 : startMs);
     if (mounted) setState(() {});
+  }
+
+  /// 正在播就顶住屏幕，暂停/停下就放开（系统自动锁屏照常生效）。
+  void _syncScreenAwake() {
+    unawaited(
+      ScreenAwake.set(_screenAwakeOwner, _inline.playing.value),
+    );
   }
 
   void _onFeedVidChanged() {

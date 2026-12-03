@@ -25,11 +25,37 @@ class WatchPartyProtocol {
 
   /// 公共 broker 备选。房间号是随机的，撞房概率可以忽略；broker 挂了换
   /// 下一个重连，房间本身不需要重建。
+  ///
+  /// 顺序有讲究：国内网络到 hivemq / mosquitto 这两个长期连不上（8884、
+  /// 8081 这条路经常直接超时），所以先给 EMQX 的国内节点，再给 EMQX 全球
+  /// 节点；前两个都不通才去试境外那两个。会话层会并发试前两条、再并发试
+  /// 后两条，不会一条条干等。
   static const List<String> brokers = <String>[
-    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://broker-cn.emqx.io:8084/mqtt',
     'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
     'wss://test.mosquitto.org:8081/mqtt',
   ];
+
+  /// 第一波并发尝试的条数（快的一批）。
+  static const int fastLaneCount = 2;
+
+  /// 把 broker 切成两波：第一波是"上次连通的 + 列表最前面那几个"，第二波
+  /// 是剩下的。同一波内部并发连，谁先 CONNACK 用谁。
+  static List<List<String>> brokerWaves({String? preferred}) {
+    if (brokers.isEmpty) return const <List<String>>[];
+    final List<String> fast = <String>[];
+    if (preferred != null && brokers.contains(preferred)) fast.add(preferred);
+    for (final String url in brokers) {
+      if (fast.length >= fastLaneCount) break;
+      if (!fast.contains(url)) fast.add(url);
+    }
+    final List<String> rest = <String>[
+      for (final String url in brokers)
+        if (!fast.contains(url)) url,
+    ];
+    return <List<String>>[fast, if (rest.isNotEmpty) rest];
+  }
 
   static String topicMessage(String roomId) => 'xc/room/$roomId/msg';
 
