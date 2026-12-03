@@ -1,0 +1,951 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
+
+import '../../services/fxp/plugin_market_store.dart';
+import '../xp/xp_window_kit.dart';
+
+/// XP 风格的下载/安装进度窗（分段绿条 + 虚拟文件图标）。
+///
+/// 只画进度，不做业务：调用方把 [progress] 与 [label] 喂进来，完成
+/// 后由调用方关闭。形态对齐 XP 的自解压向导，不用 Material 弹窗底盘。
+class XpInstallProgressDialog extends StatelessWidget {
+  const XpInstallProgressDialog({
+    super.key,
+    required this.title,
+    required this.progress,
+    required this.label,
+  });
+
+  final String title;
+  final ValueListenable<double> progress;
+  final ValueListenable<String> label;
+
+  @override
+  Widget build(BuildContext context) {
+    return XpDialogHost(
+      child: XpWindowFrame(
+        maxWidth: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            XpTitleBar(title: title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(
+                        width: 46,
+                        height: 46,
+                        child: CustomPaint(painter: XpFileIconPainter()),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ValueListenableBuilder<String>(
+                          valueListenable: label,
+                          builder: (_, text, _) => Text(
+                            text,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF1B1B18),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  ValueListenableBuilder<double>(
+                    valueListenable: progress,
+                    builder: (_, value, _) => XpSegmentedProgress(
+                      fraction: value.clamp(0.0, 1.0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「我的」页里的插件市场（鸿蒙市场的观感与操作口径，落地走本树
+/// 自己的站点表）：
+///
+/// 顶部搜索 + 分类条，下面是市场卡片网格（图标/名称/版本/装或卸），
+/// 底部是已装列表（可卸载）。安装进度走 [XpInstallProgressDialog]。
+/// 装完不是假活：py 站点包直接进站点列表，能选源能播放。
+class PluginMarketSection extends StatefulWidget {
+  const PluginMarketSection({super.key});
+
+  @override
+  State<PluginMarketSection> createState() => _PluginMarketSectionState();
+}
+
+class _PluginMarketSectionState extends State<PluginMarketSection> {
+  final PluginMarketStore _store = PluginMarketStore.instance;
+  final TextEditingController _search = TextEditingController();
+
+  List<MarketPluginEntry> _entries = const [];
+  Map<String, String> _installed = const {};
+  bool _loading = true;
+  String _category = '全部插件';
+  String _keyword = '';
+  bool _expandedInstalled = false;
+  String _busyId = '';
+  /// 首屏只铺这么多张卡，剩下的点「显示更多」再铺：一百多张卡一次
+  /// 全建出来，进页那一下就会明显卡（2026-12-15 卡顿优化）。
+  int _pageSize = 24;
+  static const int _pageStep = 24;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    if (mounted) setState(() => _loading = true);
+    try {
+      final entries = await _store.load(refresh: refresh);
+      final installed = await _store.installedVersions();
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _installed = installed;
+        _loading = false;
+      });
+      // 本地缓存先出结果、页面立刻可用；再用空闲时间静默刷一次索引，
+      // 有新插件才重建界面（网络慢的时候不再干等转圈）。
+      if (!refresh) unawaited(_silentRefresh());
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _silentRefresh() async {
+    if (_store.loading) return;
+    try {
+      final entries = await _store.load(refresh: true);
+      final installed = await _store.installedVersions();
+      if (!mounted) return;
+      final changed = entries.length != _entries.length ||
+          installed.length != _installed.length;
+      if (!changed) return;
+      setState(() {
+        _entries = entries;
+        _installed = installed;
+      });
+    } catch (_) {
+      // 静默刷新失败就继续用缓存，不打扰用户。
+    }
+  }
+
+  List<String> get _categories {
+    final names = <String>{'全部插件'};
+    // 只按「站点插件」出分类：模块/直播/app/env 这类本版没有消费端，
+    // 列出来只会误导（2026-12-15 用户令：只认站点插件）。
+    for (final entry in _entries.where((e) => e.installable)) {
+      if (entry.category.isEmpty) continue;
+      names.add(entry.category);
+    }
+    const order = ['全部插件', '影视', '短剧', '听书', '小说', '漫画', 'idj'];
+    final list = <String>[];
+    for (final name in order) {
+      if (names.contains(name)) list.add(name);
+    }
+    for (final name in names) {
+      if (!list.contains(name)) list.add(name);
+    }
+    return list;
+  }
+
+  List<MarketPluginEntry> get _visible {
+    final keyword = _keyword.trim().toLowerCase();
+    return _entries.where((entry) {
+      // 市场只列能真正装进本版的站点插件，别的分类不混进来。
+      if (!entry.installable) return false;
+      if (_category != '全部插件' && entry.category != _category) return false;
+      if (keyword.isEmpty) return true;
+      return entry.name.toLowerCase().contains(keyword) ||
+          entry.pluginId.toLowerCase().contains(keyword);
+    }).toList(growable: false);
+  }
+
+  bool _isInstalled(MarketPluginEntry entry) =>
+      _installed.containsKey(entry.pluginId);
+
+  Future<void> _install(MarketPluginEntry entry) async {
+    if (_busyId.isNotEmpty) return;
+    setState(() => _busyId = entry.pluginId);
+    final progress = ValueNotifier<double>(0);
+    final label = ValueNotifier<String>('准备安装…');
+    var dialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => XpInstallProgressDialog(
+          title: '正在安装 ${entry.name}',
+          progress: progress,
+          label: label,
+        ),
+      ).then((_) => dialogOpen = false),
+    );
+
+    MarketInstallOutcome outcome;
+    try {
+      outcome = await _store.install(
+        entry,
+        onProgress: (value, text) {
+          progress.value = value;
+          label.value = text;
+        },
+      );
+    } catch (error) {
+      outcome = MarketInstallOutcome(ok: false, message: '装不上：$error');
+    }
+    progress.value = 1;
+    label.value = outcome.ok ? '安装完成' : outcome.message;
+
+    // 让进度条走完再收窗，避免一闪而过看不清。
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (dialogOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
+    progress.dispose();
+    label.dispose();
+    if (!mounted) return;
+    setState(() => _busyId = '');
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _uninstall(MarketPluginEntry entry) async {
+    if (_busyId.isNotEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _XpConfirmDialog(
+        title: '卸载插件',
+        message: '确定卸载「${entry.name}」？它带进来的站点会一起移除。',
+        confirmText: '卸载',
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyId = entry.pluginId);
+    final outcome = await _store.uninstall(entry);
+    if (!mounted) return;
+    setState(() => _busyId = '');
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  /// 一键安装：把当前筛选下所有「可装且未装」的插件串行装完。
+  ///
+  /// 串行是刻意的——每个包都要解压落盘、再把里面的站点注册进站点列表，
+  /// 并发装会抢同一个解压目录；一次一个，进度条也说得清是第几个。
+  Future<void> _installAll() async {
+    if (_busyId.isNotEmpty) return;
+    final targets = _visible
+        .where((entry) => entry.installable && !_isInstalled(entry))
+        .toList(growable: false);
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('这里没有要装的插件，都已经装过了'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _XpConfirmDialog(
+        title: '全部安装',
+        message: '将安装「$_category」下 ${targets.length} 个插件，'
+            '装完这些插件带的站点会直接出现在站点列表里。',
+        confirmText: '开始安装',
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busyId = 'all');
+    final progress = ValueNotifier<double>(0);
+    final label = ValueNotifier<String>('准备安装…');
+    var dialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => XpInstallProgressDialog(
+          title: '正在安装 ${targets.length} 个插件',
+          progress: progress,
+          label: label,
+        ),
+      ).then((_) => dialogOpen = false),
+    );
+
+    var ok = 0;
+    final failed = <String>[];
+    for (var i = 0; i < targets.length; i++) {
+      if (!mounted) break;
+      final entry = targets[i];
+      label.value = '第 ${i + 1}/${targets.length} 个：${entry.name}';
+      MarketInstallOutcome outcome;
+      try {
+        outcome = await _store.install(
+          entry,
+          onProgress: (value, text) {
+            progress.value = (i + value) / targets.length;
+            label.value = '第 ${i + 1}/${targets.length} 个：${entry.name} · $text';
+          },
+        );
+      } catch (error) {
+        outcome = MarketInstallOutcome(ok: false, message: '$error');
+      }
+      if (outcome.ok) {
+        ok++;
+      } else {
+        failed.add(entry.name);
+      }
+      progress.value = (i + 1) / targets.length;
+    }
+    label.value = failed.isEmpty ? '全部装好了：$ok 个' : '装好 $ok 个，${failed.length} 个没装上';
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (dialogOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
+    progress.dispose();
+    label.dispose();
+    if (!mounted) return;
+    setState(() => _busyId = '');
+    await _load();
+    if (!mounted) return;
+    final head = failed.take(3).join('、');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          failed.isEmpty
+              ? '全部安装完成：$ok 个'
+              : '装好 $ok 个；没装上：$head${failed.length > 3 ? ' 等' : ''}',
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final installedEntries = _entries
+        .where((entry) => _isInstalled(entry))
+        .toList(growable: false);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(installedEntries.length),
+          if (_keyword.isNotEmpty) _keywordRow(),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 26),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else ...[
+            _categoryBar(),
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 22),
+                child: Center(
+                  child: Text(
+                    '这个分类下没有插件',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ),
+              )
+            else
+              _grid(visible),
+            if (installedEntries.isNotEmpty) _installedBlock(installedEntries),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _header(int installedCount) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 2),
+      child: Row(
+        children: [
+          const Icon(Icons.extension_outlined, size: 18, color: Colors.white70),
+          const SizedBox(width: 8),
+          // 标题区可收缩：大字号 + 窄屏时不把右侧按钮挤出屏幕。
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    '插件市场',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '已装 $installedCount',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.white38),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            tooltip: '搜插件',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search, size: 18, color: Colors.white70),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            tooltip: '全部安装',
+            onPressed: _loading || _busyId.isNotEmpty
+                ? null
+                : () => unawaited(_installAll()),
+            icon: const Icon(Icons.download_done, size: 18, color: Colors.white70),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            tooltip: '刷新市场',
+            onPressed: _loading ? null : () => unawaited(_load(refresh: true)),
+            icon: const Icon(Icons.refresh, size: 18, color: Colors.white70),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            tooltip: '从链接装插件',
+            onPressed: _installFromLink,
+            icon: const Icon(Icons.add, size: 20, color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 当前搜索词（点 ✕ 清掉）。
+  Widget _keywordRow() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '搜：$_keyword',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white54),
+            ),
+          ),
+          GestureDetector(
+            onTap: () {
+              _search.clear();
+              setState(() {
+                _keyword = '';
+                _pageSize = _pageStep;
+              });
+            },
+            child: const Icon(Icons.close, size: 14, color: Colors.white38),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 搜索入口：弹 XP 输入框，不占页内一个常驻输入框。
+  Future<void> _openSearch() async {
+    final controller = TextEditingController(text: _search.text);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _XpInputDialog(
+        controller: controller,
+        title: '搜插件',
+        hint: '输入插件名里的字',
+        confirmText: '搜索',
+      ),
+    );
+    controller.dispose();
+    if (!mounted || result == null) return;
+    _search.text = result;
+    setState(() {
+      _keyword = result.trim();
+      _pageSize = _pageStep;
+    });
+  }
+
+  Widget _categoryBar() {
+    final categories = _categories;
+    // 分类条做成**单行横向可滑**（2026-12-03 用户令）：分类有一二十个，
+    // 换行排会把下面内容挤下去、还滑不到后面的分类；横向 ListView 与
+    // 外层纵向列表方向不同，不会抢手势。
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        key: const ValueKey('plugin-market-category-bar'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        physics: const BouncingScrollPhysics(),
+        itemCount: categories.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (_, index) {
+          final name = categories[index];
+          final selected = name == _category;
+          return Center(
+            child: GestureDetector(
+              onTap: () => setState(() {
+                _category = name;
+                _pageSize = _pageStep;
+              }),
+              child: Container(
+                height: 26,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: selected
+                        ? Colors.white.withValues(alpha: 0.28)
+                        : Colors.transparent,
+                  ),
+                ),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: selected ? Colors.white : Colors.white60,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _grid(List<MarketPluginEntry> entries) {
+    // 用 Wrap 而不是 GridView：「我的」本身是 ListView，嵌进去的可滚动
+    // 网格会和外层抢手势（也会让整页出现第二个 Scrollable）。
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        const gap = 8.0;
+        const padding = 24.0;
+        final cardWidth = (constraints.maxWidth - padding - gap) / 2;
+        final shown = entries.length > _pageSize
+            ? entries.sublist(0, _pageSize)
+            : entries;
+        final rest = entries.length - shown.length;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final entry in shown)
+                    SizedBox(
+                      width: cardWidth,
+                      height: cardWidth / 2.3,
+                      child: _card(entry),
+                    ),
+                ],
+              ),
+              if (rest > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Center(
+                    child: TextButton(
+                      key: const ValueKey('plugin-market-more'),
+                      onPressed: () =>
+                          setState(() => _pageSize += _pageStep),
+                      child: Text(
+                        '显示更多（还有 $rest 个）',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _card(MarketPluginEntry entry) {
+    final installed = _isInstalled(entry);
+    final supported = entry.unsupportedReason.isEmpty;
+    final busy = _busyId == entry.pluginId;
+    // 卡片是窄格子：字号、按钮、行高一起收，系统大字号也做上限，
+    // 免得按钮被挤到卡片外（2026-12-15 用户反馈「安装按钮溢出错位」）。
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.1,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+                if (entry.category.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    entry.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 9, color: Colors.white38),
+                  ),
+                ],
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'v${entry.version}'
+                    '${entry.stations > 1 ? ' · ${entry.stations} 站' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      color: Colors.white38,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (busy)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  XpSilverButton(
+                    label: !supported
+                        ? '不支持'
+                        : installed
+                            ? '卸载'
+                            : '安装',
+                    width: 52,
+                    height: 24,
+                    fontSize: 11,
+                    onTap: !supported
+                        ? () => _showUnsupported(entry)
+                        : installed
+                            ? () => unawaited(_uninstall(entry))
+                            : () => unawaited(_install(entry)),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showUnsupported(MarketPluginEntry entry) {
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => _XpConfirmDialog(
+          title: '这个装不了',
+          message: entry.unsupportedReason,
+          confirmText: '知道了',
+          hideCancel: true,
+        ),
+      ),
+    );
+  }
+
+  Widget _installedBlock(List<MarketPluginEntry> installedEntries) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () =>
+              setState(() => _expandedInstalled = !_expandedInstalled),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 12, 8),
+            child: Row(
+              children: [
+                Text(
+                  '已安装 ${installedEntries.length}',
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                const Spacer(),
+                Icon(
+                  _expandedInstalled ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                  color: Colors.white38,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expandedInstalled)
+          ...installedEntries.take(30).map(
+                (entry) => Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 12, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'v${_installed[entry.pluginId] ?? entry.version}',
+                        style:
+                            const TextStyle(fontSize: 10, color: Colors.white30),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: _busyId.isEmpty
+                            ? () => unawaited(_uninstall(entry))
+                            : null,
+                        child: const Text(
+                          '卸载',
+                          style: TextStyle(fontSize: 11, color: Colors.white54),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
+  Future<void> _installFromLink() async {
+    final controller = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _XpInputDialog(controller: controller),
+    );
+    controller.dispose();
+    final text = url?.trim() ?? '';
+    if (text.isEmpty || !mounted) return;
+    final outcome = await _store.installFromText(text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(outcome.message),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    if (outcome.ok) await _load();
+  }
+}
+
+/// XP 皮确认框（本文件内用，避免和全局弹窗样式打架）。
+class _XpConfirmDialog extends StatelessWidget {
+  const _XpConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.confirmText,
+    this.hideCancel = false,
+  });
+
+  final String title;
+  final String message;
+  final String confirmText;
+  final bool hideCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return XpDialogHost(
+      child: XpWindowFrame(
+        maxWidth: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            XpTitleBar(title: title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+              child: Text(
+                message,
+                style: const TextStyle(fontSize: 13, color: Color(0xFF1B1B18)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (!hideCancel) ...[
+                    XpSilverButton(
+                      label: '取消',
+                      width: 84,
+                      onTap: () => Navigator.of(context).pop(false),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  XpSilverButton(
+                    label: confirmText,
+                    width: 84,
+                    onTap: () => Navigator.of(context).pop(true),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// XP 皮输入框（加链接用）。
+class _XpInputDialog extends StatelessWidget {
+  const _XpInputDialog({
+    required this.controller,
+    this.title = '从链接装插件',
+    this.hint = '粘贴插件包或订阅链接',
+    this.confirmText = '确定',
+  });
+
+  final TextEditingController controller;
+  final String title;
+  final String hint;
+  final String confirmText;
+
+  @override
+  Widget build(BuildContext context) {
+    return XpDialogHost(
+      child: XpWindowFrame(
+        maxWidth: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            XpTitleBar(title: title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+              child: TextField(
+                controller: controller,
+                autofocus: true,
+                style: const TextStyle(fontSize: 13, color: Color(0xFF1B1B18)),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  isDense: true,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  XpSilverButton(
+                    label: '取消',
+                    width: 84,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: 8),
+                  XpSilverButton(
+                    label: confirmText,
+                    width: 84,
+                    onTap: () => Navigator.of(context).pop(controller.text),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
