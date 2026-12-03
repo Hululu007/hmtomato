@@ -87,8 +87,8 @@ void main() {
         random: _StubRandom(doubles: [0.999, 0.0, 0.0]),
       );
       expect(await service.rollOnKill(), isNull);
-      expect((await service.rollOnKill())?.name, '丙');
       expect((await service.rollOnKill())?.name, '乙');
+      expect((await service.rollOnKill())?.name, '甲');
       expect(service.collectedCount, 2);
     });
 
@@ -98,13 +98,15 @@ void main() {
         random: _StubRandom(),
       );
       final dropped = <String>[];
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 3; i++) {
         dropped.add((await service.rollOnChapterClear())!.name);
       }
-      expect(dropped, ['丙', '乙', '甲', '丁']);
+      expect(dropped, ['乙', '甲', '丁']);
       expect(await service.rollOnChapterClear(), isNull);
       expect(service.poolExhausted, isTrue);
-      expect(service.progressLabel, '已收集 4 / 共 4');
+      // 作品 0 的丙不进池，总数只算能爆的 3 人。
+      expect(service.isCollected('丙'), isFalse);
+      expect(service.progressLabel, '已收集 3 / 共 3');
     });
 
     test('自动入库落盘：新服务实例重开仍在、顺序不乱', () async {
@@ -120,13 +122,13 @@ void main() {
         random: _StubRandom(),
       );
       await reopened.ensureInitialized();
-      expect(reopened.collectedNames, ['丙', '乙']);
+      expect(reopened.collectedNames, ['乙', '甲']);
       expect(reopened.isCollected('乙'), isTrue);
-      expect(reopened.isCollected('甲'), isFalse);
+      expect(reopened.isCollected('丁'), isFalse);
       // 收藏条目最新爆的在前。
-      expect(reopened.collectedEntries.map((e) => e.name), ['乙', '丙']);
+      expect(reopened.collectedEntries.map((e) => e.name), ['甲', '乙']);
       // 重开后接着爆，不重爆已入库的人。
-      expect((await reopened.rollOnChapterClear())?.name, '甲');
+      expect((await reopened.rollOnChapterClear())?.name, '丁');
     });
 
     test('池不可用：掉落暂停、全路回 null、不报错', () async {
@@ -181,16 +183,16 @@ void main() {
       final head = service.bossHeadImage;
       expect(head?.kind, ActressDropImageKind.realAvatar);
       expect(head?.url, 'https://x.test/a.jpg');
-      // 小怪路把队列头丙爆走，不动绑定账。
-      expect((await service.rollOnChapterClear())?.name, '丙');
-      expect(service.bossBinding?.name, '甲');
-      // 再打死 Boss 爆甲，换绑丁；爆完丁后无绑定。
-      expect((await service.rollOnBossBound())?.name, '甲');
+      // 小怪路把队列头（乙已入库，头是甲）爆走，绑定的甲没了就自动换绑丁。
+      expect((await service.rollOnChapterClear())?.name, '甲');
       expect(service.bossBinding?.name, '丁');
+      // 再打死 Boss 爆丁；能爆的都爆完，绑定自然空。
       expect((await service.rollOnBossBound())?.name, '丁');
       expect(service.bossBinding, isNull);
       expect(await service.rollOnBossBound(), isNull);
-      expect(service.collectedCount, 4);
+      // 作品 0 的丙从头到尾没被爆到。
+      expect(service.collectedCount, 3);
+      expect(service.isCollected('丙'), isFalse);
     });
 
     test('形象图判定：真头像优先、无头像走本人影片图、都没有回无图', () {
@@ -240,8 +242,8 @@ void main() {
         expect(await service.rollOnKill(), isNull, reason: '第 ${i + 1} 次');
       }
       expect(service.killMissStreakForTest, actressDropKillPityLimit - 1);
-      // 第 20 次：保底触发，不靠概率必掉队列头。
-      expect((await service.rollOnKill())?.name, '丙');
+      // 第 20 次：保底触发，不靠概率必掉队列头（作品 0 的丙跳过）。
+      expect((await service.rollOnKill())?.name, '乙');
       expect(service.killMissStreakForTest, 0);
     });
 
@@ -254,7 +256,7 @@ void main() {
       await service.setMissStreaksForTest(
         elite: actressDropElitePityLimit - 1,
       );
-      expect((await service.rollOnKill(elite: true))?.name, '丙');
+      expect((await service.rollOnKill(elite: true))?.name, '乙');
       expect(service.eliteMissStreakForTest, 0);
     });
 
@@ -293,9 +295,63 @@ void main() {
         random: _StubRandom(),
       );
       await service.setMissStreaksForTest(kill: 7, elite: 2);
-      expect((await service.rollOnChapterClear())?.name, '丙');
+      expect((await service.rollOnChapterClear())?.name, '乙');
       expect(service.killMissStreakForTest, 0);
       expect(service.eliteMissStreakForTest, 0);
+    });
+  });
+
+  group('作品 0 不爆（2026-12-03 用户令）', () {
+    test('droppablePool 纯函数：作品 0 剔除、作品数未知（-1）留、全 0 退回全池', () {
+      final kept = ActressDropService.droppablePool(_pool());
+      expect(kept.map((e) => e.name), ['甲', '乙', '丁']);
+      // 库里算不出作品数（-1）不是「0 部」，照旧可爆。
+      const unknown = [
+        ActressDropEntry(name: '未知', workCount: -1),
+        ActressDropEntry(name: '零部', workCount: 0),
+      ];
+      expect(
+        ActressDropService.droppablePool(unknown).map((e) => e.name),
+        ['未知'],
+      );
+      // 整池都算不出作品数：退回全池，不把游戏卡死。
+      const allZero = [
+        ActressDropEntry(name: 'A', workCount: 0),
+        ActressDropEntry(name: 'B', workCount: 0),
+      ];
+      expect(ActressDropService.droppablePool(allZero).length, 2);
+    });
+
+    test('三条掉落路都跳过作品 0 的人（小怪 / 推图 / Boss 绑定）', () async {
+      final service = ActressDropService.forTest(
+        source: _FakePoolSource(_pool()),
+        random: _StubRandom(doubles: List.filled(8, 0.0)),
+      );
+      await service.ensureInitialized();
+      // Boss 不绑作品 0 的丙（丙也没图，换成有图的丙一样不绑）。
+      expect(service.bossBinding?.name, isNot('丙'));
+      final dropped = <String>[];
+      for (var i = 0; i < 6; i++) {
+        final entry =
+            await service.rollOnKill() ?? await service.rollOnChapterClear();
+        if (entry == null) break;
+        dropped.add(entry.name);
+      }
+      expect(dropped, isNot(contains('丙')));
+      expect(dropped, ['乙', '甲', '丁']);
+    });
+
+    test('作品 0 的人即使排在队列最前也爆不到、总数不含他', () async {
+      final service = ActressDropService.forTest(
+        source: _FakePoolSource(_pool()),
+        random: _StubRandom(),
+      );
+      await service.ensureInitialized();
+      // 丙作品数最少(0)，排原始队列第一；新口径下直接不进池。
+      expect(ActressDropService.sortQueue(_pool()).first.name, '丙');
+      expect(service.progressLabel, '已收集 0 / 共 3');
+      expect(service.poolTotal, 3);
+      expect(service.remainingCount, 3);
     });
   });
 
@@ -413,11 +469,11 @@ void main() {
       expect(reward, isNotNull);
       expect(reward!.seconds, greaterThanOrEqualTo(7200 - 5));
       expect(reward.yuanbao, 120); // 120 分钟 × 1 元宝。
-      expect(reward.drops, 4);
-      expect(ActressDropService.instance.collectedCount, 4);
-      expect(game.lastActressDrops.length, 4);
-      // 离线掉落同样入账修为：4 人 × 100。
-      expect(CultivationService.instance.snapshot.totalXp, 400);
+      expect(reward.drops, 3);
+      expect(ActressDropService.instance.collectedCount, 3);
+      expect(game.lastActressDrops.length, 3);
+      // 离线掉落同样入账修为：3 人 × 100。
+      expect(CultivationService.instance.snapshot.totalXp, 300);
     });
   });
 }

@@ -14,6 +14,7 @@ import 'actress_database.dart';
 import 'actress_db_manage_page.dart';
 import 'actress_film_library.dart';
 import 'actress_list_page.dart';
+import 'actress_local_db_page.dart';
 import 'actress_magnet_enrich.dart';
 import 'actress_mjv_mapping.dart';
 import 'actress_models.dart';
@@ -1608,7 +1609,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
               }
             },
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           item(
             keyName: 'nvku-entrance-actress',
             iconSlot: _rankAvatars.isEmpty
@@ -1617,14 +1618,21 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
             label: '女优',
             onTap: () => _selectTab(1),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           item(
             keyName: 'nvku-entrance-ranking',
             iconSlot: iconOf(Icons.emoji_events_outlined),
             label: '排行榜',
             onTap: _openRanking,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          item(
+            keyName: 'nvku-entrance-local-db',
+            iconSlot: iconOf(Icons.storage_rounded),
+            label: '本地数据库',
+            onTap: _openLocalDb,
+          ),
+          const SizedBox(width: 8),
           item(
             keyName: 'nvku-entrance-fav',
             iconSlot: iconOf(Icons.star_border_rounded),
@@ -1700,6 +1708,22 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           repository: widget.repository,
           store: widget.store,
           database: widget.database ?? SqfliteActressDatabase.instance,
+        ),
+      ),
+    );
+  }
+
+  /// 本地数据库（2026-12-03 用户令）：排行版旁边那颗入口——打开
+  /// 本机库页，女优主库状态 + 所有挂载的 .db 都列在里面（点开
+  /// 按分类浏览、能播）。挂载与导入仍在数据库管理页里做，本页
+  /// 只读呈现 + 直达入口。
+  void _openLocalDb() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ActressLocalDbPage(
+          repository: widget.repository,
+          store: widget.store,
         ),
       ),
     );

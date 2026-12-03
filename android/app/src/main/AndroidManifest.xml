@@ -38,6 +38,14 @@
             android:name=".FloatingVideoService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+        <!-- 换核交接页：独立进程占住任务栈，杀主进程后把 MainActivity 拉回来。 -->
+        <activity
+            android:name=".CoreRestartActivity"
+            android:exported="false"
+            android:process=":core_restart"
+            android:taskAffinity="${applicationId}.core_restart"
+            android:excludeFromRecents="true"
+            android:theme="@style/LaunchTheme"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

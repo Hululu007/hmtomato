@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/foundation.dart';
 
+import '../../services/core_library_binary.dart';
+import '../../services/core_library_manager.dart';
+import '../../services/core_market.dart';
 import '../../services/fxp/plugin_market_store.dart';
 import '../xp/xp_window_kit.dart';
 
@@ -103,6 +106,15 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   String _keyword = '';
   bool _expandedInstalled = false;
   String _busyId = '';
+  // 内核分区：引擎本体也从这个市场换。
+  final CoreLibraryManager _core = CoreLibraryManager.instance;
+  final CoreMarket _coreMarket = CoreMarket.instance;
+  CoreMarketIndex? _coreIndex;
+  bool _coreLoading = false;
+  String _coreError = '';
+  String _coreBusyVersion = '';
+  String _coreBusyLabel = '';
+  double? _coreProgress;
   /// 首屏只铺这么多张卡，剩下的点「显示更多」再铺：一百多张卡一次
   /// 全建出来，进页那一下就会明显卡（2026-12-15 卡顿优化）。
   int _pageSize = 24;
@@ -112,6 +124,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   void initState() {
     super.initState();
     unawaited(_load());
+    unawaited(_core.refreshState());
   }
 
   @override
@@ -159,14 +172,15 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   }
 
   List<String> get _categories {
-    final names = <String>{'全部插件'};
+    // 「内核」是固定分类：换引擎本体也走这个市场。
+    final names = <String>{'全部插件', '内核'};
     // 只按「站点插件」出分类：模块/直播/app/env 这类本版没有消费端，
     // 列出来只会误导（2026-12-15 用户令：只认站点插件）。
     for (final entry in _entries.where((e) => e.installable)) {
       if (entry.category.isEmpty) continue;
       names.add(entry.category);
     }
-    const order = ['全部插件', '影视', '短剧', '听书', '小说', '漫画', 'idj'];
+    const order = ['全部插件', '内核', '影视', '短剧', '听书', '小说', '漫画', 'idj'];
     final list = <String>[];
     for (final name in order) {
       if (names.contains(name)) list.add(name);
@@ -384,7 +398,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             )
           else ...[
             _categoryBar(),
-            if (visible.isEmpty)
+            if (_category == '内核')
+              _coreSection()
+            else if (visible.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 22),
                 child: Center(
@@ -396,11 +412,477 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
               )
             else
               _grid(visible),
-            if (installedEntries.isNotEmpty) _installedBlock(installedEntries),
+            if (installedEntries.isNotEmpty && _category != '内核')
+              _installedBlock(installedEntries),
           ],
         ],
       ),
     );
+  }
+
+  // ── 内核分区 ────────────────────────────────────────────────────────
+  //
+  // 引擎本体已经跟主仓分开发了，换核就走市场这张口子：同一套卡片，
+  // 「装」的是核心引擎本身。校验、落盘、启动回滚全在 CoreLibraryManager，
+  // 这里只管挑版本、给进度、问一句要不要重启。
+
+  Future<void> _loadCores({bool force = false}) async {
+    if (_coreLoading) return;
+    if (!force && _coreIndex != null) return;
+    setState(() {
+      _coreLoading = true;
+      _coreError = '';
+    });
+    try {
+      final index = await _coreMarket.fetchIndex();
+      if (!mounted) return;
+      setState(() {
+        _coreIndex = index;
+        _coreLoading = false;
+      });
+    } on CoreMarketException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _coreError = error.message;
+        _coreLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _coreError = '市场暂时连不上，稍后再试';
+        _coreLoading = false;
+      });
+    }
+  }
+
+  Widget _coreSection() {
+    final state = _core.currentState;
+    final target = CoreLibraryManager.supportedPlatform
+        ? _core.currentTarget
+        : null;
+    final index = _coreIndex;
+    final muted = Colors.white.withValues(alpha: 0.5);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.memory, size: 17, color: Colors.white70),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '当前核心',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        state.version == null
+                            ? '${state.activeSourceLabel}${state.pendingRestart ? ' · 待重启' : ''}'
+                            : '${state.activeSourceLabel} · v${state.version}'
+                                '${state.pendingRestart ? ' · 待重启' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.5, color: muted, height: 1.2),
+                      ),
+                    ],
+                  ),
+                ),
+                if (target != null)
+                  Text(
+                    _coreTargetLabel(target),
+                    style: TextStyle(fontSize: 9.5, color: Colors.white38),
+                  ),
+              ],
+            ),
+          ),
+          if (_coreBusyVersion.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$_coreBusyLabel v$_coreBusyVersion'
+                    '${_coreProgress == null ? '' : ' ${(_coreProgress! * 100).toStringAsFixed(0)}%'}',
+                    style: TextStyle(fontSize: 10.5, color: muted),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: _coreProgress,
+                minHeight: 3,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          if (_coreLoading && index == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else if (_coreError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _coreError,
+                      style: TextStyle(fontSize: 11, color: muted),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(_loadCores(force: true)),
+                    child: const Text(
+                      '重试',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (index != null)
+            for (final release in index.releases)
+              _coreRow(release, target, state),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _coreAction('本地导入', _importCoreFromFile),
+              const SizedBox(width: 6),
+              if (state.source == CoreLibrarySource.imported)
+                _coreAction('恢复内置', _restoreBundledCore),
+              if (state.source == CoreLibrarySource.imported)
+                const SizedBox(width: 6),
+              _coreAction('市场源', _editCoreSource),
+              const Spacer(),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                tooltip: '刷新内核市场',
+                onPressed: _coreLoading
+                    ? null
+                    : () => unawaited(_loadCores(force: true)),
+                icon: const Icon(
+                  Icons.refresh,
+                  size: 16,
+                  color: Colors.white54,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '换核只换引擎本体，站点、书架和设置都不动。新核心要在重启之后才生效；'
+            '如果它起不来，下次启动会自动退回内置核心。',
+            style: TextStyle(fontSize: 10, color: Colors.white38, height: 1.45),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coreAction(String label, Future<void> Function() onTap) {
+    return GestureDetector(
+      onTap: _coreBusyVersion.isNotEmpty ? null : () => unawaited(onTap()),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 10.5, color: Colors.white60),
+        ),
+      ),
+    );
+  }
+
+  Widget _coreRow(
+    CoreMarketRelease release,
+    CoreLibraryTarget? target,
+    CoreLibraryState state,
+  ) {
+    final artifact = target == null ? null : release.artifactFor(target);
+    final isCurrent = state.version != null && state.version == release.version;
+    final busy = _coreBusyVersion == release.version;
+    final meta = <String>[
+      if (release.released != null) release.released!,
+      if (artifact != null && artifact.sizeLabel.isNotEmpty) artifact.sizeLabel,
+      if (target != null && artifact == null) '没有本机架构的包',
+    ].join(' · ');
+    final notes = release.notes ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.035),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'v${release.version}${isCurrent ? ' · 在用' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                  if (meta.isNotEmpty)
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        color: Colors.white38,
+                        height: 1.2,
+                      ),
+                    ),
+                  if (notes.isNotEmpty)
+                    Text(
+                      notes,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        color: Colors.white.withValues(alpha: 0.45),
+                        height: 1.25,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (busy)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else if (isCurrent)
+              const Icon(Icons.check_circle, size: 17, color: Colors.white38)
+            else
+              XpSilverButton(
+                label: '换用',
+                width: 50,
+                height: 24,
+                fontSize: 11,
+                enabled: _coreBusyVersion.isEmpty && artifact != null,
+                onTap: () => unawaited(_installCore(release)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _installCore(CoreMarketRelease release) async {
+    if (_coreBusyVersion.isNotEmpty) return;
+    final target = CoreLibraryManager.supportedPlatform
+        ? _core.currentTarget
+        : null;
+    final artifact = target == null ? null : release.artifactFor(target);
+    if (artifact == null) {
+      _toast('这个版本没有本机架构的包');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _XpConfirmDialog(
+        title: '换用 v${release.version}',
+        message: '${_coreTargetLabel(target!)} · ${artifact.sizeLabel}\n\n'
+            '${release.notes ?? '从市场下载这个版本的核心引擎。'}\n\n'
+            '下完会先校验格式、架构和接口指纹，通过了才落到 App 私有目录。'
+            '现在正在跑的核心不会被替换，重启之后才换。',
+        confirmText: '下载并校验',
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _coreBusyVersion = release.version;
+      _coreBusyLabel = '正在下载';
+      _coreProgress = 0;
+    });
+    String? saved;
+    try {
+      saved = await _coreMarket.download(
+        artifact,
+        onProgress: (progress) {
+          if (!mounted) return;
+          setState(() => _coreProgress = progress.fraction);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _coreBusyLabel = '正在校验';
+        _coreProgress = null;
+      });
+      await _core.importCorePath(saved);
+      if (!mounted) return;
+      await _coreMarket.clearCache(keepPath: saved);
+      saved = null;
+      setState(() {
+        _coreBusyVersion = '';
+        _coreBusyLabel = '';
+        _coreProgress = null;
+      });
+      await _askCoreRestart(release.version);
+    } on CoreLibraryImportException catch (error) {
+      _finishCoreBusy();
+      _toast(error.message);
+    } on CoreMarketException catch (error) {
+      _finishCoreBusy();
+      _toast(error.message);
+    } catch (_) {
+      _finishCoreBusy();
+      _toast('换核没成功，原来的核心没动');
+    } finally {
+      if (saved != null) unawaited(_coreMarket.clearCache(keepPath: saved));
+    }
+  }
+
+  void _finishCoreBusy() {
+    if (!mounted) return;
+    setState(() {
+      _coreBusyVersion = '';
+      _coreBusyLabel = '';
+      _coreProgress = null;
+    });
+  }
+
+  Future<void> _askCoreRestart(String version) async {
+    final choice = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _XpConfirmDialog(
+        title: '核心已备好',
+        message: 'v$version 已经校验通过并保存。\n\n'
+            '现在重启就立刻用新核心；不重启的话，下次打开 App 自动生效。',
+        confirmText: '立即重启',
+        cancelText: '下次打开时生效',
+      ),
+    );
+    if (!mounted) return;
+    if (choice != true) {
+      _toast('已保存，下次打开 App 时生效');
+      setState(() {});
+      return;
+    }
+    final restarted = await _core.restartNow();
+    if (!mounted) return;
+    if (!restarted) {
+      _toast('这台机器没法自动重启，下次打开时生效');
+    }
+  }
+
+  Future<void> _importCoreFromFile() async {
+    if (_coreBusyVersion.isNotEmpty) return;
+    try {
+      final result = await _core.pickAndImportCore();
+      if (result == null || !mounted) return;
+      await _askCoreRestart('导入的核心');
+      setState(() {});
+    } on CoreLibraryImportException catch (error) {
+      _toast(error.message);
+    } catch (_) {
+      _toast('导入失败，确认选的是本机平台的核心文件');
+    }
+  }
+
+  Future<void> _restoreBundledCore() async {
+    if (_coreBusyVersion.isNotEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _XpConfirmDialog(
+        title: '恢复内置核心',
+        message: '停用并删掉已导入的核心文件，下次启动用回主仓自带的那个。',
+        confirmText: '恢复',
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _core.restoreBundledCore();
+      if (!mounted) return;
+      _toast('已恢复内置核心，下次打开时生效');
+      setState(() {});
+    } catch (_) {
+      _toast('恢复失败，稍后再试');
+    }
+  }
+
+  Future<void> _editCoreSource() async {
+    final current = await _coreMarket.sourceUrl();
+    if (!mounted) return;
+    final controller = TextEditingController(text: current);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (_) => _XpInputDialog(
+        controller: controller,
+        title: '内核市场源',
+        hint: 'manifest.json 地址，留空用默认',
+        confirmText: '保存',
+      ),
+    );
+    controller.dispose();
+    if (saved == null || !mounted) return;
+    await _coreMarket.setSourceUrl(saved);
+    if (!mounted) return;
+    await _loadCores(force: true);
+  }
+
+  String _coreTargetLabel(CoreLibraryTarget target) => switch (target) {
+    CoreLibraryTarget.androidArmv7 => 'Android 32 位',
+    CoreLibraryTarget.androidArm64 => 'Android 64 位',
+    CoreLibraryTarget.windowsX64 => 'Windows x64',
+    CoreLibraryTarget.linuxX64 => 'Linux x64',
+    CoreLibraryTarget.macOSArm64 => 'macOS Apple 芯片',
+    CoreLibraryTarget.macOSX64 => 'macOS Intel',
+  };
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
   }
 
   Widget _header(int installedCount) {
@@ -546,10 +1028,13 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
           final selected = name == _category;
           return Center(
             child: GestureDetector(
-              onTap: () => setState(() {
-                _category = name;
-                _pageSize = _pageStep;
-              }),
+              onTap: () {
+                setState(() {
+                  _category = name;
+                  _pageSize = _pageStep;
+                });
+                if (name == '内核') unawaited(_loadCores());
+              },
               child: Container(
                 height: 26,
                 alignment: Alignment.center,
@@ -836,12 +1321,14 @@ class _XpConfirmDialog extends StatelessWidget {
     required this.message,
     required this.confirmText,
     this.hideCancel = false,
+    this.cancelText = '取消',
   });
 
   final String title;
   final String message;
   final String confirmText;
   final bool hideCancel;
+  final String cancelText;
 
   @override
   Widget build(BuildContext context) {
@@ -867,8 +1354,8 @@ class _XpConfirmDialog extends StatelessWidget {
                 children: [
                   if (!hideCancel) ...[
                     XpSilverButton(
-                      label: '取消',
-                      width: 84,
+                      label: cancelText,
+                      width: 118,
                       onTap: () => Navigator.of(context).pop(false),
                     ),
                     const SizedBox(width: 8),

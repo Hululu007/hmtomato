@@ -916,8 +916,12 @@ class ActressLibraryDbFallback {
     );
     // 作品数：瘦身走关联表现算；完整库有 index_categories
     // 计数表就走索引表（与 _actresses 同口径）。
+    // 没有关联表 = 这个库根本算不出作品数，那给的是「未知」
+    // （-1），不是「0 部」——服务层的「作品 0 部不爆」只认
+    // 真数出来的 0（2026-12-03 用户令）。
+    final countsKnown = tables.contains('video_actress');
     final counts = <String, int>{};
-    if (tables.contains('video_actress')) {
+    if (countsKnown) {
       final countRows = !_isSlim && tables.contains('index_categories')
           ? await query(
               "SELECT category_name AS name, video_count AS c "
@@ -981,7 +985,8 @@ class ActressLibraryDbFallback {
         entry['sex'] = row['sex']?.toString() ?? '';
       }
       if (countedNames.putIfAbsent(key, () => <String>{}).add(name)) {
-        entry['count'] = (entry['count'] as int) + (counts[name] ?? 0);
+        entry['count'] =
+            countsKnown ? (entry['count'] as int) + (counts[name] ?? 0) : -1;
         final imgs = imagesByName[name];
         if (imgs != null) {
           final mergedImgs = entry['images'] as List<String>;

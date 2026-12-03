@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'backend_transport.dart';
+import 'core_library_manager.dart';
 import 'lan_share_preferences.dart';
 
 /// Manages the local backend core.
@@ -313,6 +314,13 @@ class BackendService {
         );
       }
       _running = true;
+      // 这一程用的若是导入核心，健康检查过了才算它真的能跑；
+      // 没过就走不到这里，下次启动会自动退回内置核心。
+      final coreLibrary = CoreLibraryManager.instance;
+      if (coreLibrary.startupUsesImportedCore) {
+        await coreLibrary.markStartupHealthy();
+        _log('imported core passed health check');
+      }
       _log('backend healthy');
     } catch (e) {
       final ownsGeneration = _generation == generation;

@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../src/rust/api.dart' as rust;
 import '../src/rust/frb_generated.dart';
 import 'app_log.dart';
+import 'core_library_manager.dart';
 import 'secure_key_provider.dart';
 
 /// One backend response.
@@ -207,33 +208,53 @@ class RustBackendTransport implements BackendTransport {
     if (cached != null) return cached;
     if (runtimeInitialized()) return _runtimeReady = Future<void>.value();
     late final Future<void> attempt;
-    attempt = Future<void>.sync(runtimeInitializer).catchError((
-      Object error,
-      StackTrace stack,
-    ) {
-      if (identical(_runtimeReady, attempt)) _runtimeReady = null;
-      if (runtimeInitialized()) {
-        try {
-          disposeRuntime();
-        } catch (resetError, resetStack) {
-          // FRB could not release the half-initialized state. There is no
-          // other reset entry point, so the process cannot retry cleanly;
-          // make that actionable instead of looping on the same StateError.
+    attempt = Future<void>.sync(() async {
+      try {
+        await runtimeInitializer();
+      } catch (error, stack) {
+        if (runtimeInitialized()) {
+          try {
+            disposeRuntime();
+          } catch (resetError, resetStack) {
+            // FRB could not release the half-initialized state. There is no
+            // other reset entry point, so the process cannot retry cleanly;
+            // make that actionable instead of looping on the same StateError.
+            AppLog.e(
+              'backend',
+              'Flutter Rust Bridge 运行时复位失败，需要重启应用',
+              error: resetError,
+              stack: resetStack,
+            );
+          }
+        }
+        final coreLibrary = CoreLibraryManager.instance;
+        if (!coreLibrary.startupUsesImportedCore) {
+          if (identical(_runtimeReady, attempt)) _runtimeReady = null;
           AppLog.e(
             'backend',
-            'Flutter Rust Bridge 运行时复位失败，需要重启应用',
-            error: resetError,
-            stack: resetStack,
+            'Flutter Rust Bridge 运行时初始化失败，下次启动重试',
+            error: error,
+            stack: stack,
           );
+          Error.throwWithStackTrace(error, stack);
+        }
+        // 这一程用的是导入核心，加载不起来就当场退回内置核心再试一次，
+        // 不让用户卡在打不开 App 上。
+        AppLog.w('backend', '导入核心初始化失败，回退内置核心');
+        try {
+          await coreLibrary.rollBackImportedCore();
+          await runtimeInitializer();
+        } catch (fallbackError, fallbackStack) {
+          if (identical(_runtimeReady, attempt)) _runtimeReady = null;
+          AppLog.e(
+            'backend',
+            '内置核心初始化也失败',
+            error: fallbackError,
+            stack: fallbackStack,
+          );
+          Error.throwWithStackTrace(fallbackError, fallbackStack);
         }
       }
-      AppLog.e(
-        'backend',
-        'Flutter Rust Bridge 运行时初始化失败，下次启动重试',
-        error: error,
-        stack: stack,
-      );
-      Error.throwWithStackTrace(error, stack);
     });
     _runtimeReady = attempt;
     return attempt;
@@ -243,11 +264,20 @@ class RustBackendTransport implements BackendTransport {
   /// into the app binary (see scripts/build_rust_ios.sh), so there is no
   /// library file to open: FRB must resolve the entry points from the
   /// process itself. Every other platform keeps the plain default loader.
-  static Future<void> _defaultRuntimeInit() {
+  static Future<void> _defaultRuntimeInit() async {
+    final coreLibrary = CoreLibraryManager.instance;
+    await coreLibrary.prepareForStartup();
     if (Platform.isIOS) {
+      // iOS 上核心是静态库，没有可打开的文件。
       return RustLib.init(
         externalLibrary: ExternalLibrary.process(iKnowHowToUseIt: true),
       );
+    }
+    // 启动时定死这一程用哪个库：导入核心生效后整程都用它，
+    // 免得 FRB 走新库、媒体走旧库混着跑。
+    final imported = coreLibrary.activeImportedPath;
+    if (imported != null) {
+      return RustLib.init(externalLibrary: ExternalLibrary.open(imported));
     }
     return RustLib.init();
   }

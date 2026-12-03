@@ -10,10 +10,11 @@
 ///   推图通关必掉（rollOnChapterClear
 ///   取队列下一位）、首领击杀必掉「绑定的那一位」
 ///   （rollOnBossBound，见 Boss 绑定）。
-/// - 队列：掉落池 = 当前生效女优库演员表全体（运行时从实际
-///   库读，ActressLibraryDbFallback 的 dropPool op），按每位
-///   演员库里实际存的作品数升序排（最少先爆、最多最后爆），
-///   同数按名字定序。队列是（库作品数, 已收藏集）的纯函数：
+/// - 队列：掉落池 = 当前生效女优库演员表里「有作品」的那部分
+///   （运行时从实际库读，ActressLibraryDbFallback 的 dropPool
+///   op；作品数为 0 的不进池，2026-12-03 用户令，见
+///   [ActressDropService.droppablePool]），按每位演员库里实际
+///   存的作品数升序排（最少先爆、最多最后爆），同数按名字定序。队列是（库作品数, 已收藏集）的纯函数：
 ///   同一个库重启重算结果一字不差；收藏集落盘持久，已爆过
 ///   的从队列里剔除，换库也不会把爆过的人再爆一遍。Boss
 ///   绑定掉落与小怪随机掉落共用这一份收藏账，不双爆。
@@ -266,19 +267,30 @@ class ActressDropService extends ChangeNotifier {
   /// 池是否已从库里读到（没读到 = 库不可用，掉落暂停）。
   bool get poolLoaded => _poolLoaded;
 
-  /// 池总数（当前生效库演员表人数，运行时读，不写死）。
-  int get poolTotal => _pool.length;
+  /// 池总数（掉落池人数，运行时读，不写死）：可掉落的 + 改口径
+  /// 之前已经爆到的（老收藏里作品数为 0 的那批人不进掉落池，
+  /// 但也不能让「已收集」越过总数）。
+  int get poolTotal {
+    if (!_poolLoaded) return _pool.length;
+    final droppableKeys = {for (final entry in _sortedQueue) entry.key};
+    var legacy = 0;
+    for (final key in _collectedKeys) {
+      if (!droppableKeys.contains(key)) legacy++;
+    }
+    return _sortedQueue.length + legacy;
+  }
 
   /// 已收藏数。
   int get collectedCount => _collectedKeys.length;
 
   /// 池已爆完（读到池且队列已空）。
   bool get poolExhausted =>
-      _poolLoaded && _pool.isNotEmpty && remainingCount == 0;
+      _poolLoaded && _sortedQueue.isNotEmpty && remainingCount == 0;
 
-  /// 队列里还没爆的人数。
-  int get remainingCount =>
-      _pool.where((entry) => !_collectedKeys.contains(entry.key)).length;
+  /// 队列里还没爆的人数（只数掉落池里能爆的）。
+  int get remainingCount => _sortedQueue
+      .where((entry) => !_collectedKeys.contains(entry.key))
+      .length;
 
   /// 有真人头像的人数（Boss 人选池的一部分，报告/对账用）。
   int get realAvatarCount => _pool.where((e) => e.hasRealAvatar).length;
@@ -383,6 +395,19 @@ class ActressDropService extends ChangeNotifier {
     return '';
   }
 
+  /// 掉落池过滤（2026-12-03 用户令「作品 0 的不爆」）：库里
+  /// 一部作品都没有的人不进掉落队列——Boss 绑定、小怪随机、
+  /// 推图必掉三条路都走这份队列，一并生效。
+  /// 作品数未知（-1，库没给计数表）不算 0，照旧可爆；整池都
+  /// 被滤空（老库算不出作品数）时退回全池，不让游戏卡死。
+  static List<ActressDropEntry> droppablePool(List<ActressDropEntry> pool) {
+    final kept = [
+      for (final entry in pool)
+        if (entry.workCount != 0) entry,
+    ];
+    return kept.isEmpty ? pool : kept;
+  }
+
   /// 掉落队列排序：（作品数升序, 名字升序）——纯函数，同一个
   /// 库每次算出来一字不差，重启不重排、不跳人。
   static List<ActressDropEntry> sortQueue(List<ActressDropEntry> pool) {
@@ -439,7 +464,7 @@ class ActressDropService extends ChangeNotifier {
         _sortedQueue = const [];
       } else {
         _pool = pool;
-        _sortedQueue = sortQueue(pool);
+        _sortedQueue = sortQueue(droppablePool(pool));
         _poolLoaded = true;
       }
     } catch (_) {
