@@ -133,7 +133,7 @@ abstract class PanScrapeCache {
 class PanScrapePrefsCache implements PanScrapeCache {
   PanScrapePrefsCache({
     Future<SharedPreferences> Function()? prefsProvider,
-    this.maxEntries = 200000,
+    this.maxEntries = 0,
     int Function()? nowMs,
   }) : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -257,7 +257,9 @@ class PanScrapePrefsCache implements PanScrapeCache {
           : '',
     );
     if (identityKey.isNotEmpty) _identityIndex![identityKey] = itemKey;
-    while (_items!.length > maxEntries) {
+    // maxEntries <= 0 means unlimited (user ruling 2026-12-04):
+    // never evict; a positive value is only an anti-blowup valve.
+    while (maxEntries > 0 && _items!.length > maxEntries) {
       final oldest = _items!.entries.reduce(
         (a, b) => a.value.atMs <= b.value.atMs ? a : b,
       );

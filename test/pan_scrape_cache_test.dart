@@ -102,9 +102,21 @@ void main() {
       expect(await cache.byItem('k4'), isNotNull);
     });
 
-    test('出厂默认上限 200000（2026-12-04 由 800 抬高）', () {
-      expect(PanScrapeDefaults.settings.maxCacheEntries, 200000);
-      expect(PanScrapePrefsCache().maxEntries, 200000);
+    test('出厂默认不设上限（0=无限，2026-12-04 用户定版）', () {
+      expect(PanScrapeDefaults.settings.maxCacheEntries, 0);
+      expect(PanScrapePrefsCache().maxEntries, 0);
+    });
+
+    test('无限口径：默认缓存放多少条都不淘汰', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      var now = 0;
+      final cache = PanScrapePrefsCache(nowMs: () => now);
+      for (var i = 1; i <= 50; i++) {
+        now = i * 1000;
+        await cache.put('k$i', 'code:N-00$i', _meta('t$i'));
+      }
+      expect(await cache.byItem('k1'), isNotNull);
+      expect(await cache.byItem('k50'), isNotNull);
     });
   });
 }

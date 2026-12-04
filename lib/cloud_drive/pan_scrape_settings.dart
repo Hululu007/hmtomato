@@ -92,7 +92,7 @@ class PanScrapeSettings {
   final Duration negativeCacheTtl;
 
   /// 缓存条数上限（防爆安全阀，超出按最旧淘汰）：2026
-  /// -12-04 由 800 抬到 200000——800 时大库老记录被新刮削
+  /// -12-04 用户定版不设上限（0=无限；原 800 时大库老记录被新刮削
   /// 持续顶掉、掉出的条目被当未刮重刮（用户报障主因之
   /// 一）；上限只防极端膨胀，不再当日常淘汰线。
   final int maxCacheEntries;
@@ -434,7 +434,7 @@ abstract final class PanScrapeDefaults {
     preferVerticalPoster: true,
     cacheTtl: Duration(days: 30),
     negativeCacheTtl: Duration(hours: 6),
-    maxCacheEntries: 200000,
+    maxCacheEntries: 0,
     concurrency: 3,
     perPageCap: 60,
     tmdbLanguage: 'zh-CN',
