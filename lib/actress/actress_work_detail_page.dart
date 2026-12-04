@@ -2403,8 +2403,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
     );
   }
 
-  /// 海报/播放器区（钉顶）：未起播是毛玻璃底 + 海报 + 正中
-  /// 央圆形播放键；起播后原地换成内嵌播放器。
+  /// 海报/播放器区（钉顶）：未起播是页面底色 + 海报按自身
+  /// 比例完整显示 + 正中央圆形播放键；起播后原地换成内嵌
+  /// 播放器。
   Widget _posterArea() {
     final playingUrl = _playingUrl;
     return AspectRatio(
@@ -2429,54 +2430,28 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
           : Stack(
               fit: StackFit.expand,
               children: [
+                // 舞台底就是页面底色：不拿同图放大打底、不模糊
+                // （2026-12-04 用户纠正：演员库详情页不是海报
+                // 墙，否掉 12.22 的同图模糊补边）。
+                const ColoredBox(color: Neon.bg),
+                // 海报按自身比例完整显示：框随图比例走——宽图
+                // 宽度占满舞台、高度按比例；舞台本身是最大高
+                // 度上限（16/10 钉顶区兼内嵌播放器框），高图超
+                // 限时在上限内 contain 整图、两侧留白为底色。
+                // 全程不裁、不拉变形、不模糊填充。
                 if (_poster.isNotEmpty)
-                  ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                    child: ActressNetImage(url: _poster),
+                  ActressNetImage(
+                    url: _poster,
+                    fit: BoxFit.contain,
+                    onRetry: () => setState(() {}),
                   )
                 else
-                  const ColoredBox(color: Color(0xFF171021)),
-                const ColoredBox(color: Color(0x59000000)),
-                Center(
-                  child: AspectRatio(
-                    aspectRatio: 2 / 3,
-                    child: Container(
-                      decoration: actressNeonCardDecoration(radius: 8),
-                      clipBehavior: Clip.antiAlias,
-                      child: _poster.isEmpty
-                          ? Center(
-                              child: Text(
-                                _code.isEmpty ? '暂无海报' : _code,
-                                style: const TextStyle(color: Neon.textDim),
-                              ),
-                            )
-                          : Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                // 补边层：同图 cover 铺满整卡再模糊，横版
-                                // 海报在竖卡里完整显示时两侧不露空边。
-                                ImageFiltered(
-                                  imageFilter: ui.ImageFilter.blur(
-                                    sigmaX: 20,
-                                    sigmaY: 20,
-                                  ),
-                                  child: ActressNetImage(
-                                    url: _poster,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                // 主图层：整图按原比例放进卡里，不裁
-                                // 左右、不拉变形。
-                                ActressNetImage(
-                                  url: _poster,
-                                  fit: BoxFit.contain,
-                                  onRetry: () => setState(() {}),
-                                ),
-                              ],
-                            ),
+                  Center(
+                    child: Text(
+                      _code.isEmpty ? '暂无海报' : _code,
+                      style: const TextStyle(color: Neon.textDim),
                     ),
                   ),
-                ),
                 Positioned.fill(
                   child: GestureDetector(
                     key: const ValueKey('work-detail-poster-play'),
