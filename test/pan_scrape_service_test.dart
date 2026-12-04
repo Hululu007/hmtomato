@@ -319,6 +319,34 @@ void main() {
       expect(local.calls, 1);
     });
 
+    test('正缓存认住：记录超过 30 天仍命中、不重刮（2026-12-04 定版）', () async {
+      var now = 1000000000;
+      final local = _FakeAdapter(
+        'local',
+        (_) async => _meta(title: '本地标题', cover: 'c', site: 'local'),
+      );
+      final cache = PanScrapeMemoryCache(nowMs: () => now);
+      final service = _service(
+        adapters: {'local': local},
+        cache: cache,
+        nowMs: () => now,
+      );
+      final id = panIdentify('SSIS-001 x.mkv');
+      final first = await service.scrape(id, itemKey: 'pan115|f1');
+      expect(first.fromCache, isFalse);
+      // 90 天后再刮同一条目：条目本身没变，正记录不按龄
+      // 作废——旧口径（30 天 TTL）在这里会重打站点链。
+      now += const Duration(days: 90).inMilliseconds;
+      final second = await service.scrape(id, itemKey: 'pan115|f1');
+      expect(second.fromCache, isTrue);
+      expect(second.meta?.title, '本地标题');
+      expect(local.calls, 1);
+      // 换文件夹按番号索引命中的旧记录同样认住。
+      final third = await service.scrape(id, itemKey: 'quark|folderB');
+      expect(third.fromCache, isTrue);
+      expect(local.calls, 1);
+    });
+
     test('负缓存：6 小时内不重试、过期后重试', () async {
       var now = 1000000000;
       final local = _FakeAdapter('local', (_) async => null);
