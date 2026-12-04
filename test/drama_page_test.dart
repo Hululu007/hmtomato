@@ -330,16 +330,20 @@ void main() {
     await _flush(tester);
   });
 
-  test('the channel strip is the official five, with their real tab types', () {
+  test('the channel strip is the official five plus the local adult channel, '
+      'with their real tab types', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
     expect(container.read(homeProvider).tabIndex, 0);
     expect(container.read(dramaProvider).tabIndex, dramaTabIndex);
+    // 官方五频道 + 本地「成人」档（漫剧之后、最近之前；服务端表里没有
+    // 这一档，进不进频道条由门禁池决定，见 drama_adult_channel_test）。
     expect(dramaChannels.map((channel) => channel.label), [
       '推荐',
       '看剧',
       '漫剧',
+      '成人',
       '最近',
       '收藏',
     ]);
@@ -357,8 +361,10 @@ void main() {
       24,
     );
     expect(dramaChannels[2].kind, 'manju');
-    expect(dramaChannels[3].source, DramaChannelSource.history);
-    expect(dramaChannels[4].source, DramaChannelSource.shelf);
+    expect(dramaChannels[3].source, DramaChannelSource.adult);
+    expect(dramaChannels[3].serverType, kChannelAdultDrama);
+    expect(dramaChannels[4].source, DramaChannelSource.history);
+    expect(dramaChannels[5].source, DramaChannelSource.shelf);
   });
 
   test(
