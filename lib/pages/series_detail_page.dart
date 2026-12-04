@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -46,8 +47,6 @@ import '../widgets/series_detail/series_detail_theme.dart';
 import '../widgets/series_detail/series_detail_top_bar.dart';
 import '../widgets/series_detail/film_inline_player.dart';
 import '../widgets/series_detail/film_stills_gallery.dart';
-import '../watch_party/watch_party_launch_sheet.dart';
-import '../watch_party/watch_party_protocol.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'detail_page.dart' show openBookDetail;
 import 'kernel_player_page.dart' show KernelPlayerPage;
@@ -1553,8 +1552,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                   ),
                   const SizedBox(height: 12),
                   _followButton(),
-                  const SizedBox(height: 8),
-                  _watchPartyButton(),
                   // 信息卡（番号补全）：站源卡片之后、选集之前；
                   // 整卡无任何行时不画。
                   ..._filmInfoCardBlock(),
@@ -1867,7 +1864,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   }
 
   /// 魔蚁详情头项的海报：96×136 圆角 12 + 紫色描边（对照图里卡片的
-  /// 紫色描边）。封面为空时给深紫占位，不拿剧照冒充海报。
+  /// 紫色描边）。封面为空时给深紫占位，不拿剧照冒充海报。封面按原
+  /// 比例完整放进框里（contain，不裁左右、不拉变形），比例不合的
+  /// 空边由同图模糊铺满补齐。
   Widget _filmPoster(String cover) {
     return Container(
       key: const ValueKey('film-detail-poster'),
@@ -1887,18 +1886,38 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                 size: 32,
               ),
             )
-          : CachedNetworkImage(
-              imageUrl: cover,
-              fit: BoxFit.cover,
-              errorWidget: (_, _, _) => const ColoredBox(
-                color: Color(0xFF262543),
-                child: Icon(
-                  Icons.movie_outlined,
-                  color: Colors.white54,
-                  size: 32,
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                // 补边层：同图 cover 铺满整框再模糊，封面比例与框
+                // 不合时完整显示不露空边。
+                ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: CachedNetworkImage(
+                    imageUrl: cover,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, _, _) =>
+                        const ColoredBox(color: Color(0xFF262543)),
+                    placeholder: (_, _) =>
+                        const ColoredBox(color: Color(0xFF262543)),
+                  ),
                 ),
-              ),
-              placeholder: (_, _) => const ColoredBox(color: Color(0xFF262543)),
+                // 主图层：整图按原比例放进框里，不裁左右、不拉变形。
+                CachedNetworkImage(
+                  imageUrl: cover,
+                  fit: BoxFit.contain,
+                  errorWidget: (_, _, _) => const ColoredBox(
+                    color: Color(0xFF262543),
+                    child: Icon(
+                      Icons.movie_outlined,
+                      color: Colors.white54,
+                      size: 32,
+                    ),
+                  ),
+                  placeholder: (_, _) =>
+                      const ColoredBox(color: Color(0xFF262543)),
+                ),
+              ],
             ),
     );
   }
@@ -2062,62 +2081,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
           onPressed: _toggleShelf,
         );
       },
-    );
-  }
-
-  /// 「一起看」：用本片剧集清单开房 / 进房。房主这边本地起播并广播
-  /// 地址与进度，客人跟着走；剧集没取流时房间页按需向站点取。
-  Widget _watchPartyButton() {
-    return SizedBox(
-      height: 42,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('film-detail-watch-party'),
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            unawaited(
-              WatchPartyLaunchSheet.openRoom(
-                context,
-                seriesTitle: _titleText,
-                tab: '短剧',
-                startIndex: _currentIndex,
-                contentLoader: widget.contentLoader,
-                tracks: <WatchPartyTrack>[
-                  for (final Chapter chapter in _episodes)
-                    WatchPartyTrack(
-                      title: chapter.title,
-                      itemId: chapter.itemId,
-                    ),
-                ],
-              ),
-            );
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: moyiPurple.withValues(alpha: 0.55)),
-              color: Colors.white.withValues(alpha: 0.04),
-            ),
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: const <Widget>[
-                Icon(Icons.theater_comedy_rounded, size: 17, color: moyiPurple),
-                SizedBox(width: 6),
-                Text(
-                  '一起看',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 

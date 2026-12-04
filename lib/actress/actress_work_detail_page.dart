@@ -2450,9 +2450,29 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                                 style: const TextStyle(color: Neon.textDim),
                               ),
                             )
-                          : ActressNetImage(
-                              url: _poster,
-                              onRetry: () => setState(() {}),
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                // 补边层：同图 cover 铺满整卡再模糊，横版
+                                // 海报在竖卡里完整显示时两侧不露空边。
+                                ImageFiltered(
+                                  imageFilter: ui.ImageFilter.blur(
+                                    sigmaX: 20,
+                                    sigmaY: 20,
+                                  ),
+                                  child: ActressNetImage(
+                                    url: _poster,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                // 主图层：整图按原比例放进卡里，不裁
+                                // 左右、不拉变形。
+                                ActressNetImage(
+                                  url: _poster,
+                                  fit: BoxFit.contain,
+                                  onRetry: () => setState(() {}),
+                                ),
+                              ],
                             ),
                     ),
                   ),

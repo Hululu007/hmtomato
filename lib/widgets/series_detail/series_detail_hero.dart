@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
@@ -133,13 +135,29 @@ class SeriesDetailHero extends StatelessWidget {
             color: palette.soft,
             child: Icon(LucideIcons.clapperboard, color: palette.muted),
           )
-        : CachedNetworkImage(
-            imageUrl: coverUrl,
-            fit: BoxFit.cover,
-            errorWidget: (_, _, _) => ColoredBox(
-              color: palette.soft,
-              child: Icon(LucideIcons.clapperboard, color: palette.muted),
-            ),
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              // 补边层：同图 cover 铺满整框再模糊，封面比例与框不合
+              // 时完整显示不露空边。
+              ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: CachedNetworkImage(
+                  imageUrl: coverUrl,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, _, _) => ColoredBox(color: palette.soft),
+                ),
+              ),
+              // 主图层：整图按原比例放进框里，不裁左右、不拉变形。
+              CachedNetworkImage(
+                imageUrl: coverUrl,
+                fit: BoxFit.contain,
+                errorWidget: (_, _, _) => ColoredBox(
+                  color: palette.soft,
+                  child: Icon(LucideIcons.clapperboard, color: palette.muted),
+                ),
+              ),
+            ],
           ),
   );
 
