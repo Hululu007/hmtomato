@@ -8,7 +8,7 @@ import 'package:fqapp/services/site_library.dart';
 /// 内置站自动分类（2026-11-28 用户令「639 站点列表分类」）验收：
 /// 判定规则逐项 + 拿包内真名单 roster.json 全量对账——各类计数
 /// 之和必须等于名单总数 639，一站不丢、一站不重，类内保持名单
-/// 原序（sort 升序）；成人影视 433 站按来源形态二级拆分对账。
+/// 原序（sort 升序）；成人影视 434 站按来源形态二级拆分对账。
 void main() {
   group('siteCategoryOf 判定规则', () {
     test('video 按成人标记拆影视 / 成人影视', () {
@@ -98,20 +98,20 @@ void main() {
     });
   });
 
-  group('包内真名单 639 全量对账', () {
+  group('包内真名单 640 全量对账', () {
     final rosterText = File(
       'assets/site_library/roster.json',
     ).readAsStringSync();
     final roster = parseSiteLibraryRoster(rosterText);
 
-    test('名单总数 639（与站点库 stations 表逐行复核一致）', () {
-      expect(roster.length, 639);
-      // 名单原始 JSON 的 stations 数组同样是 639 行。
+    test('名单总数 640（与站点库 stations 表逐行复核一致）', () {
+      expect(roster.length, 640);
+      // 名单原始 JSON 的 stations 数组同样是 640 行。
       final decoded = jsonDecode(rosterText) as Map<String, dynamic>;
-      expect((decoded['stations'] as List).length, 639);
+      expect((decoded['stations'] as List).length, 640);
     });
 
-    test('各类计数定稿：和为 639、不丢不重、其他类为空', () {
+    test('各类计数定稿：和为 640、不丢不重、其他类为空', () {
       final sections = groupStationsByCategory(
         roster,
         siteCategoryMetaOfRoster,
@@ -121,7 +121,7 @@ void main() {
       };
       expect(counts, {
         SiteCategory.film: 39,
-        SiteCategory.adultFilm: 433,
+        SiteCategory.adultFilm: 434,
         SiteCategory.drama: 17,
         SiteCategory.novel: 86,
         SiteCategory.adultNovel: 14,
@@ -135,14 +135,14 @@ void main() {
       expect(counts.containsKey(SiteCategory.other), isFalse);
       // 总和对账 + 不重：分组是划分，段内条目按对象 identity 计数
       // 恰好覆盖全名单。
-      expect(counts.values.fold<int>(0, (a, b) => a + b), 639);
+      expect(counts.values.fold<int>(0, (a, b) => a + b), 640);
       final seen = <SiteLibraryRosterEntry>{};
       for (final section in sections) {
         for (final entry in section.items) {
           expect(seen.add(entry), isTrue, reason: entry.id);
         }
       }
-      expect(seen.length, 639);
+      expect(seen.length, 640);
     });
 
     test('类内保持名单原序（sort 升序）', () {
@@ -157,7 +157,7 @@ void main() {
       }
     });
 
-    test('成人影视 433 超过拆分门槛，按来源二级拆分对账', () {
+    test('成人影视 434 超过拆分门槛，按来源二级拆分对账', () {
       final sections = groupStationsByCategory(
         roster,
         siteCategoryMetaOfRoster,
@@ -173,7 +173,7 @@ void main() {
       expect(
         {for (final s in kindSections) s.kind: s.count},
         {
-          'pyImport': 193,
+          'pyImport': 194,
           'jarImport': 234,
           'legadoImport': 3,
           'nativeGate': 3,
@@ -190,12 +190,12 @@ void main() {
       }
     });
 
-    test('构成复核：按 kind 与按 zone 两条轴各自和为 639', () {
+    test('构成复核：按 kind 与按 zone 两条轴各自和为 640', () {
       final byKind = groupStationsByKind(roster, (entry) => entry.kind);
       expect(
         {for (final s in byKind) s.kind: s.count},
         {
-          'pyImport': 212,
+          'pyImport': 213,
           'legadoImport': 102,
           'jarImport': 248,
           'nativeGate': 51,
@@ -208,7 +208,7 @@ void main() {
         zoneCounts[entry.zone] = (zoneCounts[entry.zone] ?? 0) + 1;
       }
       expect(zoneCounts, {
-        'video': 472,
+        'video': 473,
         'novel': 100,
         'comic': 16,
         'audio': 8,

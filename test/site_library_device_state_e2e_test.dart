@@ -285,7 +285,7 @@ void main() {
 
   Future<void> expectFullyLoaded(SiteLibraryService service) async {
     expect(service.imported, isTrue, reason: '站点库应已装载');
-    expect(service.stations, hasLength(639), reason: '应读出全部 639 站');
+    expect(service.stations, hasLength(640), reason: '应读出全部 640 站');
     expect(service.isBundledLoad, isTrue);
     expect(
       LiveSources.sqlSources,
@@ -411,7 +411,7 @@ void main() {
       expect(cold.imported, isFalse);
       await cold.ensureLoadedForRead();
       expect(cold.imported, isTrue);
-      expect(cold.stations, hasLength(639));
+      expect(cold.stations, hasLength(640));
       expect(LiveSources.sqlSources, hasLength(26));
     },
     timeout: const Timeout(Duration(minutes: 4)),
