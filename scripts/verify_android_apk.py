@@ -359,6 +359,11 @@ def verify(args: argparse.Namespace, report_dir: Path, report: dict) -> None:
     libraries = []
     report["native_libraries"] = []
     abis = getattr(args, "abi", ["arm64-v8a"])
+    # argparse normalises --abi into a list, but the unit tests build their
+    # namespace by hand and hand over a bare string; normalise here so both
+    # callers mean the same thing instead of iterating over characters.
+    if isinstance(abis, str):
+        abis = abi_list(abis)
     report["abi"] = ",".join(abis)
     with zipfile.ZipFile(apk, "r") as archive:
         entries = inspect_archive(archive, abis)
