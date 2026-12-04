@@ -171,7 +171,14 @@ build_android_target() {
 
 build_android_target aarch64-linux-android aarch64-linux-android arm64-v8a
 build_android_target armv7-linux-androideabi armv7a-linux-androideabi armeabi-v7a
-build_android_target x86_64-linux-android x86_64-linux-android x86_64
+# x86_64 只给模拟器用；CI 只装 aarch64/armv7 两个 target，且 APK 只打
+# arm64-v8a / armeabi-v7a，所以该 target 没装时跳过，不要让整个构建失败。
+if command -v rustup >/dev/null 2>&1 \
+  && ! rustup target list --installed 2>/dev/null | grep -qx x86_64-linux-android; then
+  echo "==> 跳过 x86_64-linux-android（工具链未安装该 target，APK 只打 arm64/armv7）"
+else
+  build_android_target x86_64-linux-android x86_64-linux-android x86_64
+fi
 
 if [ "$HOST_LIB" -eq 1 ]; then
   echo "==> 编译宿主 cdylib..."
