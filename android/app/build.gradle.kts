@@ -116,12 +116,14 @@ android {
         // --target-platform flag in CI keeps the build to arm64, and
         // scripts/verify_android_apk.py --abi rejects any unexpected
         // ABI in the APK.
-        // 鸿蒙番茄：三架构通吃包（arm64 主流机 / armeabi-v7a 老机 / x86_64 模拟器）。
-        // 上游凡人只发 arm64 是因为 CI 只编一份 Rust；本树三个 ABI 的
-        // libfqapi_core.so 都编了，Chaquopy 也支持这三档。
+        // 鸿蒙番茄：两档通吃包（arm64 主流机 / armeabi-v7a 老机）。
+        // 本树的 Rust 核心只编了 arm64 + armv7 两档；原先把 x86_64 也写进
+        // abiFilters，但那个 ABI 没有 libfqapi_core.so，等于往包里塞半套
+        // 库（装上即崩），所以这里跟进实际编出来的两档。flutter build 的
+        // --target-platform 和校验脚本的 --abi 必须与这份列表一致。
         ndk {
             abiFilters.clear()
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         externalNativeBuild {
             cmake {

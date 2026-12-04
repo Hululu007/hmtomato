@@ -112,8 +112,19 @@ def write_text(directory: Path, relative: str, content: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]:
-    required_libraries = REQUIRED_LIBRARIES_BY_ABI[abi]
+def abi_list(value: str) -> list[str]:
+    """Parse ``--abi`` as a comma/space separated list of known ABIs."""
+    names = [part for part in value.replace(",", " ").split() if part]
+    unknown = [name for name in names if name not in REQUIRED_LIBRARIES_BY_ABI]
+    if not names or unknown:
+        raise argparse.ArgumentTypeError(
+            "unknown ABI(s): " + (", ".join(unknown) or "(none given)")
+            + "; known: " + ", ".join(sorted(REQUIRED_LIBRARIES_BY_ABI)))
+    return sorted(dict.fromkeys(names))
+
+
+def inspect_archive(archive: zipfile.ZipFile, abis: list[str]) -> list[zipfile.ZipInfo]:
+    abi_set = set(abis)
     entries = archive.infolist()
     if len(entries) > MAX_ZIP_ENTRIES:
         raise VerificationError("APK has too many ZIP entries")
@@ -137,8 +148,9 @@ def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]
             raise VerificationError(f"ZIP symlinks are not allowed: {name!r}")
         if entry.flag_bits & 1:
             raise VerificationError(f"Encrypted ZIP entries are not allowed: {name!r}")
-        if parts[0] == "lib" and len(parts) >= 2 and parts[1] != abi:
-            raise VerificationError(f"Unexpected APK ABI: {parts[1]!r} (expected {abi})")
+        if parts[0] == "lib" and len(parts) >= 2 and parts[1] not in abi_set:
+            raise VerificationError(
+                f"Unexpected APK ABI: {parts[1]!r} (expected one of {sorted(abi_set)})")
         if not name.lower().endswith(".so"):
             continue
         # Chaquopy loads its native code from its own assets directory at
@@ -147,7 +159,8 @@ def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]
         # location rule that governs linker-loaded libraries.
         if parts[0] == "assets" and len(parts) >= 2 and parts[1] == "chaquopy":
             continue
-        if (entry.is_dir() or len(parts) != 3 or parts[:2] != ["lib", abi]
+        if (entry.is_dir() or len(parts) != 3 or parts[0] != "lib"
+                or parts[1] not in abi_set
                 or re.fullmatch(r"lib[A-Za-z0-9_.+\-]+\.so", parts[2]) is None):
             raise VerificationError(f"Native library has an unsupported APK location: {name!r}")
         # The same report remains safe to generate on a case-insensitive host.
@@ -164,9 +177,12 @@ def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]
         native_entries.append(entry)
         if len(native_entries) > MAX_NATIVE_LIBRARIES or total_native_size > MAX_TOTAL_LIBRARY_BYTES:
             raise VerificationError("APK native libraries exceed extraction limits")
-    missing = required_libraries.difference(entry.filename for entry in native_entries)
-    if missing:
-        raise VerificationError(f"APK is missing required {abi} libraries: " + ", ".join(sorted(missing)))
+    packaged = {entry.filename for entry in native_entries}
+    for abi in abis:
+        missing = REQUIRED_LIBRARIES_BY_ABI[abi].difference(packaged)
+        if missing:
+            raise VerificationError(
+                f"APK is missing required {abi} libraries: " + ", ".join(sorted(missing)))
     return sorted(native_entries, key=lambda entry: entry.filename)
 
 
@@ -342,10 +358,10 @@ def verify(args: argparse.Namespace, report_dir: Path, report: dict) -> None:
 
     libraries = []
     report["native_libraries"] = []
-    abi = getattr(args, "abi", "arm64-v8a")
-    report["abi"] = abi
+    abis = getattr(args, "abi", ["arm64-v8a"])
+    report["abi"] = ",".join(abis)
     with zipfile.ZipFile(apk, "r") as archive:
-        entries = inspect_archive(archive, abi)
+        entries = inspect_archive(archive, abis)
         report["checks"]["zip_entries"] = "passed"
         for entry in entries:
             path, details = extract_library(archive, entry, report_dir)
@@ -433,10 +449,11 @@ def verify(args: argparse.Namespace, report_dir: Path, report: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apk", required=True, help="Built APK to verify without modifying it")
-    parser.add_argument("--abi", choices=sorted(REQUIRED_LIBRARIES_BY_ABI),
-                        default="arm64-v8a",
-                        help="Native ABI the APK must contain (default: arm64-v8a). "
-                             "A split-per-ABI build is verified once per APK, each with its own ABI.")
+    parser.add_argument("--abi", type=abi_list, default=["arm64-v8a"],
+                        help="Native ABI(s) the APK must contain, comma or space separated "
+                             "(default: arm64-v8a). Every listed ABI must carry its required "
+                             "libraries, and no other lib/<abi>/ directory may appear. "
+                             "A split-per-ABI build is verified once per APK with its own ABI.")
     parser.add_argument("--build-tools", required=True, help="Android SDK build-tools version directory")
     parser.add_argument("--report-dir", required=True, help="Directory for verification logs, JSON, and extracted libraries")
     parser.add_argument("--expected-signer-sha256", type=sha256_argument,

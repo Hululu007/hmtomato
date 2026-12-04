@@ -481,13 +481,19 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
-      - name: Compile release APK (ARM64 only)
-        # Single architecture: arm64-v8a only. Chaquopy requires
-        # ndk.abiFilters, which AGP rejects whenever per-ABI splits are
-        # set, so no per-ABI split is used. Keep pub enabled to
-        # regenerate the release plugin registrant after tests.
+      - name: Compile release APK (ARM64 + ARMv7)
+        # Two architectures in one package: arm64-v8a for current devices and
+        # armeabi-v7a for older ones. Chaquopy requires ndk.abiFilters, which
+        # AGP rejects whenever per-ABI splits are set, so no per-ABI split is
+        # used. Both ABI slices must be complete: shipping a partial
+        # armeabi-v7a slice (every library but libapp.so / libflutter.so)
+        # would install on a 32-bit device and then crash on launch, so the
+        # build target and the verifier below are both pinned to the same
+        # pair. x86_64 is not built for this tree (no Rust core), which is why
+        # it is not in the abiFilters list.
+        # Keep pub enabled to regenerate the release plugin registrant.
         run: |
-          flutter build apk --release --target-platform android-arm64
+          flutter build apk --release --target-platform android-arm64,android-armv7
           # Normalize the output name: a single-ABI build normally yields
           # app-arm64-v8a-release.apk, but fall back to the fat name if
           # the Flutter tool ever emits app-release.apk instead.
@@ -541,11 +547,13 @@ jobs:
           # actually applied. Without the secrets the package is unsigned, so
           # pinning a certificate there could never pass; every other check
           # (16 KiB alignment, packaged native libraries) still runs.
-          # The single arm64-v8a APK is verified with its own ABI.
+          # One fat package carries both slices, so the verifier is told the
+          # complete expected ABI set: each must be present and complete, and
+          # no other lib/<abi>/ directory may sneak in.
           for abi in arm64-v8a; do
             python3 scripts/verify_android_apk.py \
               --apk "build/app/outputs/flutter-apk/app-$abi-release.apk" \
-              --abi "$abi" \
+              --abi "arm64-v8a,armeabi-v7a" \
               --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" \
               "${signer_args[@]}" \
               "${version_args[@]}" \
