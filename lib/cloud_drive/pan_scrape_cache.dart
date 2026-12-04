@@ -133,7 +133,7 @@ abstract class PanScrapeCache {
 class PanScrapePrefsCache implements PanScrapeCache {
   PanScrapePrefsCache({
     Future<SharedPreferences> Function()? prefsProvider,
-    this.maxEntries = 800,
+    this.maxEntries = 5000,
     int Function()? nowMs,
   }) : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -147,33 +147,47 @@ class PanScrapePrefsCache implements PanScrapeCache {
   Map<String, PanScrapeCacheRecord>? _items;
   Map<String, String>? _identityIndex;
 
-  Future<void> _ensureLoaded() async {
-    if (_items != null) return;
-    _items = {};
-    _identityIndex = {};
+  /// 首载单飞：并发的首批调用共用同一条加载，全部等载
+  /// 完再读写（2026-12-04 修复）。旧实现先把 _items 置空
+  /// 再异步读盘，窗口内的并发 byItem 会误判未刮、并发
+  /// put 还会把半成品整表写回盘、冲掉存量记录——已刮记
+  /// 录「没被认住」的一条暗路。
+  Future<void>? _loading;
+
+  Future<void> _ensureLoaded() {
+    if (_items != null) return Future<void>.value();
+    return _loading ??= _load();
+  }
+
+  Future<void> _load() async {
+    final items = <String, PanScrapeCacheRecord>{};
+    final identityIndex = <String, String>{};
     try {
       final prefs = await _prefsProvider();
       final raw = prefs.getString(storageKey);
-      if (raw == null || raw.isEmpty) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return;
-      final items = decoded['items'];
-      if (items is Map) {
-        for (final entry in items.entries) {
-          final value = entry.value;
-          if (value is Map<String, dynamic>) {
-            final record = PanScrapeCacheRecord.fromJson(value);
-            _items![entry.key.toString()] = record;
-            if (record.identityKey.isNotEmpty) {
-              _identityIndex![record.identityKey] = entry.key.toString();
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          final rawItems = decoded['items'];
+          if (rawItems is Map) {
+            for (final entry in rawItems.entries) {
+              final value = entry.value;
+              if (value is Map<String, dynamic>) {
+                final record = PanScrapeCacheRecord.fromJson(value);
+                items[entry.key.toString()] = record;
+                if (record.identityKey.isNotEmpty) {
+                  identityIndex[record.identityKey] = entry.key.toString();
+                }
+              }
             }
           }
         }
       }
     } catch (_) {
-      _items = {};
-      _identityIndex = {};
+      // 读盘失败按空缓存起（与旧口径一致，不挡刮削）。
     }
+    _items = items;
+    _identityIndex = identityIndex;
   }
 
   Future<void> _persist() async {
