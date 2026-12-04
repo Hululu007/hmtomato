@@ -23,7 +23,7 @@ void main() {
   };
 
   test('名单成人 canon id 全部在分档表内（差集为 0）', () {
-    expect(roster.length, 639);
+    expect(roster.length, 640);
     expect(adultCanonIds.length, 376);
     final missing = adultCanonIds.difference(adultVideoSiteOrder.toSet());
     expect(missing, isEmpty, reason: '不在分档表里的成人站：$missing');
@@ -36,7 +36,7 @@ void main() {
     expect(extra, {'zy360'}, reason: '表里非名单成人的 id：$extra');
   });
 
-  test('479 个成人行逐行按 siteId 查档都有档（归一化不漏一行）', () {
+  test('480 个成人行逐行按 siteId 查档都有档（归一化不漏一行）', () {
     final decoded = jsonDecode(rosterText) as Map<String, dynamic>;
     final rows = decoded['stations'] as List<dynamic>;
     var adultRows = 0;
@@ -51,7 +51,7 @@ void main() {
         reason: '$siteId（canon ${row['id']}）',
       );
     }
-    expect(adultRows, 479);
+    expect(adultRows, 480);
   });
 
   test('补入站档位抽查：按名单序追加、公式定档', () {
