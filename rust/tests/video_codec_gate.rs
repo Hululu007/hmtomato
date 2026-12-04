@@ -16,6 +16,25 @@ const REJECTED_URL: &str = "https://example.invalid/bytevc2.mp4";
 const SPADE_A: &str = "kbwf80+1N+V9nwHQSp431GWvLeBlqizTYJ0o5FOrHuZhqimysg==";
 const KEY_HEX: &str = "4990a92de837e29e18031a370ab744e6";
 
+/// The door-health table in `upstream::playback_routes` is process-wide, so
+/// two scenarios running at once can park a door for each other and change the
+/// request ladder the other one observes. `reset_playback_route_state_for_tests`
+/// only clears it at the start of a scenario: a neighbour that fails a door
+/// *after* that reset still parks it, which is how this file used to go red on
+/// a 4-core CI runner while every test passed in isolation.
+///
+/// Serialising the scenarios that drive a real server keeps the ladder each one
+/// sees identical to the suite-of-one run. Cheap enough: the whole file runs in
+/// well under a second.
+static SERIAL: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
+async fn serial_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await
+}
+
 fn response_shapes(variants: Vec<Value>) -> Vec<(&'static str, Value)> {
     let video_map: serde_json::Map<String, Value> = variants
         .iter()
@@ -88,6 +107,7 @@ fn assert_rejected(status: u16, body: &Value, context: &str) {
 
 #[tokio::test]
 async fn bytevc2_only_is_terminal_across_response_shapes_and_modes() {
+    let _serial = serial_guard().await;
     for codec in [
         json!({"codec_type": "ByTeVc2"}),
         json!({"video_meta": {"codec_type": "BYTEVC2"}}),
@@ -114,6 +134,7 @@ async fn bytevc2_only_is_terminal_across_response_shapes_and_modes() {
 
 #[tokio::test]
 async fn missing_or_invalid_seed_cannot_hide_codec_rejection() {
+    let _serial = serial_guard().await;
     for seed in [Value::Null, json!(""), json!("invalid!")] {
         let payload = json!({"data": {"video_model": {
             "key_seed": seed,
@@ -132,6 +153,7 @@ async fn missing_or_invalid_seed_cannot_hide_codec_rejection() {
 
 #[tokio::test]
 async fn mixed_variants_keep_h264_preference_across_response_shapes() {
+    let _serial = serial_guard().await;
     // Put H.264 first: blindly taking the last array entry would pick bytevc2,
     // and filtering without ranking would pick H.265 at the same quality.
     let variants = vec![
@@ -153,6 +175,7 @@ async fn mixed_variants_keep_h264_preference_across_response_shapes() {
 
 #[tokio::test]
 async fn unrecognized_payload_keeps_legacy_raw_response_compatibility() {
+    let _serial = serial_guard().await;
     let payload = json!({"code": 0, "data": {"legacy": {"main_url": ALLOWED_URL}}});
     let expected = payload.clone();
     let upstream = MockUpstream::start(move |_| MockReply::json(payload.clone())).await;
@@ -185,6 +208,7 @@ async fn unrecognized_payload_keeps_legacy_raw_response_compatibility() {
 
 #[tokio::test]
 async fn fallback_rejection_requires_a_conclusive_codec_decision() {
+    let _serial = serial_guard().await;
     let model = json!({
         "fallback_api": "https://example.invalid/fallback",
         "video_list": [{
@@ -249,6 +273,7 @@ async fn fallback_rejection_requires_a_conclusive_codec_decision() {
 /// generic chain-failure message.
 #[tokio::test]
 async fn decided_codec_rejection_survives_an_inconclusive_fallback_probe() {
+    let _serial = serial_guard().await;
     let model = json!({
         "key_seed": "AAAA",
         "fallback_api": "https://example.invalid/fallback",
@@ -283,6 +308,7 @@ async fn decided_codec_rejection_survives_an_inconclusive_fallback_probe() {
 /// on instead of the whole chain dying on the first door's refusal.
 #[tokio::test]
 async fn door_business_rejection_walks_the_rest_of_the_ladder() {
+    let _serial = serial_guard().await;
     let playable = json!({"data": {"video_model": {
         "key_seed": "AAAA",
         "video_list": {"video_1": {"main_url": ALLOWED_URL, "codec_type": "h264"}}
@@ -315,6 +341,7 @@ async fn door_business_rejection_walks_the_rest_of_the_ladder() {
 /// later door actually answers.
 #[tokio::test]
 async fn all_doors_business_rejection_keeps_the_generic_message() {
+    let _serial = serial_guard().await;
     let upstream = MockUpstream::start(|_| {
         MockReply::json(json!({"success": false, "code": 1001, "message": "rejected"}))
     })
@@ -331,6 +358,7 @@ async fn all_doors_business_rejection_keeps_the_generic_message() {
 
 #[tokio::test]
 async fn download_failure_returns_only_the_selected_url_and_its_key() {
+    let _serial = serial_guard().await;
     let upstream = MockUpstream::start(|req| {
         if req.path.ends_with(".mp4") {
             return MockReply::status(500);
@@ -357,6 +385,7 @@ async fn download_failure_returns_only_the_selected_url_and_its_key() {
 
 #[tokio::test]
 async fn successful_download_keeps_the_local_source_contract() {
+    let _serial = serial_guard().await;
     let upstream = MockUpstream::start(|req| {
         if req.path == "/h264.mp4" {
             return MockReply {
@@ -390,6 +419,7 @@ async fn successful_download_keeps_the_local_source_contract() {
 /// silently loses a row (measured 2026-10-12 on the live upstream).
 #[tokio::test]
 async fn stream_variants_merge_the_fallback_list_so_the_top_tier_survives() {
+    let _serial = serial_guard().await;
     let v5_calls = Arc::new(AtomicUsize::new(0));
     let v5_calls_for_mock = Arc::clone(&v5_calls);
     let upstream = MockUpstream::start(move |req| {
@@ -489,6 +519,7 @@ async fn stream_variants_merge_the_fallback_list_so_the_top_tier_survives() {
 /// them past the codec gate.
 #[tokio::test]
 async fn stream_variants_do_not_merge_bytevc2_tiers() {
+    let _serial = serial_guard().await;
     let upstream = MockUpstream::start(|req| {
         if req.path == "/fallback" {
             return MockReply::json(json!({"video_info": {"data": {
