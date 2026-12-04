@@ -102,9 +102,9 @@ void main() {
       expect(await cache.byItem('k4'), isNotNull);
     });
 
-    test('出厂默认上限 50000（2026-12-04 由 800 抬高）', () {
-      expect(PanScrapeDefaults.settings.maxCacheEntries, 50000);
-      expect(PanScrapePrefsCache().maxEntries, 50000);
+    test('出厂默认上限 200000（2026-12-04 由 800 抬高）', () {
+      expect(PanScrapeDefaults.settings.maxCacheEntries, 200000);
+      expect(PanScrapePrefsCache().maxEntries, 200000);
     });
   });
 }

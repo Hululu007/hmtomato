@@ -133,7 +133,7 @@ abstract class PanScrapeCache {
 class PanScrapePrefsCache implements PanScrapeCache {
   PanScrapePrefsCache({
     Future<SharedPreferences> Function()? prefsProvider,
-    this.maxEntries = 50000,
+    this.maxEntries = 200000,
     int Function()? nowMs,
   }) : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
