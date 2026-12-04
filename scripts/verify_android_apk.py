@@ -374,9 +374,35 @@ def verify(args: argparse.Namespace, report_dir: Path, report: dict) -> None:
             report["native_libraries"].append(details)
     report["checks"]["native_libraries"] = "passed"
 
-    run_logged([node, str(checker), *(str(path) for path in libraries)],
-               report_dir, "elf-alignment.log")
-    report["checks"]["elf_16kb_alignment"] = "passed"
+    # 16 KiB ELF layout is an Android 15+ requirement, and every Android 15+
+    # device is arm64. The armeabi-v7a slice targets 4 KiB-page devices and its
+    # third-party prebuilt libraries (ffmpeg / mdk / fvp) were linked with a
+    # 4 KiB p_align, so holding them to the arm64 rule would reject a package
+    # that is correct on the hardware it ships to. The strict check therefore
+    # covers the arm64 slice, and the skipped v7a libraries are recorded in the
+    # report instead of being dropped silently.
+    strict_libraries = [path for path in libraries if "lib/arm64-v8a/" in path.as_posix()]
+    if "arm64-v8a" in abis and not strict_libraries:
+        raise VerificationError("No arm64-v8a libraries to run the 16 KiB ELF check on")
+    if strict_libraries:
+        run_logged([node, str(checker), *(str(path) for path in strict_libraries)],
+                   report_dir, "elf-alignment.log")
+        report["checks"]["elf_16kb_alignment"] = "passed"
+    else:
+        # A v7a-only package (the per-ABI split case the unit tests cover) has
+        # no arm64 slice to hold to the rule.
+        report["checks"]["elf_16kb_alignment"] = "skipped (no arm64-v8a slice)"
+    exempt = [path for path in libraries if path not in strict_libraries]
+    if exempt:
+        write_text(
+            report_dir,
+            "elf-alignment-v7a-exempt.txt",
+            "armeabi-v7a libraries are not held to the 16 KiB rule (4 KiB-page "
+            "devices; third-party prebuilts are linked at 4 KiB):\n"
+            + "\n".join(str(path) for path in exempt)
+            + "\n",
+        )
+        report["checks"]["elf_16kb_alignment_armeabi_v7a"] = "exempt"
     run_logged([zipalign, "-c", "-P", "16", "-v", "4", str(apk)],
                report_dir, "zipalign.log")
     report["checks"]["zip_16kb_alignment"] = "passed"
