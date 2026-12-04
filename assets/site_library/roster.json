@@ -5752,15 +5752,6 @@
    "adult": false,
    "sort": 638,
    "kind": "nativeGate"
-  },
-  {
-   "id": "baoyu",
-   "siteId": "seed_baoyu",
-   "name": "🔞鲍鱼盒子",
-   "zone": "video",
-   "adult": true,
-   "sort": 639,
-   "kind": "pyImport"
   }
  ]
 }
