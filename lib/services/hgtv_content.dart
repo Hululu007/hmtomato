@@ -3,10 +3,13 @@ import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
+import '../models/playlet_comment.dart';
 import 'drama_playback.dart';
 import 'drama_site_content.dart';
 import 'drama_sites.dart';
+import 'hongguo_danmaku.dart';
 import 'hongguo_identity.dart';
+import 'hongguo_seasons.dart';
 import 'hongguo_sign.dart';
 
 const String _hgtvAppBase = 'https://api5-normal-sinfonlineb.fqnovel.com';
@@ -339,8 +342,9 @@ class HgtvContentClient implements DramaSiteContentClient {
 
   Future<Map<String, dynamic>> _appPost(
     String path,
-    Map<String, dynamic> payload,
-  ) async {
+    Map<String, dynamic> payload, {
+    Map<String, String>? extraHeaders,
+  }) async {
     final body = utf8.encode(jsonEncode(payload));
     Object? lastError;
     // 服务端对「不够格的身份」是静默回空：200 但 body 为空。
@@ -364,6 +368,7 @@ class HgtvContentClient implements DramaSiteContentClient {
       headers['X-XS-From-Web'] = '0';
       headers['Sdk-Version'] = '2';
       headers['Content-Type'] = 'application/json; charset=utf-8';
+      if (extraHeaders != null) headers.addAll(extraHeaders);
       http.Response response;
       try {
         response = await _client
@@ -546,5 +551,112 @@ class HgtvContentClient implements DramaSiteContentClient {
   @override
   Future<DramaPlaySource> playSource(DramaSiteEpisode episode) async {
     return HongguoContentClient(_client).playSource(episode);
+  }
+
+  /// 红果官方时间轴弹幕一页（运维三件批件二）：走与正片相同的
+  /// 签名请求机（[_appPost]），附加 Comment-Source / Server-Channel
+  /// 两个评论口专用头。解析与窗口语义在 hongguo_danmaku.dart。
+  /// 只读匿名接口，没有发送路径。
+  Future<PlayletCommentPage> danmakuPage({
+    required String seriesId,
+    required String episodeId,
+    required int startOffsetMs,
+    required int durationMs,
+    String cursor = '',
+  }) async {
+    final decoded = await _appPost(
+      '/novel/commentapi/comment/list/$episodeId/v1/',
+      buildHongguoDanmakuPayload(
+        seriesId: seriesId,
+        episodeId: episodeId,
+        startOffsetMs: startOffsetMs,
+        durationMs: durationMs,
+        cursor: cursor,
+      ),
+      extraHeaders: const {'Comment-Source': '601', 'Server-Channel': '1000'},
+    );
+    return parseHongguoDanmakuPage(
+      decoded,
+      episodeId: episodeId,
+      startMs: startOffsetMs,
+      durationMs: durationMs,
+    );
+  }
+
+  /// 官方「相关作品」（运维三件批件三）：plan 接口
+  /// `from=detail_page_more_related`，详情页「全部季」的数据源。
+  /// 三个 host 逐个试，任一成功即回；全灭抛最后一个错误。
+  /// 该接口的版本画像钉 72232 / 7.2.2.32（与上游消费口径一致，
+  /// 不随播放链的 74332 走）。
+  Future<List<HongguoRelatedWork>> relatedWorks(String seriesId) async {
+    Object? lastError;
+    for (final host in const [
+      'api5-normal-sinfonlinec.fqnovel.com',
+      'api5-normal-hl.fqnovel.com',
+      'api5-normal-lf.fqnovel.com',
+    ]) {
+      try {
+        return await _relatedWorksFrom(host, seriesId);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? StateError('相关作品暂时无法加载，请重试');
+  }
+
+  Future<List<HongguoRelatedWork>> _relatedWorksFrom(
+    String host,
+    String seriesId,
+  ) async {
+    final now = DateTime.now();
+    final query = _appQuery()
+      ..['version_code'] = '72232'
+      ..['manifest_version_code'] = '72232'
+      ..['update_version_code'] = '72232'
+      ..['pv_player'] = '72232'
+      ..['version_name'] = '7.2.2.32'
+      ..['scene'] = '10'
+      ..['from'] = 'detail_page_more_related'
+      ..['book_id'] = seriesId
+      ..['new_search_middle_page'] = 'false'
+      ..['bookstore_tab_type'] = '0'
+      ..['query_history_removed'] = 'false'
+      ..['user_is_login'] = '0'
+      ..['bookstore_tab'] = '0'
+      ..['search_middle_page_version'] = '0'
+      ..['pad_column_detail'] = '0'
+      ..['hot_word_exchange'] = 'false'
+      ..['device_level'] = '3'
+      ..['limit'] = '0'
+      ..['offset'] = '0'
+      ..['is_horizontal_screen'] = 'false'
+      ..['reader_single_col_from_ip_strategy'] = 'false'
+      ..['_rticket'] = now.millisecondsSinceEpoch.toString();
+    final queryString = _hgtvQueryString(query);
+    final url = 'https://$host/reading/bookapi/plan/v:version/?$queryString';
+    final headers = hongguoPlayerHeaders(
+      url: url,
+      now: now,
+      rawQuery: queryString,
+    );
+    headers['User-Agent'] = _identity.profile.userAgent;
+    headers['Accept'] = 'application/json';
+    headers['X-XS-From-Web'] = '0';
+    headers['Sdk-Version'] = '2';
+    final response = await _client
+        .get(Uri.parse(url), headers: headers)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw StateError('相关作品接口 HTTP ${response.statusCode}');
+    }
+    final text = utf8.decode(response.bodyBytes);
+    if (text.isEmpty) {
+      throw StateError('相关作品接口未返回有效数据');
+    }
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic>) {
+      throw StateError('相关作品接口返回格式异常');
+    }
+    return parseHongguoRelatedWorks(decoded, seriesId);
   }
 }
