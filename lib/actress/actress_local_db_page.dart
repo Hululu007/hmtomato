@@ -13,6 +13,7 @@ import 'actress_db_manage_page.dart';
 import 'actress_db_source.dart';
 import 'actress_mytv_bind.dart';
 import 'actress_storage_access.dart';
+import 'actress_deadlink_purge.dart';
 import 'mounted_library.dart';
 import 'mounted_library_page.dart';
 
@@ -193,6 +194,17 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
       if (mounted) setState(() => _busy = false);
     }
     await _refresh();
+    // 挂载成功后自动在后台跑一次死链接检测（用户令，
+    // 与数据库管理页同口径）：会话归检测中心，跑完结
+    // 果落盘，管理页条目上看得见。
+    try {
+      DeadlinkCheckCenter.instance.start(
+        picked,
+        repository: widget.repository,
+      );
+    } catch (_) {
+      // 自动检测起不来不挡挂载。
+    }
     _toast('已挂载，点开就能按分类看');
   }
 
