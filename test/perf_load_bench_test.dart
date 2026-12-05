@@ -23,7 +23,6 @@ import 'package:fqapp/pages/video_page.dart';
 import 'package:fqapp/services/live_sources.dart';
 import 'package:fqapp/services/site_library.dart';
 import 'package:fqapp/services/source_registry.dart';
-import 'package:fqapp/widgets/site_grid_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void bench(String name, int ms, [String extra = '']) {
