@@ -218,6 +218,7 @@ class HaikuoProgram {
     String? origin,
     HaikuoKind? kind,
     int? entries,
+    DateTime? importedAt,
   }) {
     return HaikuoProgram(
       id: id ?? this.id,
@@ -233,7 +234,7 @@ class HaikuoProgram {
       origin: origin ?? this.origin,
       rawJson: rawJson,
       entries: entries ?? this.entries,
-      importedAt: importedAt ?? DateTime.now(),
+      importedAt: importedAt ?? this.importedAt ?? DateTime.now(),
       group: group,
       ruleType: ruleType,
     );
@@ -247,6 +248,7 @@ class HaikuoImportResult {
     required this.updated,
     this.notes = const [],
     this.cancelled = false,
+    this.replacedNames = const [],
   });
 
   final List<HaikuoProgram> added;
@@ -255,6 +257,15 @@ class HaikuoImportResult {
 
   /// 用户在重复提示里选了取消：整批导入未写入。
   final bool cancelled;
+
+  /// 本次被「同名原位替换」掉的规则名（二期口径：同名导入替换旧条目，
+  /// 不并存、位置与登记不变）。呈现层据此给「已替换同名规则 XX」提示。
+  final List<String> replacedNames;
+
+  /// 替换提示文案；没有替换时为 null。
+  String? get replaceNotice => replacedNames.isEmpty
+      ? null
+      : '已替换同名规则 ${replacedNames.join('、')}';
 
   int get total => added.length + updated.length;
 

@@ -459,7 +459,14 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
     if (!mounted) return;
     final sites = _playableSites();
     // 只从已解锁的站里选：修为不到的站完全不显示，保存过的选择若在
-    // 未解锁档里也回落到第一个已解锁站。
+    // 未解锁档里也回落到第一个已解锁站。海阔壳内站不在登记表里，
+    // 单独认：保存的是可壳内一体化的海阔站就原样恢复（二期）。
+    final savedIsHikerShell = await isHikerShellSiteId(savedVideoZoneId);
+    if (savedIsHikerShell) {
+      // 顺手把海阔站名缓存焐热：站名片是同步取值，靠这份缓存。
+      await hikerPluginZoneEntries();
+    }
+    if (!mounted) return;
     final xp = CultivationService.instance.snapshot.totalXp;
     final videoZone = visibleVideoZoneSites(
       withCloudDriveSites(SourceRegistry.instance.custom),
@@ -469,6 +476,8 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
       _loading = false;
       _selectedId = sites.isEmpty ? null : sites.first.id;
       _videoZoneId = videoZone.any((site) => site.id == savedVideoZoneId)
+          ? savedVideoZoneId
+          : savedIsHikerShell
           ? savedVideoZoneId
           : (videoZone.isEmpty ? null : videoZone.first.id);
     });
@@ -611,10 +620,15 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (isHikerSiteId(picked)) {
-      // 海阔站不是影视区的「当前站」：点开直达运行页，不落选择键、
-      // 不改当前站（与插件区共用列表、点击各走各路）。
-      await openHikerSite(context, picked!);
-      return;
+      // 二期壳内一体化：能映射成壳站点的规则与普通站无区别——
+      // 落当前站、主浏览面直接换成该站内容，不跳页面；只有
+      // 映射不了的（探针给了原因）才回落一期运行页。
+      final blockReason = await haikuoShellBlockReasonForSiteId(picked!);
+      if (!mounted) return;
+      if (blockReason != null) {
+        await openHikerSite(context, picked);
+        return;
+      }
     }
     if (picked == null) {
       // 弹窗里删/藏了当前站：当前站不在可见表里就回落到首站，别留野 id。
@@ -651,10 +665,12 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
       withCloudDriveSites(SourceRegistry.instance.custom),
       xp,
     );
-    final resolved = resolveCurrentSiteId(
-      _videoZoneId,
-      [for (final entry in entries) entry.id],
-    );
+    final resolved = resolveCurrentSiteId(_videoZoneId, [
+      for (final entry in entries) entry.id,
+      // 海阔壳内站不在登记表里：不补这份名单，当前站是海阔站
+      // 时会被误判隐藏而换掉（二期）。
+      ...await hikerShellSiteIds(),
+    ]);
     if (resolved == _videoZoneId) return;
     try {
       final preferences = await SharedPreferences.getInstance();
@@ -982,6 +998,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
                                           )
                                           .firstOrNull
                                           ?.name ??
+                                      hikerSiteNameSync(_videoZoneId) ??
                                       '',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,

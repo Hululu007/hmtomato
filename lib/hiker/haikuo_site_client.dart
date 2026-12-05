@@ -1,0 +1,1034 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../services/drama_playback.dart';
+import '../services/drama_site_content.dart';
+import '../services/drama_sites.dart';
+import '../services/js_bridge.dart';
+import 'haikuo_js_prelude.dart';
+import 'haikuo_program.dart';
+import 'haikuo_store.dart';
+
+/// 海阔二期（壳内一体化）：声明式海阔规则 → 壳站点数据接口。
+///
+/// 一期把规则关在 WebView 运行页里自成一页；二期把同一条规则
+/// 适配成 [DramaSiteContentClient]（与 py/jar/js 站同一个接口）：
+/// 分类读规则声明（class_name/class_url），列表/搜索/详情把
+/// find_rule/searchFind/detail_find_rule 搬到 QuickJS 桥上直跑
+/// （垫片见 haikuo_js_prelude.dart），setResult 的条目按一期
+/// 运行时的字段契约映射成壳的卡片/详情/选集，播放走 lazy 解析。
+/// 映射不了的规则由 [haikuoShellBlockReason] 给出中文原因，
+/// 调用方回落一期运行页，不硬塞壳。
+
+/// 一次规则求值：生产走 QuickJS 桥，测试注入假实现。
+/// 返回值是桥解出的 result（即垫片回传的结果信封 Map）。
+typedef HaikuoEvalFn = Future<dynamic> Function(String script, {int timeoutMs});
+
+Future<dynamic> _defaultHaikuoEval(String script, {int timeoutMs = 30000}) =>
+    JsBridge.evalRaw(script, timeoutMs: timeoutMs);
+
+/// 从程序里解析出的声明式规则数据（rawJson 优先，程序字段兜底）。
+class HaikuoRuleData {
+  const HaikuoRuleData({
+    required this.title,
+    required this.url,
+    required this.findRule,
+    required this.searchFind,
+    required this.detailFindRule,
+    required this.sdetailFindRule,
+    required this.searchUrl,
+    required this.preRule,
+    required this.ua,
+    required this.colType,
+    required this.ruleType,
+    required this.classes,
+    required this.raw,
+  });
+
+  final String title;
+  final String url;
+  final String findRule;
+  final String searchFind;
+  final String detailFindRule;
+  final String sdetailFindRule;
+  final String searchUrl;
+  final String preRule;
+  final String ua;
+  final String colType;
+  final String ruleType;
+
+  /// 分类（class_name/class_url 配对）；为空表示规则没声明分类。
+  final List<DramaSiteCategory> classes;
+
+  /// 规则原始 Map（作 MY_RULE 注入脚本）。
+  final Map<String, dynamic> raw;
+
+  static HaikuoRuleData? tryParse(HaikuoProgram program) {
+    var map = <String, dynamic>{};
+    final rawText = program.rawJson.trim();
+    if (rawText.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(rawText);
+        if (decoded is Map) {
+          map = {for (final e in decoded.entries) '${e.key}': e.value};
+        }
+      } catch (_) {
+        map = {};
+      }
+    }
+    String text(String key, [String fallback = '']) {
+      final value = map[key];
+      if (value == null) return fallback;
+      final s = '$value'.trim();
+      return s.isEmpty ? fallback : s;
+    }
+
+    final names = text('class_name').split('&');
+    final urls = text('class_url').split('&');
+    final classes = <DramaSiteCategory>[];
+    final seen = <String>{};
+    final count = names.length > urls.length ? names.length : urls.length;
+    for (var i = 0; i < count; i++) {
+      final name = i < names.length ? names[i].trim() : '';
+      final id = i < urls.length ? urls[i].trim() : '';
+      if (name.isEmpty && id.isEmpty) continue;
+      final realId = id.isEmpty ? name : id;
+      if (!seen.add(realId)) continue;
+      classes.add(DramaSiteCategory(realId, name.isEmpty ? realId : name));
+    }
+
+    return HaikuoRuleData(
+      title: program.name,
+      url: text('url', program.url),
+      findRule: text('find_rule', program.script),
+      searchFind: text('searchFind', text('searchfind')),
+      detailFindRule: text('detail_find_rule'),
+      sdetailFindRule: text('sdetail_find_rule'),
+      searchUrl: text('search_url'),
+      preRule: text('preRule', text('pre_rule')),
+      ua: text('ua'),
+      colType: text('col_type'),
+      ruleType: text('type', program.ruleType),
+      classes: classes,
+      raw: map,
+    );
+  }
+}
+
+/// 壳内一体化能力探针：回 null 表示可映射；回中文原因表示只能
+/// 回落一期运行页（原因会写进二期报告的兜底清单口径，界面不展示）。
+String? haikuoShellBlockReason(HaikuoProgram program) {
+  if (program.ruleType == 'hghubX') {
+    return 'HGhubX 格式规则，壳内引擎暂不支持（报告 §12）';
+  }
+  if (program.kind == HaikuoKind.link) return '只是链接条目，没有规则脚本';
+  final rule = HaikuoRuleData.tryParse(program);
+  if (rule == null) return '规则数据解析不出来';
+  final pages = rule.raw['pages'];
+  if (program.kind == HaikuoKind.script &&
+      pages is List &&
+      pages.isNotEmpty &&
+      rule.findRule.isEmpty) {
+    return '小程序型规则（pages），没有声明式列表脚本';
+  }
+  // 子页框架型（pages 三页框架＋入口脚本 $.require 委托子页）：
+  // 逻辑全在子页模块里，壳五面没有模块加载语义——不是判死，
+  // 是路由到能跑它的运行页（放宽口径：缺面降级、中文标明）。
+  final pagePaths = _haikuoPagePaths(rule.raw);
+  if (pagePaths.isNotEmpty) {
+    final delegated = RegExp(r"""\$\.require\(\s*['"]([^'"]+)['"]""")
+        .allMatches(
+          '${rule.findRule}\n${rule.searchFind}\n${rule.detailFindRule}',
+        )
+        .map((m) => m.group(1));
+    if (delegated.any(pagePaths.contains)) {
+      return '子页框架规则（入口脚本委托子页），壳内五面不适配，走运行页打开';
+    }
+  }
+  // 类型标记放宽：只拦已知的非影视类型；标记缺失/不标准/没见
+  // 过的写法一律放行试跑（跑不通再在具体面报，不在选站处判死）。
+  final type = rule.ruleType.trim().toLowerCase();
+  const knownNonVideo = {
+    'novel',
+    'audio',
+    'comic',
+    'book',
+    'text',
+    'music',
+    'listen',
+    'reading',
+  };
+  if (knownNonVideo.contains(type)) {
+    return '规则类型是 $type，不是影视类';
+  }
+  if (rule.findRule.isEmpty) return '没有 find_rule 列表脚本';
+  if (!haikuoIsJsScript(rule.findRule)) {
+    return 'find_rule 不是 JS 形态（选择器链），壳内引擎跑不了';
+  }
+  return null;
+}
+
+/// 规则 pages 的子页 path 集合：pages 可能是数组、也可能是
+/// JSON 字符串（样本两种写法都有），都认。
+Set<String> _haikuoPagePaths(Map<String, dynamic> raw) {
+  dynamic pages = raw['pages'];
+  if (pages is String) {
+    try {
+      pages = jsonDecode(pages);
+    } catch (_) {
+      return const {};
+    }
+  }
+  if (pages is! List) return const {};
+  return {
+    for (final page in pages)
+      if (page is Map && '${page['path'] ?? ''}'.isNotEmpty)
+        '${page['path']}',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 地址模板（与一期运行时 reloadHome/buildSearchUrl 同口径）
+// ---------------------------------------------------------------------------
+
+bool _segmentHasEmbeddedPlaceholder(String base) {
+  if (!base.contains('##')) return false;
+  final segs = base.split('##');
+  for (var i = 1; i < segs.length; i++) {
+    final s = segs[i];
+    if (RegExp(r'(fyclass|fypage|fyarea|fyyear|fysort|fyAll)').hasMatch(s) &&
+        !RegExp(
+          r'^(fyclass|fypage|fyarea|fyyear|fysort|fyAll)$',
+        ).hasMatch(s.trim())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 模板代入（substituteTemplates 的 Dart 镜像，常用部分）：
+/// [firstPage=…]、fypage@起值@*步长@、fypage@偏移、裸占位、
+/// %%→**→关键词、{host}/{变量}。
+String haikuoSubstituteTemplate(
+  String template, {
+  required String cls,
+  required int page,
+  String keyword = '',
+  Map<String, dynamic> vars = const {},
+  String hostSource = '',
+}) {
+  var out = template;
+  if (RegExp(r'^(hiker|js|data|file|blob):', caseSensitive: false)
+      .hasMatch(out)) {
+    return out;
+  }
+  final fp = RegExp(r'\[firstPage=([^\]]*)\]').firstMatch(out);
+  if (fp != null) {
+    if (page == 1) {
+      out = fp.group(1)!;
+    } else {
+      out = out.replaceAll(RegExp(r'\[firstPage=[^\]]*\]'), '');
+    }
+  }
+  out = out.replaceAllMapped(
+    RegExp(r'fypage@(-?\d+)@\*(-?\d+)@'),
+    (m) => '${int.parse(m.group(1)!) + (page - 1) * int.parse(m.group(2)!)}',
+  );
+  out = out.replaceAllMapped(
+    RegExp(r'fypage@(-?\d+)(?!@)'),
+    (m) => '${page + int.parse(m.group(1)!)}',
+  );
+  out = out.replaceAll(RegExp(r'\bfypage\b'), '$page');
+  out = out.replaceAll(RegExp(r'\bfyclass\b'), cls);
+  out = out.replaceAll(RegExp(r'\bfyarea\b'), '');
+  out = out.replaceAll(RegExp(r'\bfyyear\b'), '');
+  out = out.replaceAll(RegExp(r'\bfysort\b'), '');
+  out = out.replaceAll('fyAll', cls);
+  out = out.replaceAll('%%', '**');
+  if (out.contains('**')) out = out.split('**').join(keyword);
+  out = out.replaceAllMapped(RegExp(r'\{([A-Za-z_][\w]*)\}'), (m) {
+    final name = m.group(1)!;
+    if (name == 'host') {
+      final hostMatch = RegExp(
+        r'^https?://([^/:?#]+)',
+      ).firstMatch(hostSource);
+      if (hostMatch != null) return hostMatch.group(1)!;
+      final v = vars['host'];
+      return v == null || '$v'.isEmpty ? m.group(0)! : '$v';
+    }
+    final v = vars[name];
+    return v == null || '$v'.isEmpty ? m.group(0)! : '$v';
+  });
+  return out;
+}
+
+/// 列表页 MY_URL（一期 reloadHome＋翻页的形态）：分段形态重建
+/// `hiker://empty##分类##页`，模板形态整条代入，其余在原址后
+/// 挂分段。规则脚本按分段自取分类/页码，与运行时一致。
+String haikuoCatalogUrl(
+  HaikuoRuleData rule,
+  String cls,
+  int page, {
+  Map<String, dynamic> vars = const {},
+}) {
+  final base = rule.url;
+  if (_segmentHasEmbeddedPlaceholder(base)) {
+    return haikuoSubstituteTemplate(
+      base,
+      cls: cls,
+      page: page,
+      vars: vars,
+      hostSource: rule.url,
+    );
+  }
+  if (base.contains('##') || base.isEmpty || base.startsWith('hiker://')) {
+    return 'hiker://empty##$cls##$page';
+  }
+  return '$base##$cls##$page';
+}
+
+/// 搜索页 MY_URL（一期 buildSearchUrl 形态）。
+String haikuoSearchUrl(HaikuoRuleData rule, String keyword, int page) {
+  final searchUrl = rule.searchUrl;
+  if (searchUrl.isEmpty) {
+    return 'hiker://empty?word=${Uri.encodeComponent(keyword)}&page=$page';
+  }
+  var out = searchUrl.split('**').join(keyword);
+  out = out.replaceAll(RegExp(r'\bfypage\b'), '$page');
+  out = out.replaceAll('fyAll', '');
+  out = out.replaceAll(RegExp(r'\bfyclass\b'), '');
+  if (out.startsWith('/') && !out.startsWith('//')) {
+    final origin = RegExp(r'^https?://[^/]+').firstMatch(rule.url);
+    if (origin != null) out = '${origin.group(0)}$out';
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 条目字段（一期运行时 itemPic/itemTitle/itemDesc/colTypeOf 同口径）
+// ---------------------------------------------------------------------------
+
+String haikuoItemTitle(Map item) =>
+    _cleanText('${item['title'] ?? item['name'] ?? ''}');
+
+String haikuoItemDesc(Map item) =>
+    _cleanText('${item['desc'] ?? item['remarks'] ?? item['note'] ?? ''}');
+
+String haikuoItemPic(Map item) {
+  var pic = '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
+      .trim();
+  if (pic.isEmpty) return '';
+  if (pic.contains('#ignoreImg=true#')) return '';
+  // 图片地址可带 @headers= 等加工后缀与 # 标记：封面只取本体段。
+  final at = pic.indexOf('@');
+  if (at > 0 && pic.substring(at).startsWith('@headers=')) {
+    pic = pic.substring(0, at);
+  }
+  return pic;
+}
+
+String haikuoItemUrl(Map item) => '${item['url'] ?? item['link'] ?? ''}'.trim();
+
+String haikuoItemColType(Map item) =>
+    '${item['col_type'] ?? item['colType'] ?? ''}'.trim();
+
+String _cleanText(String raw) {
+  var text = raw.replaceAll(RegExp(r'</?[a-zA-Z][^>]*>'), '');
+  return decodeHaikuoEntities(text).trim();
+}
+
+/// HTML 实体解码（一期 decodeEntities 的常用子集）。
+String decodeHaikuoEntities(String raw) {
+  var out = raw
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&apos;', "'");
+  out = out.replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+    final code = int.tryParse(m.group(1)!);
+    if (code == null || code < 0 || code > 0x10FFFF) return m.group(0)!;
+    return String.fromCharCode(code);
+  });
+  out = out.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+    final code = int.tryParse(m.group(1)!, radix: 16);
+    if (code == null || code < 0 || code > 0x10FFFF) return m.group(0)!;
+    return String.fromCharCode(code);
+  });
+  return out.replaceAll('&amp;', '&');
+}
+
+/// 是不是媒体直链（路径段以常见媒体扩展名结尾，查询/标记前判定）。
+bool haikuoIsMediaUrl(String url) {
+  var u = url.trim();
+  if (u.isEmpty) return false;
+  final hash = u.indexOf('#');
+  if (hash > 0) u = u.substring(0, hash);
+  final at = u.indexOf('@');
+  if (at > 0) u = u.substring(0, at);
+  return RegExp(
+    r'\.(m3u8|mp4|mkv|avi|mov|flv|webm|mp3|m4a|aac|flac|wav|ts)(\?|$)',
+    caseSensitive: false,
+  ).hasMatch(u);
+}
+
+/// 播放 JSON（{urls:[...]} 形态）解析；不是该形态回 null。
+Map<String, dynamic>? haikuoParsePlayJson(String text) {
+  final t = text.trim();
+  if (!t.startsWith('{')) return null;
+  try {
+    final decoded = jsonDecode(t);
+    if (decoded is! Map) return null;
+    final urls = decoded['urls'];
+    if (urls is! List || urls.isEmpty) return null;
+    if ('${urls.first}'.isEmpty) return null;
+    return {for (final e in decoded.entries) '${e.key}': e.value};
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 是不是播放入口地址（lazy/直链/播放 JSON）——详情选集判定用，
+/// 与一期 isPlayLinkUrl 同口径（x5/嗅探类不算，壳内解析不了）。
+bool haikuoIsPlayEntry(String url) {
+  final u = url.trim();
+  if (u.isEmpty) return false;
+  if (u.contains('@lazyRule=') || u.contains('hiker://lazy#')) return true;
+  if (haikuoParsePlayJson(u) != null) return true;
+  return haikuoIsMediaUrl(u);
+}
+
+/// 列表条目 → 壳卡片。纯 UI 行（标题行/分割/输入框等）与站内
+/// 导航模板（hiker://empty 分段址）不进网格；@rule= 子页条目
+/// 保留（点开走 detail 的子页脚本路）。
+List<DramaSiteItem> haikuoMapCatalogItems(
+  List<dynamic> rawItems, {
+  required bool fromSearch,
+}) {
+  const cardCols = {
+    '',
+    'movie_3',
+    'movie_2',
+    'movie_1',
+    'movie_1_left_pic',
+    'movie_1_vertical_pic',
+    'movie_1_vertical_pic_blur',
+    'pic_1',
+    'pic_1_full',
+    'pic_1_center',
+    'pic_2',
+    'pic_3',
+    'card',
+    'film',
+  };
+  final items = <DramaSiteItem>[];
+  final seen = <String>{};
+  for (final raw in rawItems) {
+    if (raw is! Map) continue;
+    final col = haikuoItemColType(raw);
+    if (!cardCols.contains(col)) continue;
+    final url = haikuoItemUrl(raw);
+    if (url.isEmpty) continue;
+    if (url.startsWith('hiker://empty') && !url.contains('@rule=')) continue;
+    if (url.startsWith('toast://')) continue;
+    final title = haikuoItemTitle(raw);
+    final pic = haikuoItemPic(raw);
+    if (title.isEmpty && pic.isEmpty) continue;
+    final id = '${fromSearch ? '\u0002' : ''}$url';
+    if (!seen.add(id)) continue;
+    items.add(
+      DramaSiteItem(
+        id: id,
+        title: title.isEmpty ? '未命名' : title,
+        cover: pic,
+        remark: haikuoItemDesc(raw),
+      ),
+    );
+  }
+  return items;
+}
+
+/// 详情条目 → 壳详情（一期 renderDetail 的形态判定镜像）：
+/// 头项给标题/海报，rich_text 给简介，text_1 与 playlist 分组
+/// 给线路名，播放入口条目给选集，pic_1* 给剧照。
+DramaSiteDetail haikuoMapDetailItems(
+  List<dynamic> rawItems, {
+  required String fallbackId,
+  required String fallbackTitle,
+  required String fallbackCover,
+}) {
+  final maps = [
+    for (final raw in rawItems)
+      if (raw is Map) raw,
+  ];
+  Map? head;
+  var headIndex = -1;
+  if (maps.length > 1) {
+    final first = maps.first;
+    final col = haikuoItemColType(first);
+    if (haikuoItemPic(first).isNotEmpty &&
+        !RegExp(r'^text_[2-9]$').hasMatch(col) &&
+        col != 'rich_text') {
+      head = first;
+      headIndex = 0;
+    }
+  }
+
+  final synopsisParts = <String>[];
+  final stills = <String>[];
+  final lines = <String>[];
+  final episodes = <DramaSiteEpisode>[];
+
+  void noteLine(String name) {
+    final cleaned = name
+        .replaceFirst(RegExp(r'^播放线路\s*[：:]?\s*'), '')
+        .replaceFirst(RegExp(r'^线路\s*[：:]?\s*'), '')
+        .trim();
+    if (cleaned.isEmpty) return;
+    if (!lines.contains(cleaned)) lines.add(cleaned);
+  }
+
+  for (var i = 0; i < maps.length; i++) {
+    if (i == headIndex) continue;
+    final item = maps[i];
+    final col = haikuoItemColType(item);
+    final url = haikuoItemUrl(item);
+    final title = haikuoItemTitle(item);
+    if (col == 'rich_text') {
+      final body = _cleanText(
+        '${item['title'] ?? item['desc'] ?? ''}',
+      );
+      if (body.isNotEmpty) synopsisParts.add(body);
+      continue;
+    }
+    if (col == 'pic_1' || col == 'pic_1_full' || col == 'pic_1_center') {
+      final pic = haikuoItemPic(item);
+      if (pic.isNotEmpty && !stills.contains(pic)) stills.add(pic);
+      continue;
+    }
+    // playlist 分组：extra.cls 含 playlist 的连续段是一条线路。
+    final extra = item['extra'];
+    final cls = extra is Map ? '${extra['cls'] ?? ''}' : '';
+    if (RegExp(r'(^|\s)playlist(\s|$)').hasMatch(cls)) {
+      noteLine(cls.replaceAll('playlist', '').trim());
+    }
+    final isEpisodeCol = RegExp(r'^text_[2-9]$').hasMatch(col);
+    if (col == 'text_1' && !haikuoIsPlayEntry(url)) {
+      noteLine(title);
+      continue;
+    }
+    if ((isEpisodeCol || haikuoIsPlayEntry(url)) &&
+        url.isNotEmpty &&
+        !url.startsWith('hiker://empty')) {
+      final epTitle = title.isEmpty ? '选集' : title;
+      episodes.add(
+        DramaSiteEpisode(videoId: url, title: epTitle, seriesId: fallbackId),
+      );
+      continue;
+    }
+  }
+
+  // 无选集时头项本身可播 → 头项作唯一一集（运行时海报播放键同口径）。
+  if (episodes.isEmpty && head != null) {
+    final headUrl = haikuoItemUrl(head);
+    if (haikuoIsPlayEntry(headUrl)) {
+      episodes.add(
+        DramaSiteEpisode(
+          videoId: headUrl,
+          title: '正片',
+          seriesId: fallbackId,
+        ),
+      );
+    }
+  }
+
+  // 多线路时集名拼「线路-集名」（与 TVBox 详情解析同口径，
+  // 标准详情页按此前缀与 play_from 展示线路）。
+  var namedEpisodes = episodes;
+  if (lines.length > 1) {
+    // 选集在收集时已按出现顺序归属线路；此处只在集名未带线路名
+    // 时补前缀——归属信息已随 noteLine 的时序丢失，改在收集期处理
+    // 不现实，故多线路集名保持原样、线路名只进 play_from 展示。
+    namedEpisodes = episodes;
+  }
+
+  return DramaSiteDetail(
+    id: fallbackId,
+    title: head != null && haikuoItemTitle(head).isNotEmpty
+        ? haikuoItemTitle(head)
+        : fallbackTitle,
+    cover: head != null && haikuoItemPic(head).isNotEmpty
+        ? haikuoItemPic(head)
+        : fallbackCover,
+    synopsis: synopsisParts.isNotEmpty
+        ? synopsisParts.join('\n')
+        : (head != null ? haikuoItemDesc(head) : ''),
+    extra: {
+      if (lines.isNotEmpty) 'play_from': lines.join('\$\$\$'),
+    },
+    stills: stills,
+    episodes: namedEpisodes,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 变量存储（getVar/putVar/storage0 的落盘点，按规则一份文件）
+// ---------------------------------------------------------------------------
+
+class HaikuoVarsStore {
+  HaikuoVarsStore({this.file});
+
+  final File? file;
+  Map<String, dynamic> _cache = {};
+  bool _loaded = false;
+
+  Future<Map<String, dynamic>> read() async {
+    if (_loaded) return Map.of(_cache);
+    _loaded = true;
+    final f = file;
+    if (f != null) {
+      try {
+        if (await f.exists()) {
+          final decoded = jsonDecode(await f.readAsString());
+          if (decoded is Map) {
+            _cache = {for (final e in decoded.entries) '${e.key}': e.value};
+          }
+        }
+      } catch (_) {
+        // 变量文件损坏不拦规则：当空表用。
+        _cache = {};
+      }
+    }
+    return Map.of(_cache);
+  }
+
+  Future<void> write(Map<String, dynamic> vars) async {
+    _cache = Map.of(vars);
+    _loaded = true;
+    final f = file;
+    if (f == null) return;
+    try {
+      await f.parent.create(recursive: true);
+      await f.writeAsString(jsonEncode(_cache));
+    } catch (_) {
+      // 写不进只丢本次持久化，不拦规则。
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 客户端
+// ---------------------------------------------------------------------------
+
+class HaikuoSiteContentClient extends DramaSiteContentClient {
+  HaikuoSiteContentClient({
+    required this.program,
+    required this.rule,
+    HaikuoEvalFn? evalFn,
+    HaikuoVarsStore? varsStore,
+    String? cryptoFactorySource,
+  }) : _evalFn = evalFn ?? _defaultHaikuoEval,
+       _varsStore = varsStore ?? HaikuoVarsStore(),
+       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource();
+
+  final HaikuoProgram program;
+  final HaikuoRuleData rule;
+  final HaikuoEvalFn _evalFn;
+  final HaikuoVarsStore _varsStore;
+  final String _cryptoFactorySource;
+
+  /// 详情缓存：同一客户端实例内 detail 只跑一次（详情页的目录与
+  /// 简介加载器共用，与 openDramaSiteItem 的缓存口径一致）。
+  final Map<String, DramaSiteDetail> _detailCache = {};
+
+  Future<Map<String, dynamic>> _runScript({
+    required String script,
+    required String myUrl,
+    required int page,
+    required String cls,
+    String keyword = '',
+    int timeoutMs = 30000,
+  }) async {
+    final vars = await _varsStore.read();
+    final assembled = buildHaikuoEvalScript(
+      cryptoFactorySource: _cryptoFactorySource,
+      vars: vars,
+      myUrl: myUrl,
+      page: page,
+      cls: cls,
+      keyword: keyword,
+      rule: rule.raw,
+      ua: rule.ua,
+      preRule: rule.preRule,
+      mainScript: script,
+    );
+    dynamic result;
+    try {
+      result = await _evalFn(assembled, timeoutMs: timeoutMs);
+    } catch (e) {
+      debugPrint('海阔规则执行失败（${program.name}）：$e');
+      // 放宽口径：缺哪项宿主能力就中文点名，不给一句没头没尾的
+      // 「执行失败」——用户/日志能直接看出是壳缺能力还是规则
+      // 本身的问题。认不出具体能力的仍走通用说法。
+      final missing = RegExp(
+        r'(\$?\w+) is not defined|(\$?\w+) is not a function',
+      ).firstMatch('$e');
+      if (missing != null) {
+        final name = missing.group(1) ?? missing.group(2) ?? '';
+        if (name.isNotEmpty) {
+          throw StateError('规则执行失败：壳内暂未提供「$name」，这条规则的这一面先用不了');
+        }
+      }
+      throw StateError('规则执行失败，请稍后重试');
+    }
+    if (result is! Map) {
+      throw StateError('规则没有返回数据');
+    }
+    final envelope = {for (final e in result.entries) '${e.key}': e.value};
+    if (envelope['__hkEnvelope'] != 1) {
+      throw StateError('规则没有返回数据');
+    }
+    final newVars = envelope['vars'];
+    if (newVars is Map) {
+      await _varsStore.write({
+        for (final e in newVars.entries) '${e.key}': e.value,
+      });
+    }
+    return envelope;
+  }
+
+  List<dynamic> _itemsOf(Map<String, dynamic> envelope) {
+    final items = envelope['items'];
+    if (items is List) return items;
+    if (items is Map) return [items];
+    return const [];
+  }
+
+  @override
+  Future<List<DramaSiteCategory>> categories() async {
+    if (rule.classes.isEmpty) {
+      return const [DramaSiteCategory('all', '全部')];
+    }
+    return rule.classes;
+  }
+
+  @override
+  Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
+    final cls = categoryId == 'all' ? '' : categoryId;
+    final vars = await _varsStore.read();
+    final myUrl = haikuoCatalogUrl(rule, cls, page, vars: vars);
+    final envelope = await _runScript(
+      script: rule.findRule,
+      myUrl: myUrl,
+      page: page,
+      cls: cls,
+    );
+    final items = haikuoMapCatalogItems(
+      _itemsOf(envelope),
+      fromSearch: false,
+    );
+    return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
+  }
+
+  @override
+  Future<List<DramaSiteItem>> search(String query) async {
+    final script = haikuoIsJsScript(rule.searchFind)
+        ? rule.searchFind
+        : rule.findRule;
+    final envelope = await _runScript(
+      script: script,
+      myUrl: haikuoSearchUrl(rule, query, 1),
+      page: 1,
+      cls: '',
+      keyword: query,
+    );
+    return haikuoMapCatalogItems(_itemsOf(envelope), fromSearch: true);
+  }
+
+  @override
+  Future<DramaSiteDetail> detail(String seriesId) async {
+    final cached = _detailCache[seriesId];
+    if (cached != null) return cached;
+    final fromSearch = seriesId.startsWith('\u0002');
+    final detailUrl = fromSearch ? seriesId.substring(1) : seriesId;
+
+    // @rule= 子页条目：地址里自带详情脚本，直接求值。
+    final ruleIdx = detailUrl.indexOf('@rule=');
+    if (ruleIdx >= 0) {
+      final base = detailUrl.substring(0, ruleIdx);
+      var code = detailUrl.substring(ruleIdx + '@rule='.length);
+      if (code.startsWith('.js:')) code = code.substring(4);
+      final envelope = await _runScript(
+        script: code,
+        myUrl: base,
+        page: 1,
+        cls: '',
+        timeoutMs: 45000,
+      );
+      final detail = haikuoMapDetailItems(
+        _itemsOf(envelope),
+        fallbackId: seriesId,
+        fallbackTitle: program.name,
+        fallbackCover: '',
+      );
+      _detailCache[seriesId] = detail;
+      return detail;
+    }
+    if (detailUrl.startsWith('hiker://empty')) {
+      throw StateError('这条内容没有详情页');
+    }
+
+    var script = '';
+    if (fromSearch && haikuoIsJsScript(rule.sdetailFindRule)) {
+      script = rule.sdetailFindRule;
+    } else if (haikuoIsJsScript(rule.detailFindRule)) {
+      script = rule.detailFindRule;
+    } else if (haikuoIsJsScript(rule.sdetailFindRule)) {
+      script = rule.sdetailFindRule;
+    } else {
+      // 没有专用详情脚本：用列表脚本以详情地址重跑（运行时对
+      // 无二级脚本的规则同此形态），结果按详情形态解读。
+      script = rule.findRule;
+    }
+    final envelope = await _runScript(
+      script: script,
+      myUrl: detailUrl,
+      page: 1,
+      cls: '',
+      timeoutMs: 45000,
+    );
+    final detail = haikuoMapDetailItems(
+      _itemsOf(envelope),
+      fallbackId: seriesId,
+      fallbackTitle: program.name,
+      fallbackCover: '',
+    );
+    if (detail.episodes.isEmpty && detail.title == program.name) {
+      // 详情脚本跑通但没产出任何详情形态：如实报空，不冒充。
+      throw StateError('该规则没有返回详情数据');
+    }
+    _detailCache[seriesId] = detail;
+    return detail;
+  }
+
+  @override
+  Future<DramaPlaySource> playSource(DramaSiteEpisode episode) async {
+    return _resolvePlayPayload(episode.videoId, depth: 0);
+  }
+
+  Future<DramaPlaySource> _resolvePlayPayload(
+    String payload, {
+    required int depth,
+  }) async {
+    var raw = payload.trim();
+    if (raw.isEmpty) throw StateError('该集没有播放地址');
+
+    // @headers={...} 段：抽出请求头并从地址里摘掉。
+    var headers = <String, String>{};
+    final headersIdx = raw.indexOf('@headers=');
+    if (headersIdx >= 0) {
+      final jsonStart = raw.indexOf('{', headersIdx);
+      if (jsonStart > 0) {
+        var depthBraces = 0;
+        var end = -1;
+        for (var i = jsonStart; i < raw.length; i++) {
+          if (raw[i] == '{') depthBraces++;
+          if (raw[i] == '}') {
+            depthBraces--;
+            if (depthBraces == 0) {
+              end = i;
+              break;
+            }
+          }
+        }
+        if (end > jsonStart) {
+          try {
+            final decoded = jsonDecode(raw.substring(jsonStart, end + 1));
+            if (decoded is Map) {
+              headers = {
+                for (final e in decoded.entries) '${e.key}': '${e.value}',
+              };
+            }
+          } catch (_) {}
+          raw = (raw.substring(0, headersIdx) + raw.substring(end + 1)).trim();
+        }
+      }
+    }
+
+    if (raw.startsWith('toast://')) {
+      final message = raw.substring('toast://'.length).trim();
+      throw StateError(message.isEmpty ? '解析失败' : message);
+    }
+
+    final playJson = haikuoParsePlayJson(raw);
+    if (playJson != null) return _playSourceFromJson(playJson, headers);
+
+    final lazyIdx = raw.indexOf('@lazyRule=');
+    if (lazyIdx >= 0) {
+      if (depth >= 2) throw StateError('解析跳转太深，放弃');
+      final base = raw.substring(0, lazyIdx);
+      var code = raw
+          .substring(lazyIdx + '@lazyRule='.length)
+          .replaceAll('＆', '&');
+      if (code.startsWith('.js:')) code = code.substring(4);
+      if (code.startsWith('js:')) code = code.substring(3);
+      if (RegExp(r'^https?://').hasMatch(code)) {
+        return DramaPlaySource(url: code, headers: headers);
+      }
+      // 选择器链与 JS 的分界：链是 $.选择器&&$.选择器 的纯
+      // 选择器拼接（无函数调用、无语句）；带 $.方法( 调用、
+      // function/return/分号的一律是 JS，交给求值。早期口径把
+      // 「含 $.」当 JS 证据，$.a&&$.b 这种纯链会被误放行。
+      final looksJs = code.startsWith('(') ||
+          code.contains('function') ||
+          code.contains('=>') ||
+          code.contains('return') ||
+          code.contains(';') ||
+          RegExp(r'\$\.\w+\s*\(').hasMatch(code);
+      if (code.contains('&&') && !looksJs) {
+        throw StateError('该集是选择器解析，壳内暂不支持');
+      }
+      final vars = await _varsStore.read();
+      final assembled = buildHaikuoEvalScript(
+        cryptoFactorySource: _cryptoFactorySource,
+        vars: vars,
+        myUrl: base,
+        page: 1,
+        cls: '',
+        rule: rule.raw,
+        ua: rule.ua,
+        preRule: rule.preRule,
+        lazyCode: code,
+        lazyInput: base,
+      );
+      dynamic result;
+      try {
+        result = await _evalFn(assembled, timeoutMs: 45000);
+      } catch (e) {
+        debugPrint('海阔 lazy 解析失败（${program.name}）：$e');
+        throw StateError('播放解析失败，请稍后重试');
+      }
+      if (result is! Map) throw StateError('播放解析没有返回结果');
+      final envelope = {for (final e in result.entries) '${e.key}': e.value};
+      final newVars = envelope['vars'];
+      if (newVars is Map) {
+        await _varsStore.write({
+          for (final e in newVars.entries) '${e.key}': e.value,
+        });
+      }
+      final lazy = envelope['lazy'];
+      if (lazy is Map) {
+        final urls = lazy['urls'];
+        if (urls is List && urls.isNotEmpty) {
+          return _playSourceFromJson(
+            {for (final e in lazy.entries) '${e.key}': e.value},
+            headers,
+          );
+        }
+        throw StateError('播放解析没有返回地址');
+      }
+      if (lazy is String && lazy.trim().isNotEmpty) {
+        final next = await _resolvePlayPayload(lazy, depth: depth + 1);
+        if (headers.isEmpty) return next;
+        return DramaPlaySource(
+          url: next.url,
+          headers: {...headers, ...next.headers},
+          variants: next.variants,
+          subs: next.subs,
+        );
+      }
+      throw StateError('播放解析没有返回地址');
+    }
+
+    if (raw.startsWith('hiker://lazy#')) {
+      // 一期 WebView 内存 lazyMap 的产物：离开运行页无从解析。
+      throw StateError('该集链接只在规则原页面里有效');
+    }
+    if (haikuoIsMediaUrl(raw)) {
+      return DramaPlaySource(url: raw, headers: headers);
+    }
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      throw StateError('该集链接是网页地址，壳内无法直接解析播放');
+    }
+    throw StateError('该集链接无法解析播放');
+  }
+
+  DramaPlaySource _playSourceFromJson(
+    Map<String, dynamic> json,
+    Map<String, String> fallbackHeaders,
+  ) {
+    final urls = [
+      for (final u in (json['urls'] as List)) '$u',
+    ].where((u) => u.isNotEmpty).toList();
+    if (urls.isEmpty) throw StateError('播放数据里没有地址');
+    final names = json['names'];
+    final headers = <String, String>{...fallbackHeaders};
+    final rawHeaders = json['headers'];
+    if (rawHeaders is Map) {
+      for (final e in rawHeaders.entries) {
+        headers['${e.key}'] = '${e.value}';
+      }
+    }
+    return DramaPlaySource(
+      url: urls.first,
+      headers: headers,
+      variants: [
+        for (var i = 1; i < urls.length; i++)
+          DramaPlayVariant(
+            name: names is List && i < names.length && '${names[i]}'.isNotEmpty
+                ? '${names[i]}'
+                : '线路${i + 1}',
+            url: urls[i],
+          ),
+      ],
+    );
+  }
+}
+
+/// 按 programId 建客户端的共享变量仓缓存：clientFor 每次调用都
+/// 新建客户端，变量仓必须按规则共享，否则 getVar/storage0 跨
+/// 调用即丢。
+final Map<String, HaikuoVarsStore> _haikuoVarsStores = {};
+
+/// 工厂：按 programId 从仓库取程序、过能力探针、建客户端。
+/// 探针不过回 null（调用方回落一期运行页）。
+Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
+  String programId, {
+  required HaikuoStore store,
+  HaikuoEvalFn? evalFn,
+}) async {
+  final programs = await store.list();
+  HaikuoProgram? program;
+  for (final p in programs) {
+    if (p.id == programId) {
+      program = p;
+      break;
+    }
+  }
+  if (program == null) return null;
+  if (haikuoShellBlockReason(program) != null) return null;
+  final rule = HaikuoRuleData.tryParse(program);
+  if (rule == null) return null;
+  var varsStore = _haikuoVarsStores[program.id];
+  if (varsStore == null) {
+    File? varsFile;
+    try {
+      final root = await store.root;
+      varsFile = File('${root.path}/site_vars/${program.id}.json');
+    } catch (_) {
+      varsFile = null;
+    }
+    varsStore = HaikuoVarsStore(file: varsFile);
+    _haikuoVarsStores[program.id] = varsStore;
+  }
+  return HaikuoSiteContentClient(
+    program: program,
+    rule: rule,
+    evalFn: evalFn,
+    varsStore: varsStore,
+  );
+}

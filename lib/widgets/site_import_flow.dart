@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../hiker/haikuo_clipboard.dart';
+import '../hiker/haikuo_codec.dart';
 import '../hiker/haikuo_program.dart';
+import '../hiker/haikuo_store.dart';
 import '../hiker/hiker_sites.dart';
 import '../services/file_text_picker.dart';
 import '../services/local_file_import.dart';
@@ -44,6 +47,7 @@ class SiteImportFlowResult {
 Future<SiteImportFlowResult> runSiteImportFlow(
   BuildContext context, {
   bool includeHikerRoute = false,
+  HaikuoStore? haikuoStoreOverride,
 }) async {
   final route = await showDialog<String>(
     context: context,
@@ -108,14 +112,20 @@ Future<SiteImportFlowResult> runSiteImportFlow(
     return const SiteImportFlowResult([]);
   }
   if (route == 'local') return _importLocalFilesFlow(context);
-  if (route == 'hiker') return _importHikerFlow(context);
+  if (route == 'hiker') {
+    return _importHikerFlow(context, storeOverride: haikuoStoreOverride);
+  }
   return _importRemoteConfigFlow(context);
 }
 
 /// 海阔规则支路：子选（选文件 / 粘贴口令 / 填链接）→ 海阔仓库
 /// 同一条导入链 → 汇总框。导成的站 id 带 `hiker:` 前缀返回，
-/// 调用方重开弹窗时落插件区定位。
-Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
+/// 调用方重开弹窗时落插件区定位。storeOverride 仅测试注入用。
+Future<SiteImportFlowResult> _importHikerFlow(
+  BuildContext context, {
+  HaikuoStore? storeOverride,
+}) async {
+  final store = storeOverride ?? haikuoStore;
   final sub = await showDialog<String>(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
@@ -176,6 +186,8 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
   }
   final importedIds = <String>[];
   final failures = <String>[];
+  final replacedNames = <String>[];
+  final batchSummaries = <String>[];
   var importedCount = 0;
 
   void collect(HaikuoImportResult result) {
@@ -183,7 +195,17 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
     for (final program in [...result.added, ...result.updated]) {
       importedIds.add(hikerSiteIdOf(program));
     }
+    replacedNames.addAll(result.replacedNames);
     failures.addAll(result.notes);
+  }
+
+  void collectBatch(HaikuoBatchImportReport report) {
+    importedCount += report.importedPrograms.length;
+    for (final program in report.importedPrograms) {
+      importedIds.add(hikerSiteIdOf(program));
+    }
+    replacedNames.addAll(report.replacedNames);
+    batchSummaries.add(report.summaryText);
   }
 
   try {
@@ -200,11 +222,26 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
             continue;
           }
           try {
-            collect(await haikuoStore.importBytes(bytes, origin: '文件'));
-          } catch (e) {
-            failures.add(
-              '「${file.name}」${e is HaikuoFormatException ? e.message : '导入失败'}',
+            collect(await store.importBytes(bytes, origin: '文件'));
+          } on HaikuoFormatException catch (e) {
+            // 整文件解析不成时再试成段口令批量：文本里有多条口令
+            // （小程序：名称＋口令成段）就逐条导，一条失败不挡其余。
+            final candidates = HaikuoClipboardScan.extract(
+              HaikuoCodec.decodeText(bytes),
             );
+            if (candidates.isEmpty) {
+              failures.add('「${file.name}」${e.message}');
+            } else {
+              collectBatch(
+                await importHaikuoCandidates(
+                  store,
+                  candidates,
+                  origin: '文件',
+                ),
+              );
+            }
+          } catch (e) {
+            failures.add('「${file.name}」导入失败');
           }
         }
       case 'code':
@@ -215,7 +252,20 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
           actionLabel: '导入',
         );
         if (text != null && text.trim().isNotEmpty) {
-          collect(await haikuoStore.importText(text, origin: '口令'));
+          // 粘贴里有多条口令（成段格式）时走批量：逐条同名替换、
+          // 一条失败不挡其余、完事中文汇总；单条仍走老路整段导入。
+          final candidates = HaikuoClipboardScan.extract(text);
+          if (candidates.length >= 2) {
+            collectBatch(
+              await importHaikuoCandidates(
+                store,
+                candidates,
+                origin: '口令',
+              ),
+            );
+          } else {
+            collect(await store.importText(text, origin: '口令'));
+          }
         }
       case 'url':
         final url = await _promptHikerText(
@@ -225,7 +275,7 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
           actionLabel: '导入',
         );
         if (url != null && url.trim().isNotEmpty) {
-          collect(await haikuoStore.importUrl(url.trim()));
+          collect(await store.importUrl(url.trim()));
         }
     }
   } on HaikuoFormatException catch (e) {
@@ -239,8 +289,12 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
       context,
       '导入完成',
       '已导入 $importedCount 个海阔站，在站点列表「插件区」里'
-          '${failures.isEmpty ? '' : '\\n另有 ${failures.length} 条没导成：${failures.first}'}',
+      '${replacedNames.isEmpty || batchSummaries.isNotEmpty ? '' : '\n已替换同名规则 ${replacedNames.join('、')}'}'
+      '${batchSummaries.isEmpty ? '' : '\n${batchSummaries.join('\n')}'}'
+      '${failures.isEmpty ? '' : '\n另有 ${failures.length} 条没导成：${failures.first}'}',
     );
+  } else if (batchSummaries.isNotEmpty) {
+    await _showImportMessageDialog(context, '没导成', batchSummaries.join('\n'));
   } else if (failures.isNotEmpty) {
     await _showImportMessageDialog(context, '没导成', failures.first);
   }

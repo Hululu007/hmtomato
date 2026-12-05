@@ -1,4 +1,5 @@
 import 'services/audio_downloader.dart';
+import 'hiker/hiker_sites.dart';
 import 'widgets/desktop_app_frame.dart';
 import 'widgets/reader/reader_material_localizations.dart';
 import 'services/native_player.dart';
@@ -420,6 +421,11 @@ class _FqAppState extends State<FqApp> {
       // 挂载库后台补线「补好提醒」：同点位绑定（2 秒浮层、
       // 只报喜、合并、只提醒一次，见呈现器文件头）。
       MountedRefillNoticePresenter.instance.bind(_navigatorKey);
+      // 海阔口令剪贴板全局监听（二期）：回前台＋冷启首帧各查
+      // 一次，任意页面都能弹导入确认（三护栏在检测函数里）。
+      HaikuoClipboardMonitor.instance.install(
+        contextProvider: () => _navigatorKey.currentContext,
+      );
     });
   }
 

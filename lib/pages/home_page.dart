@@ -230,7 +230,15 @@ class _HomePageState extends ConsumerState<HomePage> {
       final saved = await currentVideoZoneSiteId();
       final xp = CultivationService.instance.snapshot.totalXp;
       final sites = visibleVideoZoneSites(SourceRegistry.instance.custom, xp);
+      // 海阔壳内站不在登记表里，单独认：保存的是可壳内一体化的
+      // 海阔站就原样恢复（二期），并顺手焐热站名缓存供站名片同步取。
+      final savedIsHikerShell = await isHikerShellSiteId(saved);
+      if (savedIsHikerShell) {
+        await hikerPluginZoneEntries();
+      }
       picked = sites.any((site) => site.id == saved)
+          ? saved
+          : savedIsHikerShell
           ? saved
           : (sites.isEmpty ? null : sites.first.id);
     } catch (_) {
@@ -244,11 +252,13 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (picked != null) _refreshFilmCategories(picked);
   }
 
-  /// 当前影视站的显示名：导入站读登记名，核心站读站表名。
+  /// 当前影视站的显示名：导入站读登记名，海阔站读规则名缓存，
+  /// 核心站读站表名。
   String? get _filmSiteName {
     final id = _filmSiteId;
     if (id == null) return null;
     return SourceRegistry.instance.customById(id)?.name ??
+        hikerSiteNameSync(id) ??
         dramaSiteById(id).name;
   }
 
@@ -662,9 +672,15 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
     if (!mounted) return;
     if (isHikerSiteId(picked)) {
-      // 海阔站不是影视区的「当前站」：点开直达运行页，不落选择键。
-      await openHikerSite(context, picked!);
-      return;
+      // 二期壳内一体化：能映射成壳站点的规则与普通站无区别——
+      // 落当前站、主浏览面直接换成该站内容，不跳页面；只有
+      // 映射不了的（探针给了原因）才回落一期运行页。
+      final blockReason = await haikuoShellBlockReasonForSiteId(picked!);
+      if (!mounted) return;
+      if (blockReason != null) {
+        await openHikerSite(context, picked);
+        return;
+      }
     }
     if (picked == null) {
       // 弹窗里删/藏了当前站：当前站不在可见表里就回落到首站，别留野 id。
@@ -692,7 +708,12 @@ class _HomePageState extends ConsumerState<HomePage> {
     final entries = videoZoneSiteEntries(SourceRegistry.instance.custom, xp);
     final resolved = resolveCurrentSiteId(
       _filmSiteId,
-      [for (final entry in entries) entry.id],
+      [
+        for (final entry in entries) entry.id,
+        // 海阔壳内站不在登记表里：不补这份名单，当前站是海阔站
+        // 时会被误判隐藏而换掉（二期）。
+        ...await hikerShellSiteIds(),
+      ],
     );
     if (resolved == _filmSiteId) return;
     try {

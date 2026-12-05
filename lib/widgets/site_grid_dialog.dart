@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../hiker/haikuo_clipboard.dart';
 import '../hiker/hiker_sites.dart';
 import '../services/cultivation.dart';
 import '../services/idj_plugin_store.dart';
@@ -551,7 +552,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     // 先复制口令（保底路，任务口径）；系统分享面板走现行
     // SharePlusLite 现成路一并调起，调不起来就只留复制结果。
     await Clipboard.setData(ClipboardData(text: code));
-    final outcome = await SharePlusLite.share(title: '海阔规则分享', text: code);
+    // 护栏二：这是 App 自己复制的口令，落摘要防全局剪贴板
+    // 监听回前台时把自己的口令又弹回来问导入。
+    await markHaikuoSelfCopiedText(code);
+    final outcome = await SharePlusLite.share(
+      title: '海阔规则分享',
+      text: code,
+    );
     if (!mounted) return;
     _snackHere(
       outcome == ShareLaunchOutcome.launched
