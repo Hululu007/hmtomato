@@ -17,6 +17,7 @@ import '../widgets/logs/log_filter_sheet.dart';
 import '../widgets/logs/log_viewer_chrome.dart';
 import '../widgets/settings/settings_widgets.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/xp/xp_window_kit.dart';
 
 enum _LogAction { copy, exportVisible, exportAll, exportBoth, share, clear }
 
@@ -481,21 +482,18 @@ class _LogViewerPageState extends State<LogViewerPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => XpAlertDialog(
-        backgroundColor: moyiSheetFill,
-        title: const Text('清空当前视图', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          '清空当前可查看的应用日志，保留已保存的日志文件。重启后可能再次显示历史记录。',
-          style: TextStyle(color: moyiBodyOnDark),
-        ),
+        title: const Text('清空当前视图'),
+        content: const Text('清空当前可查看的应用日志，保留已保存的日志文件。重启后可能再次显示历史记录。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            style: TextButton.styleFrom(foregroundColor: moyiBodyOnDark),
             child: const Text('取消'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: moyiPink),
+            style: TextButton.styleFrom(
+              foregroundColor: XpPalette.destructiveInk,
+            ),
             child: const Text('清空'),
           ),
         ],

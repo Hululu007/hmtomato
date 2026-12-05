@@ -156,9 +156,7 @@ class _GamePageState extends State<GamePage> {
     final dropped = result.droppedEquipId == null
         ? ''
         : '，掉落${gameEquipmentById(result.droppedEquipId!)?.name ?? ''}';
-    _showKillToast(
-      '击杀 +${result.yuanbao}元宝$dropped',
-    );
+    _showKillToast('击杀 +${result.yuanbao}元宝$dropped');
   }
 
   /// 一只小怪被打死：按这只怪自己的表结算（元宝 /
@@ -168,9 +166,7 @@ class _GamePageState extends State<GamePage> {
     final dropped = result.droppedEquipId == null
         ? ''
         : '，掉落${gameEquipmentById(result.droppedEquipId!)?.name ?? ''}';
-    _showKillToast(
-      '击杀${monster.name} +${result.yuanbao}元宝$dropped',
-    );
+    _showKillToast('击杀${monster.name} +${result.yuanbao}元宝$dropped');
   }
 
   @override
@@ -194,8 +190,8 @@ class _GamePageState extends State<GamePage> {
         final xpRatio = nextThreshold == null
             ? 1.0
             : ((snapshot.totalXp - currentThreshold) /
-                    (nextThreshold - currentThreshold))
-                .clamp(0.0, 1.0);
+                      (nextThreshold - currentThreshold))
+                  .clamp(0.0, 1.0);
         final xpLabel = nextThreshold == null
             ? '$realmShort ${snapshot.totalXp}/封顶'
             : '$realmShort ${snapshot.totalXp}/$nextThreshold';
@@ -206,33 +202,30 @@ class _GamePageState extends State<GamePage> {
             // 全屏战场：常驻挂载、打开直达，不断局，
             // BOSS 血量接着打。
             GameBattleStage(
-                monster: _currentMonster,
-                heroPower: _game.power,
-                heroMaxHp: _heroMaxHp,
-                profession: snapshot.profession,
-                heroName: snapshot.username,
-                heroRealm: realmShort,
-                heroIsFemale:
-                    snapshot.gender == CultivationGender.female,
-                heroXp: snapshot.totalXp,
-                dungeonName: _dungeonName,
-                xpLabel: xpLabel,
-                xpRatio: xpRatio,
-                heroCostume:
-                    cultivationCostumeById(snapshot.costumeId),
-                active: widget.active,
-                onMonsterKilled: _onMonsterKilled,
-                onMinionKilled: _onMinionKilled,
-                onHeroStrike: (_) {},
+              monster: _currentMonster,
+              heroPower: _game.power,
+              heroMaxHp: _heroMaxHp,
+              profession: snapshot.profession,
+              heroName: snapshot.username,
+              heroRealm: realmShort,
+              heroIsFemale: snapshot.gender == CultivationGender.female,
+              heroXp: snapshot.totalXp,
+              dungeonName: _dungeonName,
+              xpLabel: xpLabel,
+              xpRatio: xpRatio,
+              heroCostume: cultivationCostumeById(snapshot.costumeId),
+              active: widget.active,
+              onMonsterKilled: _onMonsterKilled,
+              onMinionKilled: _onMinionKilled,
+              onHeroStrike: (_) {},
               onOpenShop: () => _openSheet(context, _ShopSheet()),
               onOpenTasks: () => _openSheet(context, _TasksSheet()),
               onOpenProfile: () => _openSheet(context, _ProfileSheet()),
-              onOpenFunctions: () =>
-                  _openSheet(context, _FunctionsSheet(
-                    onOpen: (kind) => _openFunction(context, kind),
-                  )),
-              onOpenAnnounce: () =>
-                  _openSheet(context, _AnnounceSheet()),
+              onOpenFunctions: () => _openSheet(
+                context,
+                _FunctionsSheet(onOpen: (kind) => _openFunction(context, kind)),
+              ),
+              onOpenAnnounce: () => _openSheet(context, _AnnounceSheet()),
             ),
             // 顶部栏（人界篇式，两排）：常驻显示。
             // 第一排：左上圆形头像 + 名字 + 境界进度条，
@@ -251,8 +244,7 @@ class _GamePageState extends State<GamePage> {
                   Row(
                     children: [
                       GameHeroPortrait(
-                        isFemale:
-                            snapshot.gender == CultivationGender.female,
+                        isFemale: snapshot.gender == CultivationGender.female,
                         size: 44,
                       ),
                       const SizedBox(width: 8),
@@ -324,16 +316,12 @@ class _GamePageState extends State<GamePage> {
                             ? LucideIcons.volume_x
                             : LucideIcons.volume_2,
                         onTap: () async {
-                          final target =
-                              !GameSoundService.instance.allMuted;
+                          final target = !GameSoundService.instance.allMuted;
                           await GameSoundService.instance.setAllMuted(target);
                         },
                       ),
                       const SizedBox(width: 8),
-                      _TopTextButton(
-                        label: '离开',
-                        onTap: widget.onExit,
-                      ),
+                      _TopTextButton(label: '离开', onTap: widget.onExit),
                       const SizedBox(width: 8),
                       _SwitchVideoButton(onTap: widget.onSwitchToVideo),
                     ],
@@ -403,10 +391,7 @@ class _GamePageState extends State<GamePage> {
                     ),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [
-                          Colors.amber.shade700,
-                          Colors.amber.shade500,
-                        ],
+                        colors: [Colors.amber.shade700, Colors.amber.shade500],
                       ),
                       borderRadius: BorderRadius.circular(12),
                       boxShadow: [
@@ -534,10 +519,13 @@ class _GamePageState extends State<GamePage> {
       case _FunctionKind.rewards:
         _openSheet(context, _RewardsSheet());
       case _FunctionKind.film:
-        _openSheet(context, _FilmSheet(
-          onOpenFilmTab: widget.onOpenFilmTab,
-          onOpenDramaTab: widget.onOpenDramaTab,
-        ));
+        _openSheet(
+          context,
+          _FilmSheet(
+            onOpenFilmTab: widget.onOpenFilmTab,
+            onOpenDramaTab: widget.onOpenDramaTab,
+          ),
+        );
       case _FunctionKind.settings:
         _openSheet(context, _SettingsSheet(onExit: widget.onExit));
     }
@@ -599,11 +587,7 @@ enum _FunctionKind {
 
 /// 顶部小 pill（元宝 / 境界）。
 class _TopPill extends StatelessWidget {
-  const _TopPill({
-    required this.icon,
-    required this.text,
-    required this.color,
-  });
+  const _TopPill({required this.icon, required this.text, required this.color});
 
   final IconData icon;
   final String text;
@@ -688,10 +672,7 @@ class _TopDiamond extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               label,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 9,
-              ),
+              style: const TextStyle(color: Colors.white70, fontSize: 9),
             ),
           ],
         ),
@@ -717,9 +698,7 @@ class _TopIconButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.55),
           shape: BoxShape.circle,
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.2),
-          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
         ),
         child: Icon(icon, size: 18, color: Colors.white),
       ),
@@ -745,9 +724,7 @@ class _TopTextButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.55),
           borderRadius: BorderRadius.circular(19),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.25),
-          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
         ),
         child: Text(
           label,
@@ -813,7 +790,11 @@ class _SwitchVideoButton extends StatelessWidget {
 /// 弹窗标题行。showClose 只给各弹窗顶栏的标题：弹窗已禁下滑关闭，
 /// × 是关弹窗的口子（页内小标题不用）。
 class _SheetTitle extends StatelessWidget {
-  const _SheetTitle({required this.title, this.trailing, this.showClose = false});
+  const _SheetTitle({
+    required this.title,
+    this.trailing,
+    this.showClose = false,
+  });
 
   final String title;
   final Widget? trailing;
@@ -881,14 +862,12 @@ class _SheetButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: enabled
               ? (gold
-                  ? moyiGold.withValues(alpha: 0.25)
-                  : Colors.white.withValues(alpha: 0.12))
+                    ? moyiGold.withValues(alpha: 0.25)
+                    : Colors.white.withValues(alpha: 0.12))
               : moyiDarkCardFill,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: enabled
-                ? moyiGold
-                : Colors.white.withValues(alpha: 0.1),
+            color: enabled ? moyiGold : Colors.white.withValues(alpha: 0.1),
           ),
         ),
         child: Text(
@@ -924,10 +903,7 @@ class _GoldItemTile extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.45),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: const Color(0xFFD4A017),
-              width: 1.5,
-            ),
+            border: Border.all(color: const Color(0xFFD4A017), width: 1.5),
           ),
           child: Text(
             label.isNotEmpty ? label[0] : '装',
@@ -943,8 +919,7 @@ class _GoldItemTile extends StatelessWidget {
             right: -4,
             bottom: -4,
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
                 color: const Color(0xFFC62828),
                 borderRadius: BorderRadius.circular(8),
@@ -992,10 +967,7 @@ class _SheetRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (leading != null) ...[
-            leading!,
-            const SizedBox(width: 10),
-          ],
+          if (leading != null) ...[leading!, const SizedBox(width: 10)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1011,10 +983,7 @@ class _SheetRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(
-                    color: Colors.white60,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ],
             ),
@@ -1028,10 +997,7 @@ class _SheetRow extends StatelessWidget {
 
 void _snack(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      duration: const Duration(seconds: 2),
-    ),
+    SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
   );
 }
 
@@ -1221,10 +1187,7 @@ class _InventorySheet extends StatelessWidget {
                   children: [
                     Text(
                       '自动回收 ${recycled.length} 件装备（+${game.lastAutoRecycleYuanbao} 元宝）：${recycled.length > 5 ? '${recycled.take(5).join('、')}等' : recycled.join('、')}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                     const SizedBox(height: 6),
                     _SheetButton(
@@ -1335,8 +1298,8 @@ class _InventorySheet extends StatelessWidget {
                     _SheetButton(
                       label:
                           game.equipped[row.equip!.slot.name] == row.equip!.id
-                              ? '已穿戴'
-                              : '穿戴',
+                          ? '已穿戴'
+                          : '穿戴',
                       gold: false,
                       enabled:
                           game.equipped[row.equip!.slot.name] != row.equip!.id,
@@ -1350,7 +1313,8 @@ class _InventorySheet extends StatelessWidget {
                     _SheetButton(
                       label:
                           '强化 ${20 * ((game.refine[row.equip!.id] ?? 0) + 1)}',
-                      enabled: (game.refine[row.equip!.id] ?? 0) <
+                      enabled:
+                          (game.refine[row.equip!.id] ?? 0) <
                               gameEquipRefineMax &&
                           (game.yuanbao >=
                                   20 *
@@ -1371,24 +1335,19 @@ class _InventorySheet extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     _SheetButton(
-                      label:
-                          '分解 +${gameEquipSalvageValue(row.equip!.quality)}',
+                      label: '分解 +${gameEquipSalvageValue(row.equip!.quality)}',
                       gold: false,
-                      enabled: row.equip!.quality !=
-                              GameEquipQuality.rainbow &&
+                      enabled:
+                          row.equip!.quality != GameEquipQuality.rainbow &&
                           row.count >
                               (game.equipped[row.equip!.slot.name] ==
                                       row.equip!.id
                                   ? 1
                                   : 0),
                       onTap: () async {
-                        final value =
-                            await game.salvageEquip(row.equip!.id);
+                        final value = await game.salvageEquip(row.equip!.id);
                         if (!context.mounted) return;
-                        _snack(
-                          context,
-                          value > 0 ? '分解得 $value 元宝' : '这件不能分解',
-                        );
+                        _snack(context, value > 0 ? '分解得 $value 元宝' : '这件不能分解');
                       },
                     ),
                   ],
@@ -1454,8 +1413,7 @@ class _TasksSheetState extends State<_TasksSheet> {
                   label: game.completedTraining.contains(quest.id)
                       ? '已完成'
                       : '领取',
-                  enabled:
-                      !game.completedTraining.contains(quest.id),
+                  enabled: !game.completedTraining.contains(quest.id),
                   onTap: () async {
                     final ok = await game.completeTraining(quest.id);
                     if (!context.mounted) return;
@@ -1544,19 +1502,14 @@ class _TowerSheet extends StatelessWidget {
                   action: _SheetButton(
                     label: floor.floor <= game.towerFloor
                         ? '已过'
-                        : (floor.floor == game.towerFloor + 1
-                            ? '挑战'
-                            : '未到'),
+                        : (floor.floor == game.towerFloor + 1 ? '挑战' : '未到'),
                     enabled: floor.floor == game.towerFloor + 1,
                     onTap: () async {
-                      final result =
-                          await game.challengeTower(floor.floor);
+                      final result = await game.challengeTower(floor.floor);
                       if (!context.mounted) return;
                       _snack(
                         context,
-                        result == null
-                            ? '战力不够'
-                            : '通关 +${result.yuanbao}元宝',
+                        result == null ? '战力不够' : '通关 +${result.yuanbao}元宝',
                       );
                     },
                   ),
@@ -1650,10 +1603,7 @@ class _ProfileSheet extends StatelessWidget {
             Center(
               child: Text(
                 'ID：${snapshot.userId}',
-                style: const TextStyle(
-                  color: Colors.white60,
-                  fontSize: 12,
-                ),
+                style: const TextStyle(color: Colors.white60, fontSize: 12),
               ),
             ),
             const SizedBox(height: 4),
@@ -1680,10 +1630,7 @@ class _ProfileSheet extends StatelessWidget {
                 _ProfileStatCell(label: '血量', value: '$maxHp'),
                 _ProfileStatCell(label: '攻击', value: '${game.power}'),
                 _ProfileStatCell(label: '防御', value: '${game.level * 5}'),
-                _ProfileStatCell(
-                  label: '修为',
-                  value: '${snapshot.totalXp}',
-                ),
+                _ProfileStatCell(label: '修为', value: '${snapshot.totalXp}'),
                 _ProfileStatCell(label: '元宝', value: '${game.yuanbao}'),
               ],
             ),
@@ -1694,54 +1641,53 @@ class _ProfileSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.35),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.08),
-                ),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                _SheetRow(
-                  title: '战力 ${game.power} · 血量 $maxHp',
-                  subtitle:
-                      '攻击 ${game.power}（境界 +${game.basePower} / 装备 +${game.equipPower}）'
-                      ' · 防御 ${game.level * 5} · '
-                      '修为 ${snapshot.totalXp} · 元宝 ${game.yuanbao}',
-                  action: _SheetButton(
-                    label: '改名',
-                    gold: false,
-                    onTap: () => _showRenameDialog(context, snapshot.username),
+                  _SheetRow(
+                    title: '战力 ${game.power} · 血量 $maxHp',
+                    subtitle:
+                        '攻击 ${game.power}（境界 +${game.basePower} / 装备 +${game.equipPower}）'
+                        ' · 防御 ${game.level * 5} · '
+                        '修为 ${snapshot.totalXp} · 元宝 ${game.yuanbao}',
+                    action: _SheetButton(
+                      label: '改名',
+                      gold: false,
+                      onTap: () =>
+                          _showRenameDialog(context, snapshot.username),
+                    ),
                   ),
-                ),
-                _SheetRow(
-                  title: '职业：${snapshot.profession}',
-                  subtitle: '换职业后打坐小人与游戏大招跟着换',
-                  action: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final profession in cultivationProfessions)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 6),
-                          child: _SheetButton(
-                            label: profession,
-                            gold: snapshot.profession == profession,
-                            enabled: snapshot.profession != profession,
-                            onTap: () async {
-                              await CultivationService.instance
-                                  .setProfession(profession);
-                            },
+                  _SheetRow(
+                    title: '职业：${snapshot.profession}',
+                    subtitle: '换职业后打坐小人与游戏大招跟着换',
+                    action: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final profession in cultivationProfessions)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: _SheetButton(
+                              label: profession,
+                              gold: snapshot.profession == profession,
+                              enabled: snapshot.profession != profession,
+                              onTap: () async {
+                                await CultivationService.instance.setProfession(
+                                  profession,
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                _SheetRow(
-                  title: '击杀 ${game.totalKills} · 爬塔 ${game.towerFloor}/30 层',
-                  subtitle:
-                      '推图第 ${game.mapChapterIndex + 1}/12 章',
-                  action: const SizedBox.shrink(),
-                ),
+                  _SheetRow(
+                    title: '击杀 ${game.totalKills} · 爬塔 ${game.towerFloor}/30 层',
+                    subtitle: '推图第 ${game.mapChapterIndex + 1}/12 章',
+                    action: const SizedBox.shrink(),
+                  ),
                 ],
               ),
             ),
@@ -1759,29 +1705,19 @@ class _ProfileSheet extends StatelessWidget {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => XpAlertDialog(
-        backgroundColor: moyiSheetFill,
-        title: const Text(
-          '改名',
-          style: TextStyle(color: Colors.white),
-        ),
+        title: const Text('改名'),
         content: TextField(
           controller: controller,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: '输入新名字',
-            hintStyle: TextStyle(color: Colors.white38),
-          ),
+          decoration: const InputDecoration(hintText: '输入新名字'),
         ),
         actions: [
-          _SheetButton(
-            label: '取消',
-            gold: false,
-            onTap: () => Navigator.of(context).pop(),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
           ),
-          _SheetButton(
-            label: '确定',
-            onTap: () =>
-                Navigator.of(context).pop(controller.text.trim()),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('确定'),
           ),
         ],
       ),
@@ -1820,8 +1756,9 @@ class _EquipmentSheet extends StatelessWidget {
               Builder(
                 builder: (context) {
                   final equip = game.equippedIn(slot);
-                  final refineLevel =
-                      equip == null ? 0 : (game.refine[equip.id] ?? 0);
+                  final refineLevel = equip == null
+                      ? 0
+                      : (game.refine[equip.id] ?? 0);
                   return _SheetRow(
                     leading: equip == null
                         ? null
@@ -1829,31 +1766,31 @@ class _EquipmentSheet extends StatelessWidget {
                     title: equip == null
                         ? '${gameEquipSlotName(slot)}：空'
                         : '${gameEquipSlotName(slot)}：${equip.name} '
-                            '· ${gameEquipQualityName(equip.quality)} '
-                            'Lv.$refineLevel',
+                              '· ${gameEquipQualityName(equip.quality)} '
+                              'Lv.$refineLevel',
                     subtitle: equip == null
                         ? '背包里穿戴一件'
                         : '攻+${equip.attack} 防+${equip.defense} '
-                            '血+${equip.hp}（品质倍率 ×${gameEquipQualityPowerMultiplier(equip.quality)}，强化每级 +12%）',
+                              '血+${equip.hp}（品质倍率 ×${gameEquipQualityPowerMultiplier(equip.quality)}，强化每级 +12%）',
                     action: equip == null
                         ? const SizedBox.shrink()
                         : Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _SheetButton(
-                                label:
-                                    '强化 ${20 * (refineLevel + 1)}',
-                                enabled: refineLevel < gameEquipRefineMax &&
+                                label: '强化 ${20 * (refineLevel + 1)}',
+                                enabled:
+                                    refineLevel < gameEquipRefineMax &&
                                     (game.yuanbao >= 20 * (refineLevel + 1) ||
                                         game.autoRefineMaterialEnabled),
                                 onTap: () async {
-                                  final ok = await game
-                                      .refineEquip(equip.id);
+                                  final ok = await game.refineEquip(equip.id);
                                   if (!context.mounted) return;
                                   if (!ok) {
                                     _snack(context, '元宝不够或已满级');
                                   } else if (game
-                                      .lastAutoSalvageNames.isNotEmpty) {
+                                      .lastAutoSalvageNames
+                                      .isNotEmpty) {
                                     _snack(
                                       context,
                                       '强化成功，自动分解补材料：${game.lastAutoSalvageNames.join('、')}',
@@ -1930,9 +1867,7 @@ class _RewardsSheetState extends State<_RewardsSheet> {
                   title: '化神礼包',
                   subtitle: '领取后直升化神期',
                   action: _SheetButton(
-                    label: claimed
-                        ? '已领取'
-                        : (reached ? '已达化神' : '领取'),
+                    label: claimed ? '已领取' : (reached ? '已达化神' : '领取'),
                     enabled: !claimed && !reached,
                     onTap: () async {
                       final result = await cultivation.claimHuashenGift();
@@ -1992,17 +1927,14 @@ String _spendTimeText(int millis) {
 
 /// 扣费记录里的入口：游戏节点进站 / 影视区详情页 / 直接播放。
 String _spendSourceText(String source) => switch (source) {
-      'game' => '进站（旧）',
-      'detail' => '详情页',
-      'play' => '直接播放',
-      _ => source,
-    };
+  'game' => '进站（旧）',
+  'detail' => '详情页',
+  'play' => '直接播放',
+  _ => source,
+};
 
 class _FilmSheet extends StatelessWidget {
-  const _FilmSheet({
-    required this.onOpenFilmTab,
-    required this.onOpenDramaTab,
-  });
+  const _FilmSheet({required this.onOpenFilmTab, required this.onOpenDramaTab});
 
   final VoidCallback onOpenFilmTab;
   final VoidCallback onOpenDramaTab;
@@ -2059,13 +1991,11 @@ class _FilmSheet extends StatelessWidget {
                 for (final node in gameSiteNodes)
                   Builder(
                     builder: (context) {
-                      final unlocked =
-                          node.unlocked(xp, game.towerFloor);
+                      final unlocked = node.unlocked(xp, game.towerFloor);
                       return GestureDetector(
                         onTap: unlocked
                             ? () async {
-                                final outcome =
-                                    await game.tryEnterAdultSite(
+                                final outcome = await game.tryEnterAdultSite(
                                   node.coreId,
                                   label: node.label,
                                   source: 'game',
@@ -2095,12 +2025,8 @@ class _FilmSheet extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                unlocked
-                                    ? LucideIcons.play
-                                    : LucideIcons.lock,
-                                color: unlocked
-                                    ? moyiGold
-                                    : Colors.white38,
+                                unlocked ? LucideIcons.play : LucideIcons.lock,
+                                color: unlocked ? moyiGold : Colors.white38,
                                 size: 20,
                               ),
                               const SizedBox(height: 4),
@@ -2121,7 +2047,7 @@ class _FilmSheet extends StatelessWidget {
                                 unlocked
                                     ? '进站免费'
                                     : '还差 ${node.xpShort(xp)} 修为'
-                                        '${node.floorShort(game.towerFloor) > 0 ? ' / ${node.floorShort(game.towerFloor)} 层塔' : ''}',
+                                          '${node.floorShort(game.towerFloor) > 0 ? ' / ${node.floorShort(game.towerFloor)} 层塔' : ''}',
                                 style: const TextStyle(
                                   color: Colors.white60,
                                   fontSize: 10,
@@ -2150,8 +2076,9 @@ class _FilmSheet extends StatelessWidget {
             AnimatedBuilder(
               animation: GameService.instance,
               builder: (context, _) {
-                final spends =
-                    GameService.instance.adultSpendHistory.take(5).toList();
+                final spends = GameService.instance.adultSpendHistory
+                    .take(5)
+                    .toList();
                 if (spends.isEmpty) {
                   return const Text(
                     '暂无扣费记录',
@@ -2219,10 +2146,7 @@ class _SettingsSheet extends StatelessWidget {
         ValueListenableBuilder<double>(
           valueListenable: sound.musicVolumeNotifier,
           builder: (context, volume, _) => ListTile(
-            title: const Text(
-              '音乐音量',
-              style: TextStyle(color: Colors.white),
-            ),
+            title: const Text('音乐音量', style: TextStyle(color: Colors.white)),
             trailing: SizedBox(
               width: 180,
               child: Slider(
@@ -2236,10 +2160,7 @@ class _SettingsSheet extends StatelessWidget {
         ValueListenableBuilder<bool>(
           valueListenable: sound.sfxMutedNotifier,
           builder: (context, muted, _) => SwitchListTile(
-            title: const Text(
-              '打怪音效',
-              style: TextStyle(color: Colors.white),
-            ),
+            title: const Text('打怪音效', style: TextStyle(color: Colors.white)),
             subtitle: const Text(
               '剑气、命中、暴击、大招各有音效',
               style: TextStyle(color: Colors.white60),
@@ -2252,10 +2173,7 @@ class _SettingsSheet extends StatelessWidget {
         ValueListenableBuilder<double>(
           valueListenable: sound.sfxVolumeNotifier,
           builder: (context, volume, _) => ListTile(
-            title: const Text(
-              '音效音量',
-              style: TextStyle(color: Colors.white),
-            ),
+            title: const Text('音效音量', style: TextStyle(color: Colors.white)),
             trailing: SizedBox(
               width: 180,
               child: Slider(
@@ -2414,9 +2332,7 @@ class _SettingsSheet extends StatelessWidget {
     } on GameBackupException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('恢复没完成，请再试一次。')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('恢复没完成，请再试一次。')));
     }
   }
 }
@@ -2427,8 +2343,14 @@ class _AnnounceSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     const notices = <(String, String)>[
       ('离线收益', '切走、切后台、关掉重开，回来都按离开时长结算元宝与离线击杀掉落（爆到的演员自动入库），封顶 8 小时。'),
-      ('境界解锁', '修为靠爆女优推进：挂机打 Boss 爆女优/男优入库，每入库 1 人 +100 修为；爆到 3 人筑基、30 人元婴、80 人化神；影视区与成人站分档照境界解锁。'),
-      ('成人站扣费', '游戏节点与影视区进站都免费；点一部片子进详情页扣 20 元宝，同一部一次进入只扣一次。元宝不够不能看，去打怪爬塔做任务赚。'),
+      (
+        '境界解锁',
+        '修为靠爆女优推进：挂机打 Boss 爆女优/男优入库，每入库 1 人 +100 修为；爆到 3 人筑基、30 人元婴、80 人化神；影视区与成人站分档照境界解锁。',
+      ),
+      (
+        '成人站扣费',
+        '游戏节点与影视区进站都免费；点一部片子进详情页扣 20 元宝，同一部一次进入只扣一次。元宝不够不能看，去打怪爬塔做任务赚。',
+      ),
       ('全自动', '找怪、寻路、战斗、技能全自动，不用手操作；点一下战场可以亲手补一剑。'),
       ('单机', '游戏不联网、不聊天，队友与地图里的人全是机器人。'),
     ];

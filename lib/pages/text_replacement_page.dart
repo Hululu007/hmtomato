@@ -10,6 +10,7 @@ import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_feed_states.dart';
 import '../widgets/settings/settings_widgets.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/xp/xp_window_kit.dart';
 
 class TextReplacementPage extends StatefulWidget {
   const TextReplacementPage({super.key, this.store});
@@ -358,13 +359,6 @@ class _RuleEditorState extends State<_RuleEditor> {
 
   @override
   Widget build(BuildContext context) => XpAlertDialog(
-    backgroundColor: moyiSheetFill,
-    titleTextStyle: const TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w600,
-      color: Colors.white,
-    ),
-    contentTextStyle: const TextStyle(color: moyiBodyOnDark),
     title: Text(widget.rule == null ? '添加规则' : '编辑规则'),
     content: SizedBox(
       width: 460,
@@ -378,57 +372,39 @@ class _RuleEditorState extends State<_RuleEditor> {
               controller: _pattern,
               enabled: !_busy,
               maxLength: 2048,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                labelText: '匹配内容',
-                labelStyle: TextStyle(color: moyiMutedOnDark),
-              ),
+              decoration: const InputDecoration(labelText: '匹配内容'),
             ),
             TextField(
               key: const ValueKey('replacement-value'),
               controller: _value,
               enabled: !_busy,
               maxLength: 2048,
-              style: const TextStyle(color: Colors.white),
               decoration: const InputDecoration(
                 labelText: '替换内容',
-                labelStyle: TextStyle(color: moyiMutedOnDark),
                 helperText: '留空表示删除匹配文字',
-                helperStyle: TextStyle(color: moyiMutedOnDark),
               ),
             ),
             _regexToggle(context),
             if (_regex)
-              const Text(
-                r'使用 Dart 正则语法，仅匹配当前段落。替换支持 $0、$1…$99 和 $$。',
-                style: TextStyle(color: moyiBodyOnDark),
-              ),
+              const Text(r'使用 Dart 正则语法，仅匹配当前段落。替换支持 $0、$1…$99 和 $$。'),
             TextField(
               controller: _sample,
               enabled: !_busy,
               maxLines: 3,
               maxLength: 10000,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                labelText: '测试文本',
-                labelStyle: TextStyle(color: moyiMutedOnDark),
-              ),
+              decoration: const InputDecoration(labelText: '测试文本'),
             ),
             TextButton(
               onPressed: _busy ? null : () => _run(preview: true),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('预览本条规则'),
             ),
             if (_preview != null)
-              SelectableText(
-                _preview!.isEmpty ? '（替换结果为空）' : _preview!,
-                style: const TextStyle(color: moyiBodyOnDark),
-              ),
+              SelectableText(_preview!.isEmpty ? '（替换结果为空）' : _preview!),
             if (_error != null)
               Text(
                 _error!,
                 style: const TextStyle(
-                  color: moyiPink,
+                  color: XpPalette.destructiveInk,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -440,7 +416,6 @@ class _RuleEditorState extends State<_RuleEditor> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        style: TextButton.styleFrom(foregroundColor: moyiBodyOnDark),
         child: const Text('取消'),
       ),
       FilledButton(
@@ -452,12 +427,7 @@ class _RuleEditorState extends State<_RuleEditor> {
 
   Widget _regexToggle(BuildContext context) => Row(
     children: [
-      Expanded(
-        child: Text(
-          '使用正则表达式',
-          style: TextStyle(fontSize: 15, color: Colors.white),
-        ),
-      ),
+      Expanded(child: Text('使用正则表达式', style: TextStyle(fontSize: 15))),
       SettingsSwitch(
         value: _regex,
         semanticLabel: '使用正则表达式',

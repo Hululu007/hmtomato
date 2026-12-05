@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/app_update.dart';
 import 'series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'xp/xp_window_kit.dart';
 
 /// 启动更新弹窗（魔蚁同步批 B8）：标题「发现新版本 X」，正文
 /// 当前→最新 + 更新说明全文；安卓框内下载带进度、装系统安装器；
@@ -130,11 +131,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   Widget build(BuildContext context) {
     final latest = widget.latest;
     return XpAlertDialog(
-      backgroundColor: moyiSheetFill,
-      title: Text(
-        '发现新版本 ${latest.version}',
-        style: const TextStyle(color: Colors.white),
-      ),
+      title: Text('发现新版本 ${latest.version}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -142,21 +139,18 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
           children: [
             Text(
               '当前版本 ${widget.current} → 最新版本 ${latest.version}',
-              style: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+              style: const TextStyle(fontSize: 13),
             ),
             if (widget.force) ...[
               const SizedBox(height: 8),
               const Text(
                 '强制更新：请尽快完成更新，否则旧版本将无法继续使用。',
-                style: TextStyle(color: Colors.redAccent, fontSize: 13),
+                style: TextStyle(color: XpPalette.destructiveInk, fontSize: 13),
               ),
             ],
             if (latest.notes.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text(
-                latest.notes.trim(),
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-              ),
+              Text(latest.notes.trim(), style: const TextStyle(fontSize: 13)),
             ],
             if (_downloading || _received > 0) ...[
               const SizedBox(height: 12),
@@ -169,14 +163,17 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                 _total > 0
                     ? '已下载 $_received / $_total 字节'
                     : '已下载 $_received 字节',
-                style: const TextStyle(color: moyiMutedOnDark, fontSize: 12),
+                style: const TextStyle(fontSize: 12),
               ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                style: const TextStyle(
+                  color: XpPalette.destructiveInk,
+                  fontSize: 12,
+                ),
               ),
             ],
           ],

@@ -5,8 +5,8 @@ import '../home/home_back_button.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 import '../series_detail/moyi_detail_theme.dart';
-import '../shelf/shelf_design.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../xp/xp_window_kit.dart';
 
 /// 设置类页面的共享骨架。
 ///
@@ -108,7 +108,11 @@ class SettingsGroupCard extends StatelessWidget {
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0 && showDividers)
-              Divider(height: 1, indent: dividerIndent, color: moyiDarkCardBorder),
+              Divider(
+                height: 1,
+                indent: dividerIndent,
+                color: moyiDarkCardBorder,
+              ),
             children[i],
           ],
         ],
@@ -226,14 +230,21 @@ class SettingsRow extends StatelessWidget {
 
   Widget? _defaultTrailing() {
     final chevron = (showChevron ?? onTap != null)
-        ? const Icon(LucideIcons.chevron_right, size: 18, color: moyiMutedOnDark)
+        ? const Icon(
+            LucideIcons.chevron_right,
+            size: 18,
+            color: moyiMutedOnDark,
+          )
         : null;
     if (value == null && chevron == null) return null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (value != null)
-          Text(value!, style: const TextStyle(fontSize: 13, color: moyiMutedOnDark)),
+          Text(
+            value!,
+            style: const TextStyle(fontSize: 13, color: moyiMutedOnDark),
+          ),
         if (value != null && chevron != null) const SizedBox(width: 4),
         ?chevron,
       ],
@@ -310,13 +321,15 @@ class SettingsSwitch extends StatelessWidget {
   }
 }
 
-/// 设置页确认框：取消 + 确认（破坏性操作确认键用书架同款删除红）。
+/// 设置页确认框：取消 + 确认（破坏性操作确认键用 XP 米底可读的深红
+/// [XpPalette.destructiveInk]；原书架删除红 #F43207 在银按钮面上对比
+/// 只有约 2.6:1，2026-12-05 对比批换掉）。
 ///
 /// 墨水屏下删除红不进入主题（纯黑白要求），改用 [HomePalette.ink] 黑字
 /// 并给按钮加 1dp 黑描边：`secondaryContainer` 与对话框底色都是白色，
 /// 没有描边按钮边界会和对话框融为一体（提交 46d023a 的分支，扫尾误删后
-/// 恢复；对话框底仍取 [moyiSheetFill]，墨水屏深紫底是否保留未定、不动）。
-/// 对话框底取共享 [moyiSheetFill]。返回 true 仅当用户点了确认；点遮罩 /
+/// 恢复）。对话框底是 XP 壳的米色（XpAlertDialog 恒米底），文字走壳的
+/// 内容区环境，不再按深底写色。返回 true 仅当用户点了确认；点遮罩 /
 /// 返回键关闭按取消处理。
 Future<bool> showSettingsConfirmDialog({
   required BuildContext context,
@@ -331,15 +344,11 @@ Future<bool> showSettingsConfirmDialog({
     builder: (dialogContext) {
       final palette = HomePalette.of(dialogContext);
       return XpAlertDialog(
-        backgroundColor: moyiSheetFill,
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        content: message == null
-            ? null
-            : Text(message, style: const TextStyle(color: moyiBodyOnDark)),
+        title: Text(title),
+        content: message == null ? null : Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            style: TextButton.styleFrom(foregroundColor: moyiBodyOnDark),
             child: Text(cancelLabel),
           ),
           FilledButton.tonal(
@@ -348,7 +357,7 @@ Future<bool> showSettingsConfirmDialog({
                 ? FilledButton.styleFrom(
                     foregroundColor: palette.eink
                         ? palette.ink
-                        : ShelfTokens.deleteRed,
+                        : XpPalette.destructiveInk,
                     side: palette.eink
                         ? const BorderSide(color: Colors.black)
                         : null,

@@ -14,6 +14,7 @@ import 'plugin_zone_view.dart';
 import 'series_detail/moyi_detail_theme.dart';
 import 'site_thumb_image.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'xp/xp_window_kit.dart';
 import 'package:fqapp/widgets/xp/xp_dialog_shell.dart';
 
 /// 站点在哪个区：builtin 内置区 / import 导入区 / plugin 插件区。
@@ -83,13 +84,12 @@ extension SiteGridGroupLabel on SiteGridGroup {
 }
 
 /// 切换站点弹窗的一行：站 id、显示名、所在区、区内分组。
-typedef SiteGridEntry =
-    ({
-      String id,
-      String name,
-      SiteGridZone zone,
-      SiteGridGroup group,
-    });
+typedef SiteGridEntry = ({
+  String id,
+  String name,
+  SiteGridZone zone,
+  SiteGridGroup group,
+});
 
 /// 当前站回落（纯函数，可单测）：当前站还在可见表里就留着；不在了
 /// （弹窗里删/藏了当前站）就回落到可见表首站；表空了回 null，调用方
@@ -427,20 +427,15 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       context: context,
       builder: (confirmContext) => XpAlertDialog(
         key: const ValueKey('site-grid-delete-confirm'),
-        backgroundColor: moyiSheetFill,
         title: Text(
           isImport ? '删除导入站' : '隐藏内置站',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           isImport
               ? '确定删除「${entry.name}」吗？删除后从站点列表移除；Python 导入站同时删除本地文件副本。操作不可恢复。'
               : '「${entry.name}」只隐藏、不删除，可在「站源管理」里重新打开。',
-          style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -454,7 +449,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             child: Text(
               isImport ? '删除' : '隐藏',
               style: TextStyle(
-                color: isImport ? Colors.redAccent : moyiCyan,
+                color: isImport ? XpPalette.destructiveInk : XpPalette.ink,
               ),
             ),
           ),
@@ -490,14 +485,9 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       context: context,
       builder: (menuContext) => XpAlertDialog(
         key: const ValueKey('site-grid-hiker-menu'),
-        backgroundColor: moyiSheetFill,
         title: Text(
           entry.name,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -505,14 +495,14 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             if (widget.onShareHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-share'),
-                leading: const Icon(Icons.share_outlined, color: moyiCyan),
-                title: const Text(
-                  '分享',
-                  style: TextStyle(color: Colors.white, fontSize: 15),
+                leading: const Icon(
+                  Icons.share_outlined,
+                  color: XpPalette.iconAccent,
                 ),
+                title: const Text('分享', style: TextStyle(fontSize: 15)),
                 subtitle: const Text(
                   '编成海阔口令复制到剪切板，粘贴给朋友就能导入',
-                  style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+                  style: TextStyle(fontSize: 12),
                 ),
                 onTap: () => Navigator.pop(menuContext, 'share'),
               ),
@@ -521,15 +511,12 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 key: const ValueKey('site-grid-hiker-uninstall'),
                 leading: const Icon(
                   Icons.delete_outline,
-                  color: Colors.redAccent,
+                  color: XpPalette.destructiveInk,
                 ),
-                title: const Text(
-                  '卸载',
-                  style: TextStyle(color: Colors.white, fontSize: 15),
-                ),
+                title: const Text('卸载', style: TextStyle(fontSize: 15)),
                 subtitle: const Text(
                   '从站点列表移除，规则一并删除',
-                  style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+                  style: TextStyle(fontSize: 12),
                 ),
                 onTap: () => Navigator.pop(menuContext, 'uninstall'),
               ),
@@ -564,10 +551,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     // 先复制口令（保底路，任务口径）；系统分享面板走现行
     // SharePlusLite 现成路一并调起，调不起来就只留复制结果。
     await Clipboard.setData(ClipboardData(text: code));
-    final outcome = await SharePlusLite.share(
-      title: '海阔规则分享',
-      text: code,
-    );
+    final outcome = await SharePlusLite.share(title: '海阔规则分享', text: code);
     if (!mounted) return;
     _snackHere(
       outcome == ShareLaunchOutcome.launched
@@ -587,18 +571,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       context: context,
       builder: (confirmContext) => XpAlertDialog(
         key: const ValueKey('site-grid-hiker-uninstall-confirm'),
-        backgroundColor: moyiSheetFill,
         title: const Text(
           '卸载海阔站',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           '确定卸载「${entry.name}」吗？卸载后从站点列表移除，规则一并删除。操作不可恢复。',
-          style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -611,7 +590,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             onPressed: () => Navigator.pop(confirmContext, true),
             child: const Text(
               '卸载',
-              style: TextStyle(color: Colors.redAccent),
+              style: TextStyle(color: XpPalette.destructiveInk),
             ),
           ),
         ],
@@ -640,9 +619,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     final zoneEntries = _zoneEntries(_zoneIndex);
     final filtered = searching
         ? zoneEntries
-              .where(
-                (entry) => entry.name.toLowerCase().contains(_query),
-              )
+              .where((entry) => entry.name.toLowerCase().contains(_query))
               .toList()
         : zoneEntries;
     // 区内分组：短剧 → 视频 → 午夜固定顺序；搜索时不显示组标题。
@@ -708,17 +685,11 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 decoration: InputDecoration(
                   hintText: '搜索站点名称',
                   hintStyle: const TextStyle(color: moyiMutedOnDark),
-                  prefixIcon: const Icon(
-                    Icons.search,
-                    color: moyiMutedOnDark,
-                  ),
+                  prefixIcon: const Icon(Icons.search, color: moyiMutedOnDark),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(
-                            Icons.clear,
-                            color: moyiMutedOnDark,
-                          ),
+                          icon: const Icon(Icons.clear, color: moyiMutedOnDark),
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
@@ -765,11 +736,10 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                     // builder）。前翻（_flipDirection=1）新区从右侧滑入，
                     // 后翻从左侧滑入；时长 280ms 不变。不要 3D 旋转。
                     transitionBuilder: (child, animation) => SlideTransition(
-                      position:
-                          Tween<Offset>(
-                            begin: Offset(_flipDirection.toDouble(), 0),
-                            end: Offset.zero,
-                          ).animate(animation),
+                      position: Tween<Offset>(
+                        begin: Offset(_flipDirection.toDouble(), 0),
+                        end: Offset.zero,
+                      ).animate(animation),
                       child: child,
                     ),
                     child: KeyedSubtree(
@@ -969,8 +939,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 mainAxisExtent: extent,
               ),
               itemCount: entries.length,
-              itemBuilder: (ctx, index) =>
-                  _tile(entries[index], selectedColor),
+              itemBuilder: (ctx, index) => _tile(entries[index], selectedColor),
             );
           },
         ),

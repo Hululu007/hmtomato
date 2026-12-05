@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/external_file_intake.dart';
-import 'series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'xp/xp_window_kit.dart';
 
 /// 外部打开导入的呈现协调（导入核查第二卷）：把原生层送来的
 /// 文件（冷启动兜底取＋运行中推送两路）排队逐个交给
@@ -18,8 +18,7 @@ import 'package:fqapp/widgets/xp/xp_dialog.dart';
 class ExternalIntakePresenter {
   ExternalIntakePresenter._();
 
-  static final ExternalIntakePresenter instance =
-      ExternalIntakePresenter._();
+  static final ExternalIntakePresenter instance = ExternalIntakePresenter._();
 
   GlobalKey<NavigatorState>? _navigatorKey;
   final Set<String> _handledKeys = <String>{};
@@ -90,15 +89,14 @@ class ExternalIntakePresenter {
           barrierDismissible: false,
           builder: (_) => XpAlertDialog(
             key: const ValueKey('external-intake-progress-dialog'),
-            backgroundColor: moyiSheetFill,
             content: Row(
               children: [
-                const CircularProgressIndicator(color: moyiCyan),
+                const CircularProgressIndicator(color: XpPalette.iconAccent),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Text(
                     '正在导入：$name',
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                    style: const TextStyle(fontSize: 14),
                   ),
                 ),
               ],
@@ -120,24 +118,19 @@ class ExternalIntakePresenter {
       context: context,
       builder: (dialogContext) => XpAlertDialog(
         key: const ValueKey('external-intake-result-dialog'),
-        backgroundColor: moyiSheetFill,
         title: Text(
           result.ok ? '导入完成' : '导入失败',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           '文件：${result.fileName}\n${result.message}',
-          style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
             key: const ValueKey('external-intake-result-ok'),
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('知道了', style: TextStyle(color: moyiGold)),
+            child: const Text('知道了'),
           ),
         ],
       ),

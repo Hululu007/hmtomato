@@ -8,8 +8,8 @@ import '../services/file_text_picker.dart';
 import '../services/local_file_import.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart' show importFailureZh;
-import 'series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
 /// 切站弹窗 + 钮的导入分流（2026-11-29 用户令，照魔蚁站点列表
 /// 同位钮的形态）：点 + 先关切站弹窗 → 本框选路（本地多选 /
@@ -49,55 +49,47 @@ Future<SiteImportFlowResult> runSiteImportFlow(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
       key: const ValueKey('site-import-route-dialog'),
-      backgroundColor: moyiSheetFill,
       title: const Text(
         '导入站点',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
             key: const ValueKey('site-import-route-local'),
-            leading: const Icon(Icons.folder_open, color: moyiCyan),
-            title: const Text(
-              '导入本地文件',
-              style: TextStyle(color: Colors.white, fontSize: 15),
-            ),
+            leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
+            title: const Text('导入本地文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '从手机里选 .py/.json/.html 文件，可多选批量导入',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'local'),
           ),
           if (includeHikerRoute)
             ListTile(
               key: const ValueKey('site-import-route-hiker'),
-              leading: const Icon(Icons.waves_outlined, color: moyiCyan),
-              title: const Text(
-                '导入海阔规则',
-                style: TextStyle(color: Colors.white, fontSize: 15),
+              leading: const Icon(
+                Icons.waves_outlined,
+                color: XpPalette.iconAccent,
               ),
+              title: const Text('导入海阔规则', style: TextStyle(fontSize: 15)),
               subtitle: const Text(
                 '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「插件区」',
-                style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+                style: TextStyle(fontSize: 12),
               ),
               onTap: () => Navigator.pop(dialogContext, 'hiker'),
             ),
           ListTile(
             key: const ValueKey('site-import-route-remote'),
-            leading: const Icon(Icons.cloud_download_outlined, color: moyiCyan),
-            title: const Text(
-              '添加远程配置',
-              style: TextStyle(color: Colors.white, fontSize: 15),
+            leading: const Icon(
+              Icons.cloud_download_outlined,
+              color: XpPalette.iconAccent,
             ),
+            title: const Text('添加远程配置', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '填 TVBox 配置地址或选本地配置文件',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'remote'),
           ),
@@ -128,54 +120,43 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
     context: context,
     builder: (dialogContext) => XpAlertDialog(
       key: const ValueKey('hiker-import-route-dialog'),
-      backgroundColor: moyiSheetFill,
       title: const Text(
         '导入海阔规则',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
             key: const ValueKey('hiker-import-route-file'),
-            leading: const Icon(Icons.folder_open, color: moyiCyan),
-            title: const Text(
-              '选文件',
-              style: TextStyle(color: Colors.white, fontSize: 15),
-            ),
+            leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
+            title: const Text('选文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '规则 JSON / 口令文本 / zip 包，可多选',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'file'),
           ),
           ListTile(
             key: const ValueKey('hiker-import-route-code'),
-            leading: const Icon(Icons.content_paste, color: moyiCyan),
-            title: const Text(
-              '粘贴口令',
-              style: TextStyle(color: Colors.white, fontSize: 15),
+            leading: const Icon(
+              Icons.content_paste,
+              color: XpPalette.iconAccent,
             ),
+            title: const Text('粘贴口令', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '海阔 ￥ 口令、rule:// 或规则 JSON 文本',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'code'),
           ),
           ListTile(
             key: const ValueKey('hiker-import-route-url'),
-            leading: const Icon(Icons.link, color: moyiCyan),
-            title: const Text(
-              '填链接',
-              style: TextStyle(color: Colors.white, fontSize: 15),
-            ),
+            leading: const Icon(Icons.link, color: XpPalette.iconAccent),
+            title: const Text('填链接', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '规则文件的 http(s) 地址',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'url'),
           ),
@@ -258,7 +239,7 @@ Future<SiteImportFlowResult> _importHikerFlow(BuildContext context) async {
       context,
       '导入完成',
       '已导入 $importedCount 个海阔站，在站点列表「插件区」里'
-      '${failures.isEmpty ? '' : '\\n另有 ${failures.length} 条没导成：${failures.first}'}',
+          '${failures.isEmpty ? '' : '\\n另有 ${failures.length} 条没导成：${failures.first}'}',
     );
   } else if (failures.isNotEmpty) {
     await _showImportMessageDialog(context, '没导成', failures.first);
@@ -278,24 +259,19 @@ Future<String?> _promptHikerText(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
       key: const ValueKey('hiker-import-text-dialog'),
-      backgroundColor: moyiSheetFill,
       title: Text(
         title,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: TextField(
         key: const ValueKey('hiker-import-text-field'),
         controller: controller,
         maxLines: 5,
         minLines: 1,
-        style: const TextStyle(color: Colors.white, fontSize: 14),
+        style: const TextStyle(fontSize: 14),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+          hintStyle: const TextStyle(fontSize: 13),
           border: const OutlineInputBorder(),
         ),
       ),
@@ -308,7 +284,7 @@ Future<String?> _promptHikerText(
         TextButton(
           key: const ValueKey('hiker-import-text-ok'),
           onPressed: () => Navigator.pop(dialogContext, controller.text),
-          child: Text(actionLabel, style: const TextStyle(color: moyiGold)),
+          child: Text(actionLabel),
         ),
       ],
     ),
@@ -319,9 +295,7 @@ Future<String?> _promptHikerText(
 
 /// 本地多选支路：选文件（多选）→ 进度框（第 i/N 个：文件名）→
 /// 逐个登记 → 汇总框（成功/失败计数 + 未成功文件名与原因）。
-Future<SiteImportFlowResult> _importLocalFilesFlow(
-  BuildContext context,
-) async {
+Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
   List<PickedTextFile> files;
   try {
     files = await pickTextFiles(
@@ -330,11 +304,7 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(
     );
   } catch (e) {
     if (context.mounted) {
-      await _showImportMessageDialog(
-        context,
-        '选文件失败',
-        importFailureZh(e),
-      );
+      await _showImportMessageDialog(context, '选文件失败', importFailureZh(e));
     }
     return const SiteImportFlowResult([]);
   }
@@ -351,18 +321,15 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(
       barrierDismissible: false,
       builder: (_) => XpAlertDialog(
         key: const ValueKey('site-import-progress-dialog'),
-        backgroundColor: moyiSheetFill,
         content: Row(
           children: [
-            const CircularProgressIndicator(color: moyiCyan),
+            const CircularProgressIndicator(color: XpPalette.iconAccent),
             const SizedBox(width: 16),
             Expanded(
               child: ValueListenableBuilder<String>(
                 valueListenable: progressLabel,
-                builder: (_, label, _) => Text(
-                  label,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
+                builder: (_, label, _) =>
+                    Text(label, style: const TextStyle(fontSize: 14)),
               ),
             ),
           ],
@@ -414,24 +381,16 @@ Future<void> _showImportMessageDialog(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
       key: const ValueKey('site-import-message-dialog'),
-      backgroundColor: moyiSheetFill,
       title: Text(
         title,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
-      content: Text(
-        message,
-        style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
-      ),
+      content: Text(message, style: const TextStyle(fontSize: 14)),
       actions: [
         TextButton(
           key: const ValueKey('site-import-message-ok'),
           onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('知道了', style: TextStyle(color: moyiGold)),
+          child: const Text('知道了'),
         ),
       ],
     ),
@@ -532,14 +491,9 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
     final picked = _pickedFile;
     return XpAlertDialog(
       key: const ValueKey('site-import-remote-dialog'),
-      backgroundColor: moyiSheetFill,
       title: const Text(
         '添加接口',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -549,21 +503,16 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
             TextField(
               key: const ValueKey('site-import-remote-name'),
               controller: _nameController,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: const InputDecoration(
-                labelText: '配置名称（选填）',
-                labelStyle: TextStyle(color: moyiMutedOnDark),
-              ),
+              style: const TextStyle(fontSize: 14),
+              decoration: const InputDecoration(labelText: '配置名称（选填）'),
             ),
             TextField(
               key: const ValueKey('site-import-remote-url'),
               controller: _urlController,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
+              style: const TextStyle(fontSize: 14),
               decoration: const InputDecoration(
                 labelText: '接口地址',
                 hintText: '在线配置 URL 或本地文件',
-                hintStyle: TextStyle(color: moyiMutedOnDark),
-                labelStyle: TextStyle(color: moyiMutedOnDark),
               ),
               onChanged: (value) {
                 // 地址与本地文件二选一：手填地址后清掉已选文件。
@@ -585,25 +534,22 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
                   child: Text(
                     picked?.name ?? '',
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: moyiBodyOnDark,
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            const Text(
-              '支持在线配置链接或本地 JSON 文件',
-              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
-            ),
+            const Text('支持在线配置链接或本地 JSON 文件', style: TextStyle(fontSize: 12)),
             if (_error.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 _error,
                 key: const ValueKey('site-import-remote-error'),
-                style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                style: const TextStyle(
+                  color: XpPalette.destructiveInk,
+                  fontSize: 13,
+                ),
               ),
             ],
           ],
@@ -618,10 +564,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
         TextButton(
           key: const ValueKey('site-import-remote-submit'),
           onPressed: _submitting ? null : _submit,
-          child: Text(
-            _submitting ? '添加中…' : '添加',
-            style: const TextStyle(color: moyiGold),
-          ),
+          child: Text(_submitting ? '添加中…' : '添加'),
         ),
       ],
     );
