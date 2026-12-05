@@ -23,12 +23,14 @@ import 'import_job_service.dart';
 import 'mounted_library.dart';
 import 'mounted_library_page.dart';
 import 'actress_mytv_bind.dart';
+import 'whos_crawl_section.dart';
 import 'actress_neon.dart';
 import 'all_files_access_prompt.dart';
 import 'actress_storage_access.dart';
 import 'unified_import_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_import_progress_dialog.dart';
+import 'package:fqapp/widgets/xp/xp_whos_crawl_window.dart';
 
 /// 「开启所有文件访问权限」点击后的反馈文案（决策级，单测覆盖）：
 /// [ActressMytvBind.requestPermission] 回 true 只代表系统设置页
@@ -1102,10 +1104,14 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
         title: const Text('数据库管理', style: TextStyle(fontSize: 17)),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        child: Stack(
           children: [
-            _importSection(),
+            ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                _importSection(),
+                const SizedBox(height: 12),
+                _crawlSection(),
             if (_lastFailure != null) ...[
               const SizedBox(height: 10),
               _failureCard(_lastFailure!),
@@ -1180,11 +1186,33 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                 status: status,
               ),
             ],
-            _magnetMergedStatus(),
-            const SizedBox(height: 12),
-            _mountSection(),
+                _magnetMergedStatus(),
+                const SizedBox(height: 12),
+                _mountSection(),
+              ],
+            ),
+            const WhosCrawlWindowHost(),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 数据库管理页内的一键爬取入口：状态与开窗钮复用设置
+  /// 弹窗同一块，窗口宿主挂在本页 Stack 顶层；不在渲染本页
+  /// 时主动初始化爬取工作区。
+  Widget _crawlSection() {
+    return Container(
+      key: const ValueKey('whos-crawl-manage-section'),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: Neon.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Neon.violet.withValues(alpha: .45)),
+      ),
+      child: const WhosCrawlSection(
+        popBeforeShow: false,
+        initializeOnMount: false,
       ),
     );
   }
