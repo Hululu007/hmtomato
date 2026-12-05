@@ -87,6 +87,23 @@ class ActressLibraryDbFallback {
   /// 见 _slimTagCounts）：挂在本次开库上，_reset 时清。
   Map<String, int>? _slimTagCountsCache;
 
+  /// 瘦身探针是否已探过（2026-12-05 加载优化）：每次开库只
+  /// 探一次，_reset 时清。
+  bool _slimDetected = false;
+
+  /// 瘦身名单合并结果缓存（2026-12-05 加载优化）：_actresses
+  /// 无搜索词时要拉全名单（3.2 万行）＋ 60 万行计数现算再在
+  /// Dart 侧合并排序，旧实现每翻一页全量重算（本机实测每页
+  /// 0.7–1.0 秒）。合并结果挂在本次开库上（库只读、开库内
+  /// 不会变），翻页只切片；_reset 时清。
+  List<Map<String, dynamic>>? _slimActressRosterCache;
+
+  /// 分类面结果缓存（2026-12-05 加载优化）：categoryFacets
+  /// 无入参、结果只取决于库内容，旧实现每次调用都全表扫一
+  /// 遍（厂牌段 SUBSTR/INSTR 扫 51 万行）。挂本次开库，
+  /// _reset 时清。
+  Map<String, dynamic>? _categoryFacetsCache;
+
   /// 硬线排除名单：该类型名明确指向未成年题材，查询层整体不
   /// 返回（魔蚁侧同口径：1 个类型名、3,115 部）。
   static const List<String> excludedTypeNames = ['少女萝莉'];
@@ -181,7 +198,10 @@ class ActressLibraryDbFallback {
     _openStamp = null;
     _tables = null;
     _isSlim = false;
+    _slimDetected = false;
     _slimTagCountsCache = null;
+    _slimActressRosterCache = null;
+    _categoryFacetsCache = null;
     _columnCache.clear();
   }
 
@@ -228,7 +248,13 @@ class ActressLibraryDbFallback {
       if (!tables.contains('videos')) {
         return {'ok': false, 'error': '本地女优库结构不完整（缺 videos 表）'};
       }
-      _isSlim = await _detectSlim(query, tables);
+      // 瘦身探针每开库只探一次（2026-12-05 加载优化）：旧实现
+      // 每次 handle 都重查 schema_meta/列集，库结构在一次开
+      // 库内不会变，探完缓存到 _reset 为止。
+      if (!_slimDetected) {
+        _isSlim = await _detectSlim(query, tables);
+        _slimDetected = true;
+      }
       final op = (params['op'] ?? '').toString();
       switch (op) {
         case 'list':
@@ -796,6 +822,19 @@ class ActressLibraryDbFallback {
     final limit = _limit(params);
     final q = (params['q'] ?? '').toString().trim();
     if (_isSlim) {
+      // 无搜索词的名单合并结果走开库缓存（2026-12-05 加载
+      // 优化）：翻页只切片，不再每页全量重算（见
+      // _slimActressRosterCache 的说明）。带搜索词的仍现算
+      // （SQL 已按名过滤，量级小）。
+      if (q.isEmpty && _slimActressRosterCache != null) {
+        final merged = _slimActressRosterCache!;
+        final start = (page - 1) * limit;
+        if (start >= merged.length) {
+          return {'ok': true, 'actresses': const []};
+        }
+        final end = (start + limit).clamp(0, merged.length);
+        return {'ok': true, 'actresses': merged.sublist(start, end)};
+      }
       // 瘦身：没有 index_categories 计数表，计数从
       // video_actress 按人名现算（同名多 cate_id 行相加，
       // 与原生名单汇总的归并口径一致）；同名合并、头像取
@@ -853,6 +892,9 @@ class ActressLibraryDbFallback {
             ? byCount
             : (a['name'] as String).compareTo(b['name'] as String);
       });
+      if (q.isEmpty) {
+        _slimActressRosterCache = merged;
+      }
       final start = (page - 1) * limit;
       if (start >= merged.length) {
         return {'ok': true, 'actresses': const []};
@@ -1263,6 +1305,10 @@ class ActressLibraryDbFallback {
     ActressLibRawQuery query,
     Set<String> tables,
   ) async {
+    // 结果只取决于库内容、无入参：本次开库内算一次就缓存
+    // （2026-12-05 加载优化，见 _categoryFacetsCache）。
+    final cached = _categoryFacetsCache;
+    if (cached != null) return cached;
     final mains = <Map<String, dynamic>>[];
     if (_isSlim) {
       final rows = await query(
@@ -1302,7 +1348,11 @@ class ActressLibraryDbFallback {
         'count': (row['c'] as num?)?.toInt() ?? 0,
       });
     }
-    return {'ok': true, 'mains': mains, 'brands': brands};
+    return _categoryFacetsCache = {
+      'ok': true,
+      'mains': mains,
+      'brands': brands,
+    };
   }
 
   /// MissAV 框架分类的本地作品段（映射口径）：一组库主分
