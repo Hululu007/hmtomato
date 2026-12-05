@@ -165,6 +165,35 @@ void main() {
       expect(merged[7], hongguoBaselineRoutes[1]);
     });
 
+    test('同名不顶替：远程与基线同 host+path 时表里恒是基线本体', () {
+      // 今日他的真 routes 就是 A/B 同 host 同 path（仅 id 是他的）：
+      // 合并后表里必须是基线条目本体（id 恒 a/b），不是他的副本。
+      final remote = [
+        HongguoRoute(id: 'x', host: hongguoBaselineHostA, path: hongguoBaselinePath),
+        HongguoRoute(id: 'y', host: hongguoBaselineHostB, path: hongguoBaselinePath),
+      ];
+      final merged = mergeHongguoRoutes(remote);
+      expect(merged, hongguoBaselineRoutes);
+      expect(merged.map((r) => r.id), ['a', 'b']);
+    });
+
+    test('同名不占远程配额：同名 2 条＋新增 6 条仍全进表', () {
+      final remote = [
+        HongguoRoute(id: 'x', host: hongguoBaselineHostA, path: hongguoBaselinePath),
+        HongguoRoute(id: 'y', host: hongguoBaselineHostB, path: hongguoBaselinePath),
+        for (var i = 1; i <= 6; i++)
+          HongguoRoute(
+            id: 'r$i',
+            host: 'api5-normal-sinfonline$i.fqnovel.com',
+            path: hongguoBaselinePath,
+          ),
+      ];
+      final merged = mergeHongguoRoutes(remote);
+      expect(merged.length, 8);
+      expect(merged[6], hongguoBaselineRoutes[0]);
+      expect(merged[7], hongguoBaselineRoutes[1]);
+    });
+
     test('他的线路占满前排时：我方线路仍逐条可被选中', () {
       final remote = [
         for (var i = 1; i <= 4; i++)

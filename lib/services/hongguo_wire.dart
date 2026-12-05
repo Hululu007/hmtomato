@@ -376,10 +376,16 @@ List<HongguoRoute> parseHongguoRoutes(String body) {
 ///
 /// 我方基线名额预留（2026-12-05 用户令「我们自己的线路要保留」）：
 /// 远程最多占 (8 − 基线条数) 条，基线 A/B 恒占表尾——远程给再多
-/// 线路也挤不掉我方原有线路，任何一条不许因接入他的 routes 消失。
+/// 线路也挤不掉我方原有线路，任何一条不许因接入他的 routes 消失；
+/// 远程与基线同名（同 host+path）时不顶替，表里恒是基线条目本体。
 List<HongguoRoute> mergeHongguoRoutes(List<HongguoRoute> remote) {
   final merged = <HongguoRoute>[];
-  final seen = <String>{};
+  // 基线键预占位（同名不顶替）：远程与基线同 host+path 的条目直接
+  // 跳过且不占远程配额——表里那一条恒是我方基线条目本体（id 恒
+  // a/b），远程只许新增基线之外的线路，不许以同名副本顶替自有。
+  final seen = <String>{
+    for (final route in hongguoBaselineRoutes) '${route.host}${route.path}',
+  };
   final remoteQuota = 8 - hongguoBaselineRoutes.length;
   var remoteTaken = 0;
   for (final route in remote) {
@@ -390,9 +396,7 @@ List<HongguoRoute> mergeHongguoRoutes(List<HongguoRoute> remote) {
       remoteTaken++;
     }
   }
-  for (final route in hongguoBaselineRoutes) {
-    if (seen.add('${route.host}${route.path}')) merged.add(route);
-  }
+  merged.addAll(hongguoBaselineRoutes);
   return merged;
 }
 
