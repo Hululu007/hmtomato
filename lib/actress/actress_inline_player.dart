@@ -410,7 +410,10 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     _subs.add(
       player.errorStream.listen((error) {
         if (!mounted || stamp != _stamp) return;
-        _fail('播放失败：${_shortError(error)}', stamp);
+        // 异常原文不上屏（2026-11-27 规矩：界面不许露英文异常
+        // 原文，如「NativePlaybackException: Playback failed」）：
+        // 失败面只给中文人话，换线/补线由外层经回调接。
+        _fail('播放失败：这条线路打不开，可能已失效或网络不通', stamp);
       }),
     );
     _loadTimer = Timer(widget.loadTimeout, () {
@@ -434,7 +437,7 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
       _showControls();
     } catch (error) {
       if (!mounted || stamp != _stamp) return;
-      _fail('起播失败：${_shortError(error)}', stamp);
+      _fail('起播失败：这条线路打不开，可能已失效或网络不通', stamp);
     }
   }
 
@@ -456,11 +459,6 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
       _buffering = false;
     });
     widget.onPlaybackError?.call(message);
-  }
-
-  String _shortError(Object error) {
-    final text = error.toString().split('\n').first.trim();
-    return text.length > 60 ? '${text.substring(0, 60)}…' : text;
   }
 
   Future<void> _togglePlay() async {

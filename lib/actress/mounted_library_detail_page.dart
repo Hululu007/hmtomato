@@ -11,6 +11,14 @@
 // - 播放链接判死 → 按番号走现行跨站索引链（与演员库详情
 //   页同一套：kActressLineSources 并发搜＋测速）取现行链
 //   接替换续播；无番号/站点也没有 → 中文说明，不假播。
+// - 播放失败自动补线（2026-12-05 用户真机实报补）：起播
+//   前探活只判得死「有 HTTP 响应」的线，域名整段不可达时
+//   探活回「验不出」照常播、播中才报错——内嵌播放器一报
+//   错就自动按番号补线（Dart 五源＋py 快源 AVDB/MJV 同池
+//   竞速），补到的线追加进线路行并自动播最快的一条、再
+//   报错换下一条；补线中/补不到都有中文状态上屏，不再静
+//   默吞掉只留「重试这条线路」。原线是 who's 老域名时另
+//   给续命提示，引导去数据库管理换域名（播放层不偷改）。
 // - 磁力集走磁力批的 MagnetLineLauncher（凡人口径只走 115
 //   离线链，裁决 #8：P2P 不搬），与片库磁力同一入口。
 // - 播放形态（2026-12-05 同查同改，用户令挂载作品走点播
@@ -48,10 +56,9 @@ import 'actress_magnet_enrich.dart';
 import 'actress_magnet_play.dart';
 import 'actress_models.dart';
 import 'actress_online_detail.dart';
-import 'actress_online_lines.dart';
-import 'actress_online_parse.dart';
-import 'actress_online_sources.dart';
 import 'actress_play.dart';
+import 'actress_db_manage_page.dart';
+import 'mounted_line_refill.dart';
 import 'code_meta_section.dart';
 import 'jav_code_meta.dart';
 import 'javdb_api.dart';
@@ -141,6 +148,8 @@ class MountedLibraryDetailPage extends StatefulWidget {
     this.magnetLauncher,
     this.onPlay,
     this.playerFactory,
+    this.onOpenDbManage,
+    this.refillService,
   });
 
   final String mountPath;
@@ -162,6 +171,15 @@ class MountedLibraryDetailPage extends StatefulWidget {
   /// 内嵌播放器/全屏借用页的播放器工厂（测试注入；生产
   /// 缺省走真 NativePlayer，与作品详情页同口径）。
   final NativePlayer Function()? playerFactory;
+
+  /// 死域名续命提示的「去更换」动作（测试注入；生产缺省
+  /// 推数据库管理页，用户在那页对这份库点「更换播放源码
+  /// 链接」）。
+  final VoidCallback? onOpenDbManage;
+
+  /// 后台补线服务（测试注入；生产缺省走应用级单例——任
+  /// 务不随本页销毁取消，补好落覆盖层并弹窗提醒）。
+  final MountedLineRefillService? refillService;
 
   @override
   State<MountedLibraryDetailPage> createState() =>
@@ -193,8 +211,43 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
   /// 本次起播的续播点（读历史算出；全屏回来时按回读刷新）。
   Duration? _resumePosition;
 
-  /// 页内起播后真报错时，判死换线只自动走一次（防循环）。
-  bool _inlineReplaceTried = false;
+  /// 本轮手动点播里，播中报错的自动补线是否已经搜过一轮
+  /// （搜过还全灭就不再重复搜，防循环；手动再点集重置）。
+  bool _autoRefillDone = false;
+
+  /// 补线进行中（状态行转圈＋防并发重复触发）。
+  bool _refillBusy = false;
+
+  /// 补线状态文案（补线中/已补上/补不到都上屏，不静默）。
+  String _lineStatus = '';
+
+  /// 本页按番号补到的候选线（按测速排序）：追加显示在原
+  /// 线路行下面，用户能看见、能点播；自动起播先播最快的
+  /// 一条，再报错按序换下一条。
+  List<ActressPlayCandidate> _refillCandidates = const [];
+
+  /// 补线候选里已经试播过的集键（候选集 id），换下一条
+  /// 时跳过试过的。
+  final Set<String> _refillPlayedKeys = <String>{};
+
+  /// 本页会话内的补线单飞期约：同一页里重复触发（开页全
+  /// 线判死、点集判死、播中报错）共用一场，不重复搜。
+  Future<bool>? _refillFlight;
+
+  /// 本页是否正盯着服务里的一场补线（销毁时交还，任务
+  /// 本身不取消）。
+  bool _serviceWatched = false;
+
+  MountedLineRefillService get _refillService =>
+      widget.refillService ?? MountedLineRefillService.instance;
+
+  @override
+  void dispose() {
+    if (_serviceWatched) {
+      _refillService.unwatch(widget.mountPath, widget.item.rowKey);
+    }
+    super.dispose();
+  }
 
   MountedOverlayStore get _overlayStore =>
       widget.overlayStore ?? MountedOverlayStore.instance;
@@ -227,6 +280,34 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
       }
     }
     await _enrich();
+    unawaited(_checkAllLinesDead());
+  }
+
+  /// 开页全线判死检查（后台，不挡页面）：在线线路逐条探
+  /// 活，全部拿到「死」的实证（验不出不算）才触发后台补
+  /// 线——用户什么都不点、光打开页面，死库也会自己在后
+  /// 台修。探活走点集同源的 playProbe 接缝。
+  Future<void> _checkAllLinesDead() async {
+    final urlEpisodes = [
+      for (final episode in _episodes)
+        if (!episode.isMagnet) episode,
+    ];
+    if (urlEpisodes.isEmpty) return;
+    final probe = widget.playProbe ?? defaultMountedPlayProbe;
+    List<bool?> verdicts;
+    try {
+      verdicts = await Future.wait([
+        for (final episode in urlEpisodes) probe(episode.url),
+      ]);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    if (verdicts.every((verdict) => verdict == false)) {
+      _autoRefillDone = true;
+      _setLineStatus('这部作品的线路都播不了，已在后台按番号补线，补好会提醒你');
+      unawaited(_refillLines());
+    }
   }
 
   String? _resolveCode(MountedRowOverlay? overlay) {
@@ -663,14 +744,67 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
     });
   }
 
-  /// 页内起播后真报错：自动走一次既有判死换线链（起播前
-  /// 探活只验首分片，播中失效靠这条兜）；换不到就留内嵌
-  /// 播放器自身失败态（原因上屏＋「重试这条线路」），不
-  /// 叠加弹错。一次性守卫防换线循环。
+  /// 页内起播后真报错（起播前探活判不死的线靠这条兜）：
+  /// 先在已补到的候选里换下一条没试过的；没有候选就自动
+  /// 按番号补线一轮；都试完还播不了，状态行如实说明并保
+  /// 留原线路。全程状态上屏，不再静默吞掉（2026-12-05
+  /// 真机实报：死线报错后只剩「重试这条线路」、没有自动
+  /// 补——就是这条链此前把结果丢弃了）。
   void _onInlinePlaybackError(String message) {
-    if (_inlineReplaceTried) return;
-    _inlineReplaceTried = true;
-    unawaited(_replaceDeadLink());
+    if (!mounted) return;
+    final next = _nextUnplayedCandidate();
+    if (next != null) {
+      _refillPlayedKeys.add(_candidateKey(next));
+      _setLineStatus('这条线路也播不了，换下一条新线路…');
+      _dispatchPlay(next.detail, next.episodeIndex);
+      return;
+    }
+    if (_autoRefillDone) {
+      _setLineStatus('找到的新线路也播不了，原线路保留在下面，可以稍后重试');
+      return;
+    }
+    _autoRefillDone = true;
+    unawaited(_refillLines(failedUrl: _playingEpisodeId));
+  }
+
+  void _setLineStatus(String text) {
+    if (!mounted) return;
+    setState(() => _lineStatus = text);
+  }
+
+  /// 候选的试播键：取它将播那一集的 id（与挂载集的集键
+  /// 同口径＝集地址/候选集 id）。
+  String _candidateKey(ActressPlayCandidate candidate) {
+    final episodes = candidate.detail.episodes;
+    if (episodes.isEmpty) return '';
+    final index = candidate.episodeIndex.clamp(0, episodes.length - 1);
+    return episodes[index].id;
+  }
+
+  ActressPlayCandidate? _nextUnplayedCandidate() {
+    for (final candidate in _refillCandidates) {
+      final key = _candidateKey(candidate);
+      if (key.isNotEmpty && !_refillPlayedKeys.contains(key)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /// 补线候选行的标题：候选将播那一集的集名，空回「正片」。
+  String _refillRowTitle(ActressPlayCandidate candidate) {
+    final episodes = candidate.detail.episodes;
+    if (episodes.isEmpty) return '正片';
+    final index = candidate.episodeIndex.clamp(0, episodes.length - 1);
+    final title = episodes[index].title.trim();
+    return title.isEmpty ? '正片' : title;
+  }
+
+  /// 点补线候选行：直接播这条候选（记入已试播，播中再报
+  /// 错时自动换下一条）。
+  void _playCandidate(ActressPlayCandidate candidate) {
+    _refillPlayedKeys.add(_candidateKey(candidate));
+    _dispatchPlay(candidate.detail, candidate.episodeIndex);
   }
 
   DramaDetail _episodesDetail(List<MountedPlayEpisode> urlEpisodes) {
@@ -699,9 +833,9 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
   Future<void> _playEpisode(int index) async {
     final episodes = _episodes;
     if (index < 0 || index >= episodes.length || _playBusy) return;
-    // 手动点集：页内报错的自动换线额度重置（自动换线自己
+    // 手动点集：页内报错的自动补线额度重置（自动补线自己
     // 触发的那次起播不经这里，不会重置、防循环成立）。
-    _inlineReplaceTried = false;
+    _autoRefillDone = false;
     final episode = episodes[index];
     if (episode.isMagnet) {
       await _playMagnet();
@@ -713,7 +847,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
       final verdict = await probe(episode.url);
       if (!mounted) return;
       if (verdict == false) {
-        final replaced = await _replaceDeadLink();
+        final replaced = await _refillLines(failedUrl: episode.url);
         if (!mounted) return;
         if (!replaced) {
           _snack(
@@ -735,108 +869,125 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
     }
   }
 
-  /// 死链替换：按番号走跨站索引链（与演员库详情页同一套
-  /// 并发搜＋测速），最快的一条接管：它的播放集写进覆盖
-  /// 层作替换值（下次直接用新链接），本次直接起播。
-  Future<bool> _replaceDeadLink() async {
+  /// 按番号补线（本页会话单飞）：生产走后台补线服务
+  /// （任务不随本页销毁取消、补好落覆盖层、补成弹窗提
+  /// 醒）；本页还活着时把结果应用到本页——候选全部落线
+  /// 路行、最快的一条自动起播，并记「已提醒」（用户亲见
+  /// 补好，不再弹窗）。测试注入 replacementProbe 时走直
+  /// 查路径（同口径应用，落盘在本页写覆盖层）。
+  Future<bool> _refillLines({String? failedUrl}) {
+    final existing = _refillFlight;
+    if (existing != null) return existing;
+    final flight = _refillLinesRun(failedUrl: failedUrl);
+    _refillFlight = flight;
+    return flight;
+  }
+
+  Future<bool> _refillLinesRun({String? failedUrl}) async {
     final code = _code;
-    if (code == null || code.isEmpty) return false;
-    List<ActressPlayCandidate> candidates;
-    try {
-      final probe = widget.replacementProbe ?? _defaultReplacementProbe;
-      candidates = await probe(code);
-    } catch (_) {
+    if (code == null || code.isEmpty) {
+      _setLineStatus('这部作品没有番号，没法按番号在线找新线路');
       return false;
     }
-    if (candidates.isEmpty) return false;
+    setState(() {
+      _refillBusy = true;
+      _lineStatus = '正在后台按番号 $code 补线，你可以先离开，补好会提醒你';
+    });
+    List<ActressPlayCandidate> candidates;
+    var viaService = false;
+    if (widget.replacementProbe != null) {
+      try {
+        candidates = await widget.replacementProbe!(code);
+      } catch (_) {
+        candidates = const [];
+      }
+    } else {
+      _serviceWatched = true;
+      final outcome = await _refillService.enqueue(
+        mountPath: widget.mountPath,
+        mountName: widget.mountName,
+        item: widget.item,
+        code: code,
+        failedUrl: failedUrl,
+        watched: true,
+      );
+      candidates = outcome?.candidates ?? const [];
+      viaService = outcome != null;
+      if (outcome != null && outcome.success) {
+        // 本页亲见补好＝用户已知情：落已提醒标记，别再弹。
+        unawaited(
+          _refillService.markNoticeDone(widget.mountPath, widget.item.rowKey),
+        );
+      }
+    }
+    if (!mounted) return candidates.isNotEmpty;
     final sorted = [...candidates]
       ..sort((a, b) => (a.probeMs ?? 1 << 30).compareTo(b.probeMs ?? 1 << 30));
+    setState(() {
+      _refillBusy = false;
+      _refillCandidates = sorted;
+    });
+    if (sorted.isEmpty) {
+      _setLineStatus('在线也没找到能播的新线路，原线路保留在下面，可以重试或稍后再来');
+      return false;
+    }
     final best = sorted.first;
-    final newEpisodes = [
-      for (final episode in best.detail.episodes)
-        MountedPlayEpisode(
-          name: episode.title,
-          url: episode.id,
-          sourceLabel: best.detail.drama.source,
-        ),
-    ].where((episode) => episode.url.trim().isNotEmpty).toList();
-    if (newEpisodes.isEmpty) return false;
-    final overlay = (_overlay ?? const MountedRowOverlay()).copyWith(
-      playEpisodes: newEpisodes,
-      code: code,
+    if (!viaService) {
+      // 直查路径（测试缝）：落盘在本页——赢家整组是直链
+      // 才写覆盖层（py 蜘蛛 id 不许混进覆盖层喂坏下次）。
+      final newEpisodes = [
+        for (final episode in best.detail.episodes)
+          MountedPlayEpisode(
+            name: episode.title,
+            url: episode.id,
+            sourceLabel: best.detail.drama.source,
+          ),
+      ].where((episode) => episode.url.trim().isNotEmpty).toList();
+      final allDirect =
+          newEpisodes.isNotEmpty &&
+          newEpisodes.every(
+            (episode) =>
+                episode.url.startsWith('http://') ||
+                episode.url.startsWith('https://'),
+          );
+      if (allDirect) {
+        final overlay = (_overlay ?? const MountedRowOverlay()).copyWith(
+          playEpisodes: newEpisodes,
+          code: code,
+        );
+        await _overlayStore.write(
+          widget.mountPath,
+          widget.item.rowKey,
+          overlay,
+        );
+        if (mounted) setState(() => _overlay = overlay);
+      }
+    } else {
+      // 服务已落盘（或退内存缓存）：把覆盖层最新账读回来
+      // 叠到本页，下次点集直接走新线。
+      try {
+        final fresh = await _overlayStore.read(
+          widget.mountPath,
+          widget.item.rowKey,
+        );
+        if (mounted && fresh != null) setState(() => _overlay = fresh);
+      } catch (_) {
+        // 读不回不挡起播：候选行里照样能点、能播。
+      }
+    }
+    if (!mounted) return true;
+    _refillPlayedKeys.add(_candidateKey(best));
+    _setLineStatus(
+      '已按番号找到 ${sorted.length} 条新线路，正在播最快的一条'
+      '（${best.detail.drama.source}），其余在下面「在线补线」里',
     );
-    await _overlayStore.write(widget.mountPath, widget.item.rowKey, overlay);
-    if (mounted) setState(() => _overlay = overlay);
     _dispatchPlay(best.detail, best.episodeIndex);
     return true;
   }
 
-  /// 生产口径的跨站探活：照演员库详情页 _probeOnlineLine-
-  /// Candidates/_probeOnlineSourceLine 同构——按线路行序
-  /// 并发按番号搜、命中取流、整段耗时即测速值。
-  Future<List<ActressPlayCandidate>> _defaultReplacementProbe(
-    String avId,
-  ) async {
-    final client = ActressOnlineClient();
-    final ordered = <ActressOnlineSource>[
-      for (final id in kActressLineDisplayOrder)
-        for (final source in kActressLineSources)
-          if (source.id == id) source,
-    ];
-    final results = await Future.wait([
-      for (final source in ordered) _probeOneSource(source, avId, client),
-    ]);
-    return [for (final result in results) ?result];
-  }
-
-  Future<ActressPlayCandidate?> _probeOneSource(
-    ActressOnlineSource source,
-    String avId,
-    ActressOnlineClient client,
-  ) async {
-    final watch = Stopwatch()..start();
-    final List<OnlineVideoCard> cards;
-    try {
-      cards = await source.fetchCards(
-        primaryId: source.defaultPrimaryId,
-        secondaryId: source.defaultSecondaryId,
-        query: avId,
-        page: 1,
-        fetch: client.get,
-        postJsonFetch: client.postJson,
-      );
-    } catch (_) {
-      return null;
-    }
-    try {
-      OnlineVideoCard? hit;
-      for (final card in cards) {
-        if (actressOnlineCardMatches(source: source, card: card, code: avId)) {
-          hit = card;
-          break;
-        }
-      }
-      if (hit == null) return null;
-      final play = await source.resolvePlay(hit, fetch: client.get);
-      if (play.streamUrl.trim().isEmpty) return null;
-      final built = actressOnlinePlayDetail(
-        source: source,
-        card: hit,
-        play: play,
-      );
-      return ActressPlayCandidate(
-        detail: built.detail,
-        episodeIndex: 0,
-        probeMs: watch.elapsedMilliseconds,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _playMagnet() async {
     if (_magnetBusy) return;
-    _inlineReplaceTried = false;
+    _autoRefillDone = false;
     final magnets = [
       for (final episode in _episodes)
         if (episode.isMagnet) episode.url,
@@ -907,6 +1058,26 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
         });
       }
     }
+  }
+
+  /// 原库播放字段里带 who's 老域名（已停服）时，线路区给
+  /// 续命提示。判据只读原字段：覆盖层换过线也不撤——库本
+  /// 身没续命前，这份库的原始线路一直是死的。
+  bool get _hasOldWhosDomain =>
+      widget.item.rawPlay.contains('v-proxy.imgcaches.cc');
+
+  /// 续命入口：去数据库管理，对这份库用「更换播放源码链
+  /// 接」把老域名一键换成现行域名。播放层只提示、不偷改
+  /// 域名（外来库只读口径不变）。
+  void _openDbManage() {
+    final injected = widget.onOpenDbManage;
+    if (injected != null) {
+      injected();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ActressDbManagePage()),
+    );
   }
 
   void _snack(String message) {
@@ -1044,6 +1215,33 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
                   '播放',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
+                if (_lineStatus.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    key: const ValueKey('mounted-line-status'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_refillBusy)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2, right: 8),
+                          child: SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      Expanded(
+                        child: Text(
+                          _lineStatus,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 6),
                 if (episodes.isEmpty)
                   const Padding(
@@ -1080,6 +1278,56 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(_magnetStatus),
                   ),
+                if (_refillCandidates.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    '在线补线（按番号找到）',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  for (var i = 0; i < _refillCandidates.length; i++)
+                    ListTile(
+                      key: ValueKey('mounted-refill-$i'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: Text(_refillRowTitle(_refillCandidates[i])),
+                      subtitle: Text(
+                        '来源：${_refillCandidates[i].detail.drama.source}',
+                      ),
+                      onTap: () => _playCandidate(_refillCandidates[i]),
+                    ),
+                ],
+                if (_hasOldWhosDomain) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    key: const ValueKey('mounted-dead-domain-hint'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color:
+                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '这部作品的线路用的是 who\'s 老域名'
+                          '（v-proxy.imgcaches.cc），这个域名已经停了，'
+                          '原线路多半播不了。去数据库管理用「更换播放'
+                          '源码链接」，能把这份库里的老域名一键换成现'
+                          '行域名续命（只换这一个域名，别家线路不动）。',
+                          style: TextStyle(fontSize: 13, height: 1.45),
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          key: const ValueKey('mounted-dead-domain-action'),
+                          onPressed: _openDbManage,
+                          child: const Text('去更换播放源码链接'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (overlay.extraInfo.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   for (final row in overlay.extraInfo)

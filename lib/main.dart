@@ -77,6 +77,7 @@ import 'services/local_proxy_route.dart';
 import 'services/system_proxy.dart';
 import 'widgets/editable_bottom_nav_bar.dart';
 import 'widgets/external_intake_presenter.dart';
+import 'widgets/mounted_refill_notice_presenter.dart';
 import 'widgets/lazy_indexed_stack.dart';
 import 'widgets/cultivation_level_up_dialog.dart';
 import 'widgets/home/home_design.dart';
@@ -416,6 +417,9 @@ class _FqAppState extends State<FqApp> {
     // 没有原生接收侧，绑定后两路来源都自然静默。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ExternalIntakePresenter.instance.bind(_navigatorKey);
+      // 挂载库后台补线「补好提醒」：同点位绑定（2 秒浮层、
+      // 只报喜、合并、只提醒一次，见呈现器文件头）。
+      MountedRefillNoticePresenter.instance.bind(_navigatorKey);
     });
   }
 

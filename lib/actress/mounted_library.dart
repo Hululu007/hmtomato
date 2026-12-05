@@ -468,10 +468,110 @@ Future<bool?> defaultMountedPlayProbe(String url) async {
   }
 }
 
+/// 线路死活的删除级判定（补线失败删线专用，与检测批同一
+/// 条判定线）：只有「实证死」才许删——HTTP 404/410、域名
+/// 不存在（DNS 解析失败）；其余失败（超时、连接被拒、
+/// 403/5xx、内容不像播放列表）一律算「没验实」，不删、
+/// 只记账下次再试，防网络抖动误删活线。
+enum MountedLineDeathKind { alive, confirmedDead, unconfirmed }
+
+class MountedLineDeathVerdict {
+  const MountedLineDeathVerdict(this.kind, this.basis);
+
+  final MountedLineDeathKind kind;
+
+  /// 判定依据人话（进覆盖层删线账）：如「HTTP 404」、
+  /// 「域名不存在」、「超时没验实」。
+  final String basis;
+
+  bool get isConfirmedDead => kind == MountedLineDeathKind.confirmedDead;
+}
+
+typedef MountedLineDeathProbe =
+    Future<MountedLineDeathVerdict> Function(String url);
+
+/// 默认死活判定：GET 带 Range 只取头部，4 秒超时，口径与
+/// [defaultMountedPlayProbe] 同源、结论更细。
+Future<MountedLineDeathVerdict> probeMountedLineDeath(String url) async {
+  final text = url.trim();
+  if (!text.startsWith('http://') && !text.startsWith('https://')) {
+    return const MountedLineDeathVerdict(
+      MountedLineDeathKind.unconfirmed,
+      '不是在线链接',
+    );
+  }
+  final client = HttpClient();
+  client.connectionTimeout = const Duration(seconds: 4);
+  try {
+    final request = await client
+        .getUrl(Uri.parse(text))
+        .timeout(const Duration(seconds: 4));
+    request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-2047');
+    final response = await request.close().timeout(
+      const Duration(seconds: 4),
+    );
+    final code = response.statusCode;
+    if (code == 404 || code == 410) {
+      await response.drain<void>().catchError((_) {});
+      return MountedLineDeathVerdict(
+        MountedLineDeathKind.confirmedDead,
+        'HTTP $code',
+      );
+    }
+    if (code >= 400) {
+      await response.drain<void>().catchError((_) {});
+      return MountedLineDeathVerdict(
+        MountedLineDeathKind.unconfirmed,
+        'HTTP $code 没验实',
+      );
+    }
+    if (text.contains('.m3u8')) {
+      final bytes = await response
+          .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk))
+          .timeout(const Duration(seconds: 4));
+      final head = utf8.decode(bytes.take(512).toList(), allowMalformed: true);
+      if (!head.contains('#EXT')) {
+        return const MountedLineDeathVerdict(
+          MountedLineDeathKind.unconfirmed,
+          '内容不像播放列表，没验实',
+        );
+      }
+    } else {
+      await response.drain<void>().catchError((_) {});
+    }
+    return const MountedLineDeathVerdict(MountedLineDeathKind.alive, '活');
+  } on SocketException catch (error) {
+    final message = '${error.message} ${error.osError?.message ?? ''}';
+    if (message.contains('host lookup') ||
+        message.contains('service not known') ||
+        message.contains('nodename')) {
+      return const MountedLineDeathVerdict(
+        MountedLineDeathKind.confirmedDead,
+        '域名不存在',
+      );
+    }
+    return const MountedLineDeathVerdict(
+      MountedLineDeathKind.unconfirmed,
+      '连接失败，没验实',
+    );
+  } catch (_) {
+    return const MountedLineDeathVerdict(
+      MountedLineDeathKind.unconfirmed,
+      '超时或异常，没验实',
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// 一行挂载作品的覆盖层：站点取回的替换值与补全值（总原
 /// 则的落盘形态）。某字段有值＝已修/已补，读取优先于 db
 /// 原值、且不再重取；[settled] 记「已查过、结论为空」的补
 /// 全字段（如演员查了真没有），免得每次打开都重查。
+/// 覆盖层里的一条删线账：哪条线路被摘、依据哪次探活、
+/// 什么时候摘的（备查，见 MountedRowOverlay.removedLines）。
+typedef MountedRemovedLine = ({String url, String basis, int atMs});
+
 class MountedRowOverlay {
   const MountedRowOverlay({
     this.title,
@@ -487,6 +587,9 @@ class MountedRowOverlay {
     this.extraInfo = const [],
     this.settled = const {},
     this.atMs = 0,
+    this.refillNoticeDone = false,
+    this.removedLines = const [],
+    this.lastRefillFailAtMs = 0,
   });
 
   /// 替换后的标题（db 标题失效时才写）。
@@ -516,6 +619,19 @@ class MountedRowOverlay {
 
   final int atMs;
 
+  /// 后台补线成功的提醒已给过用户（弹窗出过或本页亲见补
+  /// 好）：同一作品只提醒一次，靠它压住重复弹。
+  final bool refillNoticeDone;
+
+  /// 删线账：补线失败时被探活实证死（404/410/域名不存
+  /// 在）摘掉的线路——摘除走覆盖层（playEpisodes 写成摘
+  /// 后的集列表），原库文件不动；没验实的死活不进这本账。
+  final List<MountedRemovedLine> removedLines;
+
+  /// 最近一次后台补线失败的时间（失败账，备查；失败不弹
+  /// 窗、不删未验实的线，只记这一笔）。
+  final int lastRefillFailAtMs;
+
   bool get hasRepairs =>
       title != null || cover != null || playEpisodes != null;
 
@@ -532,6 +648,9 @@ class MountedRowOverlay {
     List<String>? stills,
     List<(String, String)>? extraInfo,
     Set<String>? settled,
+    bool? refillNoticeDone,
+    List<MountedRemovedLine>? removedLines,
+    int? lastRefillFailAtMs,
   }) => MountedRowOverlay(
     title: title ?? this.title,
     cover: cover ?? this.cover,
@@ -546,6 +665,9 @@ class MountedRowOverlay {
     extraInfo: extraInfo ?? this.extraInfo,
     settled: settled ?? this.settled,
     atMs: DateTime.now().millisecondsSinceEpoch,
+    refillNoticeDone: refillNoticeDone ?? this.refillNoticeDone,
+    removedLines: removedLines ?? this.removedLines,
+    lastRefillFailAtMs: lastRefillFailAtMs ?? this.lastRefillFailAtMs,
   );
 
   Map<String, dynamic> toJson() => {
@@ -565,6 +687,13 @@ class MountedRowOverlay {
       'extra': [for (final kv in extraInfo) [kv.$1, kv.$2]],
     if (settled.isNotEmpty) 'done': settled.toList(),
     'at': atMs,
+    if (refillNoticeDone) 'rn': 1,
+    if (removedLines.isNotEmpty)
+      'rm': [
+        for (final row in removedLines)
+          {'u': row.url, 'r': row.basis, 'at': row.atMs},
+      ],
+    if (lastRefillFailAtMs > 0) 'rf': lastRefillFailAtMs,
   };
 
   factory MountedRowOverlay.fromJson(Map<String, dynamic> json) =>
@@ -608,6 +737,17 @@ class MountedRowOverlay {
             row.toString(),
         },
         atMs: (json['at'] as num?)?.toInt() ?? 0,
+        refillNoticeDone: json['rn'] == 1,
+        removedLines: [
+          for (final row in (json['rm'] as List?) ?? const [])
+            if (row is Map)
+              (
+                url: (row['u'] as String?) ?? '',
+                basis: (row['r'] as String?) ?? '',
+                atMs: (row['at'] as num?)?.toInt() ?? 0,
+              ),
+        ],
+        lastRefillFailAtMs: (json['rf'] as num?)?.toInt() ?? 0,
       );
 }
 
