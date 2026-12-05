@@ -28,6 +28,19 @@ class HaikuoStore {
   final Directory? _rootOverride;
   final http.Client? _httpClient;
 
+  /// 本会话最近一次读到/写下的全量条目（同步快照）。
+  ///
+  /// 剪贴板护栏三（已导入不重复弹）要在弹窗前同步判断，不能为
+  /// 它现去读盘：读盘是真 IO，在个别宿主时序里会拖住弹窗（测试
+  /// 假时钟区里更是直接等不到）。读过/写过库之后快照即就绪；
+  /// 冷会话还没读过库时返回 null，护栏三按未导入处理（照常弹，
+  /// 真导入时同名替换兜底、不会堆出重复条目）。
+  List<HaikuoProgram>? _lastKnown;
+
+  /// 见 [_lastKnown]。
+  List<HaikuoProgram>? get lastKnownPrograms =>
+      _lastKnown == null ? null : List.unmodifiable(_lastKnown!);
+
   /// 备份数据库读取器（测试注入假实现；默认走 sqflite 只读打开）。
   final Future<List<Map<String, dynamic>>> Function(List<int> bytes)? _dbReader;
 
@@ -51,6 +64,12 @@ class HaikuoStore {
   }
 
   Future<List<HaikuoProgram>> list() async {
+    final result = await _readAll();
+    _lastKnown = result;
+    return result;
+  }
+
+  Future<List<HaikuoProgram>> _readAll() async {
     final file = await _file;
     if (!await file.exists()) return const [];
     try {
@@ -93,6 +112,7 @@ class HaikuoStore {
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(payload), flush: true);
     await temp.rename(file.path);
+    _lastKnown = List.of(programs);
   }
 
   /// 把一批小程序写进本地库。
@@ -100,9 +120,15 @@ class HaikuoStore {
   /// 同 id（同名同内容）重复导入只更新，不堆叠；新 id 但与库里已有条目
   /// 同名时属于重复：经 [onDuplicates] 决定一次（替换 / 保留两者 /
   /// 取消），不传 [onDuplicates] 时默认替换（用户 2026-11-27 令：
-  /// 海阔规则更新默认替换，不弹窗、不改名留副本）。替换时新条目挂回
-  /// 旧条目的 id 入库，登记保持同一条；按名挂钩的收藏/历史等状态
-  /// 因名字不变天然保留。选取消则整批都不写入。
+  /// 海阔规则更新默认替换，不弹窗、不改名留副本）。
+  ///
+  /// 二期同名替换口径（海阔共享规格）：所有导入路（口令 / 剪贴板 /
+  /// 文件）都不传决定回调、一律走替换——新条目挂回旧条目的 id 入库
+  /// （登记保持同一条，按 id 键的 vars 等状态随之保留），且保住旧条目
+  /// 的 importedAt（列表按 importedAt 倒序，保住它即原位不跳位），
+  /// 同名的其余旧项一并清掉（不许并存两个同名条目）；被替换的名字
+  /// 收进结果的 replacedNames，呈现层给「已替换同名规则 XX」提示。
+  /// 选取消则整批都不写入。
   Future<HaikuoImportResult> addAll(
     List<HaikuoProgram> incoming, {
     String origin = '',
@@ -119,15 +145,18 @@ class HaikuoStore {
     final added = <HaikuoProgram>[];
     final updated = <HaikuoProgram>[];
     final duplicates = <HaikuoDuplicate>[];
+    final replacedNames = <String>[];
     for (final program in incoming) {
       final tagged = program.copyWith(
         origin: origin.isEmpty ? program.origin : origin,
       );
       final previous = byId[tagged.id];
       if (previous != null) {
-        updated.add(tagged);
-        byId[tagged.id] = tagged;
-        byName[tagged.name] = tagged;
+        // 同 id 更新也保住旧 importedAt：原位不跳位。
+        final kept = tagged.copyWith(importedAt: previous.importedAt);
+        updated.add(kept);
+        byId[kept.id] = kept;
+        byName[kept.name] = kept;
         continue;
       }
       final sameName = byName[tagged.name];
@@ -160,10 +189,11 @@ class HaikuoStore {
           );
         case HaikuoDuplicateDecision.replace:
           for (final duplicate in effective) {
-            // 新条目挂回旧条目的 id：登记保持同一条，与同 id 更新
-            // 路径语义一致（除 id 外其余字段全用新条目的）。
+            // 新条目挂回旧条目的 id 并保住旧 importedAt：登记保持同一
+            // 条、列表原位不动，除此之外字段全用新条目的（内容换新）。
             final tagged = duplicate.incoming.copyWith(
               id: duplicate.existing.id,
+              importedAt: duplicate.existing.importedAt,
             );
             // 按名字清掉全部同名旧项（含旧逻辑无提示堆出的重复项），
             // 只留新导入的这一份。
@@ -173,6 +203,7 @@ class HaikuoStore {
             byId[tagged.id] = tagged;
             byName[tagged.name] = tagged;
             updated.add(tagged);
+            replacedNames.add(tagged.name);
           }
         case HaikuoDuplicateDecision.keepBoth:
           final taken = byName.keys.toSet();
@@ -190,6 +221,7 @@ class HaikuoStore {
         added: const [],
         updated: const [],
         notes: notes,
+        replacedNames: replacedNames,
       );
     }
     final merged = byId.values.toList()
@@ -199,7 +231,12 @@ class HaikuoStore {
         return right.compareTo(left);
       });
     await _writeAll(merged);
-    return HaikuoImportResult(added: added, updated: updated, notes: notes);
+    return HaikuoImportResult(
+      added: added,
+      updated: updated,
+      notes: notes,
+      replacedNames: replacedNames,
+    );
   }
 
   /// 批量入库（跳过式，zip 备份导入专用）：同 id 或同标题已存在时

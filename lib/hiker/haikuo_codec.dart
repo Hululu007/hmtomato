@@ -357,6 +357,37 @@ abstract final class HaikuoCodec {
     final map = <String, dynamic>{
       for (final entry in node.entries) '${entry.key}': entry.value,
     };
+    // HGhubX 格式（{manifest, code}）：名字在 manifest 里、代码在
+    // 顶层，与下面的同层配对规则对不上。按「先收进来、跑不通再
+    // 具体报」（2026-12-05 放宽定版）合成一条：格式标记 hghubX，
+    // 选站/打开时由探针与打开路给出专门的中文说明（报告 §12）。
+    final manifest = map['manifest'];
+    final hgCode = map['code'];
+    if (manifest is Map && hgCode is String && hgCode.trim().length >= 6) {
+      final m = <String, dynamic>{
+        for (final entry in manifest.entries) '${entry.key}': entry.value,
+      };
+      final mName = _firstText(m, const ['name', 'title']);
+      if (mName != null) {
+        final raw = jsonEncode(map);
+        out.add(
+          HaikuoProgram(
+            id: HaikuoProgram.makeId(mName, raw),
+            name: mName,
+            author: _firstText(m, const ['author']) ?? '',
+            version: _firstText(m, const ['version', 'ver']) ?? '',
+            description: _firstText(m, const ['description', 'desc']) ?? '',
+            script: hgCode,
+            kind: HaikuoKind.script,
+            origin: origin,
+            rawJson: raw,
+            importedAt: DateTime.now(),
+            ruleType: 'hghubX',
+          ),
+        );
+        return;
+      }
+    }
     final name = _firstText(map, const [
       'name',
       'title',

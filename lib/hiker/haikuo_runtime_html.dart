@@ -7394,6 +7394,134 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   function JavaIvParameterSpec(ivBytes) {
     this.ivBytes = javaBytesFrom(ivBytes);
   }
+
+  // ---------- RSA 垫片（java.security.KeyFactory + Cipher RSA） ----------
+  // 纯 JS BigInt 实现：DER 解 X.509 公钥 / PKCS#8 私钥 + 模幂 +
+  // PKCS#1 v1.5 填充。市面规则用 javax.crypto.Cipher 做
+  // RSA/ECB/PKCS1Padding 包装密钥（如瓜子影视 _rsaEnc/_rsaDec 的
+  // _signPairs 链：AES 加密正文 + RSA 包装 AES 密钥）；此前垫片
+  // 只有 MessageDigest、Cipher 只走 AES，这条链整条断。补齐后
+  // 与 AES 路径并列：变换串不以 RSA 开头时行为不变。
+  function __derTlv(bytes, off) {
+    var lenByte = bytes[off + 1];
+    var len = 0;
+    var head = 2;
+    if (lenByte < 0x80) { len = lenByte; }
+    else {
+      var n = lenByte & 0x7f;
+      head = 2 + n;
+      for (var i = 0; i < n; i++) len = len * 256 + bytes[off + 2 + i];
+    }
+    return { tag: bytes[off], start: off + head, len: len, end: off + head + len, next: off + head + len };
+  }
+  function __derKids(bytes, tlv) {
+    var out = [];
+    var pos = tlv.start;
+    while (pos < tlv.end) { var c = __derTlv(bytes, pos); out.push(c); pos = c.next; }
+    return out;
+  }
+  function __derInt(bytes, tlv) {
+    var v = 0n;
+    for (var i = tlv.start; i < tlv.end; i++) v = v * 256n + BigInt(bytes[i] & 0xff);
+    return v;
+  }
+  function __bytesToBig(bytes) {
+    var v = 0n;
+    for (var i = 0; i < bytes.length; i++) v = v * 256n + BigInt(bytes[i] & 0xff);
+    return v;
+  }
+  function __bigToBytes(v, k) {
+    var out = new Array(k);
+    for (var i = k - 1; i >= 0; i--) { out[i] = Number(v & 0xffn); v = v >> 8n; }
+    return out;
+  }
+  function __modExp(base, exp, mod) {
+    var result = 1n;
+    var b = base % mod;
+    var e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = (result * b) % mod;
+      e = e >> 1n;
+      b = (b * b) % mod;
+    }
+    return result;
+  }
+  function __rsaKeyBytes(n) {
+    var k = 0;
+    var v = n;
+    while (v > 0n) { k++; v = v >> 8n; }
+    return k;
+  }
+  function __rsaParseX509(bytes) {
+    var outer = __derKids(bytes, __derTlv(bytes, 0));
+    var bitStr = outer[1];
+    var seq = __derKids(bytes, __derTlv(bytes, bitStr.start + 1));
+    var n = __derInt(bytes, seq[0]);
+    var e = __derInt(bytes, seq[1]);
+    return { __rsaKey: true, n: n, e: e, d: null, k: __rsaKeyBytes(n) };
+  }
+  function __rsaParsePkcs8(bytes) {
+    var outer = __derKids(bytes, __derTlv(bytes, 0));
+    var oct = outer[2];
+    var inner = bytes.slice(oct.start, oct.end);
+    var seq = __derKids(inner, __derTlv(inner, 0));
+    // RSAPrivateKey 序列第 0 项是版本号，n/e/d 在 1/2/3 位。
+    return {
+      __rsaKey: true,
+      n: __derInt(inner, seq[1]),
+      e: __derInt(inner, seq[2]),
+      d: __derInt(inner, seq[3]),
+      k: __rsaKeyBytes(__derInt(inner, seq[1]))
+    };
+  }
+  function JavaX509EncodedKeySpec(bytes) { this.encoded = javaBytesFrom(bytes); }
+  JavaX509EncodedKeySpec.prototype.getEncoded = function () { return javaSignedBytes(this.encoded); };
+  function JavaPKCS8EncodedKeySpec(bytes) { this.encoded = javaBytesFrom(bytes); }
+  JavaPKCS8EncodedKeySpec.prototype.getEncoded = function () { return javaSignedBytes(this.encoded); };
+  function JavaKeyFactory(algo) {
+    if (String(algo || '').toUpperCase() !== 'RSA') {
+      throw new Error('KeyFactory 不支持：' + algo);
+    }
+    this.algo = 'RSA';
+  }
+  JavaKeyFactory.getInstance = function (algo) { return new JavaKeyFactory(algo); };
+  JavaKeyFactory.prototype.generatePublic = function (spec) {
+    return __rsaParseX509(spec && spec.encoded ? spec.encoded : javaBytesFrom(spec));
+  };
+  JavaKeyFactory.prototype.generatePrivate = function (spec) {
+    return __rsaParsePkcs8(spec && spec.encoded ? spec.encoded : javaBytesFrom(spec));
+  };
+  function __rsaDoFinal(cipher, data) {
+    var key = cipher.keySpec;
+    if (!key || !key.__rsaKey) throw new Error('RSA 密钥不对');
+    var bytes = javaBytesFrom(data);
+    var k = key.k;
+    if (cipher.mode === JavaCipher.ENCRYPT_MODE) {
+      if (!key.e) throw new Error('RSA 公钥缺失');
+      var psLen = k - bytes.length - 3;
+      if (psLen < 8) throw new Error('RSA 数据太长');
+      var em = [0, 2];
+      for (var i = 0; i < psLen; i++) {
+        var r = 0;
+        while (r === 0) r = Math.floor(Math.random() * 256);
+        em.push(r);
+      }
+      em.push(0);
+      for (var j = 0; j < bytes.length; j++) em.push(bytes[j]);
+      return javaSignedBytes(__bigToBytes(__modExp(__bytesToBig(em), key.e, key.n), k));
+    }
+    var exp = key.d || key.e;
+    if (!exp) throw new Error('RSA 私钥缺失');
+    var m = __modExp(__bytesToBig(bytes), exp, key.n);
+    var emBytes = __bigToBytes(m, k);
+    var sep = -1;
+    for (var s2 = 2; s2 < emBytes.length; s2++) {
+      if (emBytes[s2] === 0) { sep = s2; break; }
+    }
+    if (emBytes[0] !== 0 || sep < 0) throw new Error('RSA 解密填充不对');
+    return javaSignedBytes(emBytes.slice(sep + 1));
+  }
+
   function javaCipherOpts(transformation) {
     var modeStr = String(transformation || 'AES/CBC/PKCS5Padding');
     var mode = CryptoJS.mode.CBC;
@@ -7405,6 +7533,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     return { mode: mode, padding: padding };
   }
   function JavaCipher(transformation) {
+    this.transformation = String(transformation || '');
     this.opts = javaCipherOpts(transformation);
     this.mode = 0;
     this.keySpec = null;
@@ -7421,6 +7550,9 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     this.ivSpec = ivSpec || null;
   };
   JavaCipher.prototype.doFinal = function (data) {
+    if (this.transformation.indexOf('RSA') === 0) {
+      return __rsaDoFinal(this, data);
+    }
     var bytes = javaBytesFrom(data);
     var keyWA = CryptoJS.enc.Hex.parse(bytesToHex(this.keySpec ? this.keySpec.keyBytes : []));
     var cfg = { mode: this.opts.mode, padding: this.opts.padding };
@@ -7936,7 +8068,14 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
         }
       }
     },
-    security: { MessageDigest: JavaMessageDigest },
+    security: {
+      MessageDigest: JavaMessageDigest,
+      KeyFactory: JavaKeyFactory,
+      spec: {
+        X509EncodedKeySpec: JavaX509EncodedKeySpec,
+        PKCS8EncodedKeySpec: JavaPKCS8EncodedKeySpec
+      }
+    },
     util: {
       Arrays: {
         copyOfRange: function (arr, from, to) {
@@ -8185,6 +8324,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   // javax.crypto.spec 是 crypto 的子包：importPackage(crypto) 时不把它
   // 当类拷进 with 作用域（子包靠 Packages.javax.crypto.spec 直取）。
   __markJavaPackage(javax.crypto.spec);
+  __markJavaPackage(java.security.spec);
   __markJavaPackage(java.util.zip);
   __markJavaPackage(java.util.regex);
   __markJavaPackage(java.util.concurrent);

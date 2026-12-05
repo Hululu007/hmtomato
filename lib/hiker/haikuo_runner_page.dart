@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../services/file_text_picker.dart';
+import 'haikuo_clipboard.dart';
 import 'haikuo_codec.dart';
 import 'haikuo_cloud6.dart';
 import 'haikuo_helpers.dart';
@@ -452,6 +453,9 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
         unawaited(
           Clipboard.setData(ClipboardData(text: '${payload['text'] ?? ''}')),
         );
+        // 护栏二：规则经桥复制的若是海阔口令，同样算 App 自己
+        // 复制，落摘要防全局监听回弹（普通文本不碰存取）。
+        unawaited(markHaikuoSelfCopiedText('${payload['text'] ?? ''}'));
         _snack('已复制');
       case 'saveFile':
         final name = '${payload['name'] ?? ''}';
@@ -901,6 +905,8 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
   Future<void> _fallbackShareCopy(String target) async {
     try {
       await Clipboard.setData(ClipboardData(text: target));
+      // 护栏二：App 自己复制的口令不回弹（见 markHaikuoSelfCopiedText）。
+      await markHaikuoSelfCopiedText(target);
     } catch (_) {
       // 剪贴板不可用时只提示，不抛错
     }
@@ -991,7 +997,10 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
       } else if (result.added.isEmpty && result.updated.isEmpty) {
         _snack('没有可导入的规则');
       } else {
-        _snack('已导入 ${result.added.length} 个，更新 ${result.updated.length} 个');
+        _snack(
+          '已导入 ${result.added.length} 个，更新 ${result.updated.length} 个'
+          '${result.replaceNotice == null ? '' : '；${result.replaceNotice}'}',
+        );
       }
     } catch (error) {
       _snack('导入失败：$error');

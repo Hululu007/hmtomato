@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../cloud_drive/cloud_drive_client.dart';
 import '../cloud_drive/cloud_drive_stations.dart';
+import '../hiker/hiker_sites.dart';
 import 'cultivation.dart';
 import 'drama_site_content.dart';
 import 'drama_sites.dart';
@@ -1869,6 +1870,13 @@ class SourceRegistry {
   }
 
   Future<DramaSiteContentClient?> _clientForRaw(String siteId) async {
+    if (siteId.startsWith(hikerSiteIdPrefix)) {
+      // 海阔规则站（二期壳内一体化）：声明式规则适配成壳站点
+      // 客户端，与普通站走同一条浏览/详情/搜索路；规则不存在
+      // 或映射不了（能力探针不过）回 null，选站处据此回落
+      // 一期运行页。
+      return haikuoClientForSiteId(siteId);
+    }
     if (siteId.startsWith('cloud:')) {
       // 网盘当站：cloud:<网盘id> 走网盘内容客户端（与
       // dramaSiteContentClient 工厂同一条分支，两处解析一致）。
