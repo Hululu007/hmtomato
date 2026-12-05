@@ -28,6 +28,7 @@ import 'cached_books_page.dart';
 import 'cached_dramas_page.dart';
 import 'cultivation_titles_page.dart';
 import 'hongguo_login_page.dart';
+import 'hongguo_route_status_page.dart';
 import 'library_backup_page.dart';
 import 'onekey_py_page.dart';
 import 'settings_category_page.dart';
@@ -133,6 +134,16 @@ class SettingsPage extends StatelessWidget {
                 MaterialPageRoute(builder: (_) => const Bytevc2VerifyPage()),
               ),
             ),
+          SettingsItem(
+            icon: LucideIcons.route,
+            title: '红果线路与协议',
+            subtitle: '线路与协议参数自动同步状态，可手动同步',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => const HongguoRouteStatusPage()),
+            ),
+          ),
         ],
       ),
       SettingsCategory(

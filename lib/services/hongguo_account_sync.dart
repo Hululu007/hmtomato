@@ -28,6 +28,7 @@ import 'package:http/http.dart' as http;
 import 'encrypted_hive.dart';
 import 'hongguo_account.dart';
 import 'hongguo_sign.dart';
+import 'hongguo_wire.dart';
 import 'secure_key_provider.dart';
 
 // ── 账号命名空间存储 ────────────────────────────────────────────────
@@ -296,7 +297,9 @@ class HongguoAccountHttpTransport implements HongguoAccountTransport {
 
   static const _webBase = 'https://hongguoduanju.com';
   static const _passportBase = 'https://security.snssdk.com';
-  static const _apiBase = 'https://api5-normal-sinfonlinea.fqnovel.com';
+
+  /// 账号线域名走线路表（A 优先），不再写死单点。
+  static String get _apiBase => 'https://${hongguoAccountHost()}';
 
   /// passport 请求的设备表：取流同款取值（hgtv_content 的 _appQuery），
   /// 不含 device_id/iid——对照仓库实测，passport 的 query 里带
