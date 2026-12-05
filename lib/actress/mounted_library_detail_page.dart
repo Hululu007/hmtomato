@@ -13,6 +13,12 @@
 //   接替换续播；无番号/站点也没有 → 中文说明，不假播。
 // - 磁力集走磁力批的 MagnetLineLauncher（凡人口径只走 115
 //   离线链，裁决 #8：P2P 不搬），与片库磁力同一入口。
+// - 播放形态（2026-12-05 同查同改，用户令挂载作品走点播
+//   区标准详情页口径）：起播在本页舞台内嵌播（Actress-
+//   InlinePlayer，与演员库作品详情页同一组件），不再
+//   push 独立播放页；全屏是内嵌播放器上的主动动作（借
+//   用整页播放器、退出回本页续播）。此前本页是自造简易
+//   页＋pushPlayer 跳播放页，与 DS 线被实锤的病同形。
 // - 补全全程后台跑、不挡播放；全链失败时页面只缺信息、
 //   不报错，播放照常。
 // - 简介：现行站点补全链（JavDB 接口模型/CodeMeta）没有简
@@ -24,12 +30,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/media_item.dart' show Chapter;
+import '../pages/kernel_player_page.dart' show KernelPlayerPage;
+import '../services/cultivation.dart' show CultivationCategory;
+import '../services/library_store.dart' show LibraryStore;
+import '../services/local_media_proxy.dart' show LocalMediaProxy;
+import '../services/native_player.dart' show NativePlayer;
+import '../services/player_history.dart' show PlayerHistory;
+import '../services/playback_resume.dart' show PlaybackResume;
 import 'actress_adapter_repository.dart';
 import 'actress_crosssite_probe.dart';
 import 'actress_adapter_store.dart';
 import 'actress_adapter_models.dart';
-import 'actress_adapter_player.dart';
 import 'actress_avatar.dart';
+import 'actress_inline_player.dart';
 import 'actress_magnet_enrich.dart';
 import 'actress_magnet_play.dart';
 import 'actress_models.dart';
@@ -52,7 +66,10 @@ typedef MountedCodeMetaLoader =
     });
 
 typedef MountedStillsLoader =
-    Future<List<String>> Function({required String code, JavdbApiClient? client});
+    Future<List<String>> Function({
+      required String code,
+      JavdbApiClient? client,
+    });
 
 typedef MountedReplacementProbe =
     Future<List<ActressPlayCandidate>> Function(String avId);
@@ -123,6 +140,7 @@ class MountedLibraryDetailPage extends StatefulWidget {
     this.playProbe,
     this.magnetLauncher,
     this.onPlay,
+    this.playerFactory,
   });
 
   final String mountPath;
@@ -141,6 +159,10 @@ class MountedLibraryDetailPage extends StatefulWidget {
   final MagnetLineLauncher? magnetLauncher;
   final MountedPlayHandler? onPlay;
 
+  /// 内嵌播放器/全屏借用页的播放器工厂（测试注入；生产
+  /// 缺省走真 NativePlayer，与作品详情页同口径）。
+  final NativePlayer Function()? playerFactory;
+
   @override
   State<MountedLibraryDetailPage> createState() =>
       _MountedLibraryDetailPageState();
@@ -153,6 +175,26 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
   String _magnetStatus = '';
   bool _coverRepairStarted = false;
   String? _code;
+
+  // —— 页内嵌播状态（2026-12-05 同查同改） ——
+  /// 正在舞台里播的地址（已加工：带头线路经本地代理注册
+  /// 成裸地址）；为空＝舞台还是海报态。
+  String? _playingUrl;
+
+  /// 正在播那一集的标识（历史条目的集键，与跳页时代
+  /// pushPlayer 章节 itemId 同值＝集地址/候选集 id）。
+  String? _playingEpisodeId;
+
+  /// 正在播的历史键（与跳页时代 pushPlayer 的 bookId 同
+  /// 值：'actress:'＋DramaDetail 的 drama.id），旧历史与
+  /// 续播点不因改内嵌而丢。
+  String? _playingBookId;
+
+  /// 本次起播的续播点（读历史算出；全屏回来时按回读刷新）。
+  Duration? _resumePosition;
+
+  /// 页内起播后真报错时，判死换线只自动走一次（防循环）。
+  bool _inlineReplaceTried = false;
 
   MountedOverlayStore get _overlayStore =>
       widget.overlayStore ?? MountedOverlayStore.instance;
@@ -191,11 +233,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
     final fromOverlay = overlay?.code.trim() ?? '';
     if (fromOverlay.isNotEmpty) return fromOverlay;
     final item = widget.item;
-    return extractAvId(
-          title: item.title,
-          id: item.code,
-          sourceId: item.code,
-        ) ??
+    return extractAvId(title: item.title, id: item.code, sourceId: item.code) ??
         extractAvId(title: overlay?.title ?? '', id: '', sourceId: '');
   }
 
@@ -451,9 +489,8 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
     }
   }
 
-  static String _normalizeForMatch(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]+'), '');
+  static String _normalizeForMatch(String value) =>
+      value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]+'), '');
 
   /// 封面字段看着没坏、但图真加载失败时走这里：按番号/标
   /// 题去 JavDB 取海报替换（只跑一次，修过的不再折腾）。
@@ -490,36 +527,150 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
 
   // —— 播放 ——
 
-  /// 挂载作品的断点作用域：普通集、磁力 P2P、磁力 115 三路拼的
-  /// detail.id 各不相同，统一按「挂载路径＋行键」存读才对得上。
-  String get _resumeScope => 'mounted|${widget.mountPath}|${widget.item.rowKey}';
-
+  /// 起播分发：测试注入了 onPlay 就走注入（旧测试缝）；
+  /// 生产走页内嵌播——不再 push 独立播放页（2026-12-05
+  /// 同查同改：挂载作品与演员库作品详情页同一内嵌口径）。
   void _dispatchPlay(DramaDetail detail, int initialIndex) {
     final handler = widget.onPlay;
     if (handler != null) {
       handler(detail, initialIndex);
       return;
     }
+    unawaited(_startInline(detail, initialIndex));
+  }
+
+  /// 页内起播：经仓储 resolve 取可播地址（挂载集是直链、
+  /// 直接回；候选集同理），带请求头的先经本地代理注册成
+  /// 裸地址再递内嵌播放器（与作品详情页同一加工口径）。
+  Future<void> _startInline(DramaDetail detail, int initialIndex) async {
+    final episodes = detail.episodes;
+    if (episodes.isEmpty) return;
+    final index = initialIndex.clamp(0, episodes.length - 1);
+    final episode = episodes[index];
+    final PlaybackPlan plan;
+    try {
+      plan = await widget.repository.resolve(detail.drama, episode);
+    } catch (_) {
+      if (mounted) _snack('这条链接暂时取不到播放地址，请稍后再试');
+      return;
+    }
     if (!mounted) return;
-    // 记忆播放：按这一集的断点续（没有断点就是 0、从头播）。
-    final position =
-        initialIndex >= 0 && initialIndex < detail.episodes.length
-        ? widget.store.resumeStartForScope(
-            _resumeScope,
-            detail.episodes[initialIndex].number,
-          )
-        : 0.0;
+    var url = plan.url;
+    if (plan.headers.isNotEmpty) {
+      url = await LocalMediaProxy.instance.register(
+        targetUrl: plan.url,
+        headers: plan.headers,
+      );
+    }
+    if (!mounted) return;
+    // 记忆播放：bookId 与跳页时代 pushPlayer 同键
+    // （'actress:'＋drama.id），旧历史/续播不丢；续播点按
+    // 统一判定读历史算（看完/开头几秒不续）。原同步口
+    // resumeStartForScope 恒回 0、从来不是真续播源（真源
+    // 一直是 PlayerHistory），改内嵌后直接读真源。
+    final bookId = 'actress:${detail.drama.id}';
+    Duration? resume;
+    try {
+      final saved = await PlayerHistory(LibraryStore.instance).load(bookId);
+      resume = PlaybackResume.resumePositionFromEntry(saved);
+    } catch (_) {
+      // 历史读不到不挡起播：从头播。
+    }
+    if (!mounted) return;
+    setState(() {
+      _playingBookId = bookId;
+      _playingEpisodeId = episode.id;
+      _playingUrl = url;
+      _resumePosition = resume;
+    });
+  }
+
+  /// 内嵌播放进度回写历史（字段形与作品详情页的内嵌回写
+  /// 一致）：退页再进、或全屏借用页回来，都按这条续播。
+  void _saveInlineProgress(Duration position, Duration duration) {
+    final bookId = _playingBookId;
+    final episodeId = _playingEpisodeId;
+    if (bookId == null || episodeId == null) return;
+    final positionMs = position.inMilliseconds;
+    final durationMs = duration.inMilliseconds > 0
+        ? duration.inMilliseconds
+        : positionMs;
     unawaited(
-      pushPlayer(
-        context,
-        detail: detail,
-        initialIndex: initialIndex,
-        initialPosition: position,
-        resumeScopeId: _resumeScope,
-        repository: widget.repository,
-        store: widget.store,
+      PlayerHistory(LibraryStore.instance).save({
+        'id': bookId,
+        'kind': 'video',
+        'title': _title,
+        'bookId': bookId,
+        'seriesId': bookId,
+        'episodeId': episodeId,
+        'chapterId': episodeId,
+        'episode': 0,
+        'progress': durationMs > 0 ? positionMs / durationMs : 0.0,
+        'position': positionMs / 1000,
+        'duration': durationMs / 1000,
+        'maxScroll': durationMs / 1000,
+        'cover': _cover,
+        'time': DateTime.now().millisecondsSinceEpoch,
+      }),
+    );
+  }
+
+  /// 全屏（内嵌播放器上的主动动作）：先收掉内嵌面，借整
+  /// 页播放器从当前进度续播；退出按历史回读位置回舞台续
+  /// 播——与作品详情页 _openFullscreenPlayer 同法。
+  Future<void> _openFullscreenPlayer(Duration position) async {
+    final url = _playingUrl;
+    final bookId = _playingBookId;
+    final episodeId = _playingEpisodeId;
+    if (url == null || bookId == null) return;
+    setState(() => _playingUrl = null);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => KernelPlayerPage(
+          bookId: bookId,
+          kind: 'video',
+          title: _title,
+          cover: _cover,
+          eps: [
+            Chapter(itemId: episodeId ?? bookId, title: _title, volumeName: ''),
+          ],
+          startIndex: 0,
+          startPosition: position,
+          openFullScreen: true,
+          // 借来的全屏页：退出全屏直接退页，回本页恢复内嵌续播。
+          popOnFullscreenExit: true,
+          shortSeries: false,
+          cultivationCategory: CultivationCategory.video,
+          contentLoader: (_) async => {'video_url': url, 'key_hex': ''},
+          playerFactory: widget.playerFactory,
+        ),
       ),
     );
+    if (!mounted) return;
+    var back = position;
+    try {
+      final saved = await PlayerHistory(LibraryStore.instance).load(bookId);
+      if (saved != null) {
+        back = PlaybackResume.resumePositionFromEntry(saved) ?? Duration.zero;
+      }
+    } catch (_) {
+      // 历史读不到就按进全屏前的位置续。
+    }
+    if (!mounted) return;
+    setState(() {
+      _playingUrl = url;
+      _resumePosition = back;
+    });
+  }
+
+  /// 页内起播后真报错：自动走一次既有判死换线链（起播前
+  /// 探活只验首分片，播中失效靠这条兜）；换不到就留内嵌
+  /// 播放器自身失败态（原因上屏＋「重试这条线路」），不
+  /// 叠加弹错。一次性守卫防换线循环。
+  void _onInlinePlaybackError(String message) {
+    if (_inlineReplaceTried) return;
+    _inlineReplaceTried = true;
+    unawaited(_replaceDeadLink());
   }
 
   DramaDetail _episodesDetail(List<MountedPlayEpisode> urlEpisodes) {
@@ -548,6 +699,9 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
   Future<void> _playEpisode(int index) async {
     final episodes = _episodes;
     if (index < 0 || index >= episodes.length || _playBusy) return;
+    // 手动点集：页内报错的自动换线额度重置（自动换线自己
+    // 触发的那次起播不经这里，不会重置、防循环成立）。
+    _inlineReplaceTried = false;
     final episode = episodes[index];
     if (episode.isMagnet) {
       await _playMagnet();
@@ -575,10 +729,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
           if (!row.isMagnet) row,
       ];
       final urlIndex = urlEpisodes.indexOf(episode);
-      _dispatchPlay(
-        _episodesDetail(urlEpisodes),
-        urlIndex < 0 ? 0 : urlIndex,
-      );
+      _dispatchPlay(_episodesDetail(urlEpisodes), urlIndex < 0 ? 0 : urlIndex);
     } finally {
       if (mounted) setState(() => _playBusy = false);
     }
@@ -598,9 +749,8 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
       return false;
     }
     if (candidates.isEmpty) return false;
-    final sorted = [...candidates]..sort(
-      (a, b) => (a.probeMs ?? 1 << 30).compareTo(b.probeMs ?? 1 << 30),
-    );
+    final sorted = [...candidates]
+      ..sort((a, b) => (a.probeMs ?? 1 << 30).compareTo(b.probeMs ?? 1 << 30));
     final best = sorted.first;
     final newEpisodes = [
       for (final episode in best.detail.episodes)
@@ -686,6 +836,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
 
   Future<void> _playMagnet() async {
     if (_magnetBusy) return;
+    _inlineReplaceTried = false;
     final magnets = [
       for (final episode in _episodes)
         if (episode.isMagnet) episode.url,
@@ -767,6 +918,81 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
 
   // —— 界面 ——
 
+  /// 第一条可点播（非磁力）集的下标；没有点播集（纯磁力
+  /// 作品）回 -1、舞台不出播放键（磁力从集列表起）。
+  int get _firstUrlEpisodeIndex {
+    final episodes = _episodes;
+    for (var i = 0; i < episodes.length; i++) {
+      if (!episodes[i].isMagnet) return i;
+    }
+    return -1;
+  }
+
+  /// 海报/播放器舞台（钉顶，与作品详情页同式）：未起播是
+  /// 封面（按海报框居中完整显示）＋正中播放键；起播后原
+  /// 地换成内嵌播放器，播放就在本页里发生、不跳页。
+  Widget _stage() {
+    final playingUrl = _playingUrl;
+    return AspectRatio(
+      key: const ValueKey('mounted-stage'),
+      aspectRatio: 16 / 10,
+      child: playingUrl != null
+          ? ActressInlinePlayer(
+              key: ValueKey('mounted-inline-$_playingEpisodeId-$playingUrl'),
+              url: playingUrl,
+              poster: _cover,
+              title: _code ?? _title,
+              playerFactory: widget.playerFactory,
+              onPlaybackError: _onInlinePlaybackError,
+              onFullscreen: (position) =>
+                  unawaited(_openFullscreenPlayer(position)),
+              onProgressReport: _saveInlineProgress,
+              startPosition: _resumePosition,
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                ),
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: 2 / 3,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: MountedCoverImage(
+                        url: _cover,
+                        onLoadError: _onCoverLoadError,
+                        iconSize: 44,
+                      ),
+                    ),
+                  ),
+                ),
+                if (_firstUrlEpisodeIndex >= 0)
+                  Center(
+                    child: Material(
+                      color: Colors.black45,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        key: const ValueKey('mounted-stage-play'),
+                        icon: const Icon(
+                          Icons.play_arrow,
+                          color: Colors.white,
+                          size: 34,
+                        ),
+                        onPressed: _playBusy
+                            ? null
+                            : () => unawaited(
+                                _playEpisode(_firstUrlEpisodeIndex),
+                              ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final overlay = _overlay ?? const MountedRowOverlay();
@@ -775,212 +1001,202 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
     return Scaffold(
       appBar: AppBar(title: Text('挂载库 · ${widget.mountName}')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.only(top: 12, bottom: 32),
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 110,
-                  height: 147,
-                  child: MountedCoverImage(
-                    url: _cover,
-                    onLoadError: _onCoverLoadError,
+          // 舞台整宽（与作品详情页同式：内嵌播放器控制栏在
+          // 窄舞台里会溢出，舞台不吃正文的 16 边距）。
+          _stage(),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
                   ),
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    Text(
-                      _title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        if (widget.item.category.isNotEmpty)
-                          _chip(widget.item.category),
-                        if (code != null && code.isNotEmpty) _chip(code),
-                        const _MountedBadge(),
-                      ],
-                    ),
-                    if (overlay.scoreText.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(overlay.scoreText),
-                    ],
-                    if (overlay.dateText.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text('发行日期：${overlay.dateText}'),
-                    ],
+                    if (widget.item.category.isNotEmpty)
+                      _chip(widget.item.category),
+                    if (code != null && code.isNotEmpty) _chip(code),
+                    const _MountedBadge(),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            '播放',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          if (episodes.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('这个作品没有播放链接'),
-            )
-          else
-            for (var i = 0; i < episodes.length; i++)
-              ListTile(
-                key: ValueKey('mounted-episode-$i'),
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  episodes[i].isMagnet
-                      ? Icons.link
-                      : Icons.play_circle_outline,
+                if (overlay.scoreText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(overlay.scoreText),
+                ],
+                if (overlay.dateText.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('发行日期：${overlay.dateText}'),
+                ],
+                const SizedBox(height: 20),
+                const Text(
+                  '播放',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
-                title: Text(episodes[i].displayName),
-                subtitle: episodes[i].isMagnet
-                    ? const Text('磁力播放（引擎直播 / 115 离线）')
-                    : (episodes[i].sourceLabel.isNotEmpty
-                          ? Text(episodes[i].sourceLabel)
-                          : null),
-                trailing: (_playBusy || _magnetBusy)
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-                onTap: () => unawaited(_playEpisode(i)),
-              ),
-          if (_magnetStatus.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(_magnetStatus),
-            ),
-          if (overlay.extraInfo.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            for (final row in overlay.extraInfo)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('${row.$1}：${row.$2}'),
-              ),
-          ],
-          if (overlay.tags.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              '标签',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [for (final tag in overlay.tags) _chip(tag)],
-            ),
-          ],
-          if (overlay.cast.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text(
-              '演员',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 92,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: overlay.cast.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final person = overlay.cast[index];
-                  return SizedBox(
-                    width: 64,
-                    child: Column(
-                      children: [
-                        ClipOval(
-                          child: SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: ActressAvatarImage(
-                              name: person.name,
-                              candidates: [person.avatar],
-                              // 头像是站点链刚取回的现行地址，不再
-                              // 按名查册（查册会碰女优库/名册那套，
-                              // 挂载库与之分开）。
-                              lookup: false,
-                              placeholder: Container(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerHighest,
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.person_outline),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          person.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ],
+                const SizedBox(height: 6),
+                if (episodes.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('这个作品没有播放链接'),
+                  )
+                else
+                  for (var i = 0; i < episodes.length; i++)
+                    ListTile(
+                      key: ValueKey('mounted-episode-$i'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        episodes[i].isMagnet
+                            ? Icons.link
+                            : Icons.play_circle_outline,
+                      ),
+                      title: Text(episodes[i].displayName),
+                      subtitle: episodes[i].isMagnet
+                          ? const Text('磁力播放（引擎直播 / 115 离线）')
+                          : (episodes[i].sourceLabel.isNotEmpty
+                                ? Text(episodes[i].sourceLabel)
+                                : null),
+                      trailing: (_playBusy || _magnetBusy)
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : null,
+                      onTap: () => unawaited(_playEpisode(i)),
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
-          if (overlay.stills.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text(
-              '剧照',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: 4 / 3,
-              ),
-              itemCount: overlay.stills.length,
-              itemBuilder: (context, index) =>
-                  JavdbImage(url: overlay.stills[index]),
-            ),
-          ],
-          if (overlay.synopsis.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text(
-              '简介',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(overlay.synopsis),
-          ],
-          const SizedBox(height: 24),
-          Text(
-            '挂载库简易模式：分类、标题、封面、播放链接取自这个数据库，'
-            '其余信息打开时从站点补；哪样坏了才换哪样，好的不动。',
-            style: TextStyle(
-              fontSize: 12,
-              color: Theme.of(context).colorScheme.outline,
+                if (_magnetStatus.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(_magnetStatus),
+                  ),
+                if (overlay.extraInfo.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  for (final row in overlay.extraInfo)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text('${row.$1}：${row.$2}'),
+                    ),
+                ],
+                if (overlay.tags.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    '标签',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [for (final tag in overlay.tags) _chip(tag)],
+                  ),
+                ],
+                if (overlay.cast.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    '演员',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 92,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: overlay.cast.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final person = overlay.cast[index];
+                        return SizedBox(
+                          width: 64,
+                          child: Column(
+                            children: [
+                              ClipOval(
+                                child: SizedBox(
+                                  width: 56,
+                                  height: 56,
+                                  child: ActressAvatarImage(
+                                    name: person.name,
+                                    candidates: [person.avatar],
+                                    // 头像是站点链刚取回的现行地址，不再
+                                    // 按名查册（查册会碰女优库/名册那套，
+                                    // 挂载库与之分开）。
+                                    lookup: false,
+                                    placeholder: Container(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.surfaceContainerHighest,
+                                      alignment: Alignment.center,
+                                      child: const Icon(Icons.person_outline),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                person.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                if (overlay.stills.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    '剧照',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 6,
+                          crossAxisSpacing: 6,
+                          childAspectRatio: 4 / 3,
+                        ),
+                    itemCount: overlay.stills.length,
+                    itemBuilder: (context, index) =>
+                        JavdbImage(url: overlay.stills[index]),
+                  ),
+                ],
+                if (overlay.synopsis.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    '简介',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(overlay.synopsis),
+                ],
+                const SizedBox(height: 24),
+                Text(
+                  '挂载库：分类、标题、封面、播放链接取自这个数据库，'
+                  '其余信息打开时从站点补；哪样坏了才换哪样，好的不动。'
+                  '播放就在本页里播，点全屏才进整页播放器。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
