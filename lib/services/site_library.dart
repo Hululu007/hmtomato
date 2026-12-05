@@ -343,41 +343,82 @@ class SiteLibrarySqlSplitter {
   List<String> addLine(String line) {
     final out = <String>[];
     var i = 0;
+    // 分段写（2026-12-05 加载优化）：旧实现逐字 write 进
+    // StringBuffer，45MB 转储一遍要几秒。新实现只在状态切换
+    // 点（引号/分号/注释）落段，段内整段 substring 拷贝；状
+    // 态机判据与逐字版逐条对齐：串内 '' 是转义、串外 -- 到
+    // 行尾是注释、串外 ; 切句、行尾仍在串内补 '\n'。
+    var segStart = 0;
+
+    void flushSeg(int end) {
+      if (end > segStart) {
+        _buffer.write(line.substring(segStart, end));
+      }
+    }
+
     while (i < line.length) {
-      final c = line[i];
       if (_inString) {
-        if (c == "'") {
-          if (i + 1 < line.length && line[i + 1] == "'") {
-            _buffer.write("''");
-            i += 2;
-            continue;
-          }
-          _inString = false;
+        final q = line.indexOf("'", i);
+        if (q < 0) {
+          i = line.length;
+          break;
         }
-        _buffer.write(c);
-        i++;
+        if (q + 1 < line.length && line[q + 1] == "'") {
+          i = q + 2; // 转义引号：仍在串内，段继续
+          continue;
+        }
+        _inString = false;
+        i = q + 1;
         continue;
       }
-      if (c == '-' && i + 1 < line.length && line[i + 1] == '-') {
+      // 串外：取 '、;、- 三者最近的一个命中点。
+      var hit = -1;
+      var hitKind = 0; // 1=引号 2=分号 3=横杠
+      final q = line.indexOf("'", i);
+      if (q >= 0) {
+        hit = q;
+        hitKind = 1;
+      }
+      final s = line.indexOf(';', i);
+      if (s >= 0 && (hit < 0 || s < hit)) {
+        hit = s;
+        hitKind = 2;
+      }
+      final d = line.indexOf('-', i);
+      if (d >= 0 && (hit < 0 || d < hit)) {
+        hit = d;
+        hitKind = 3;
+      }
+      if (hit < 0) {
+        i = line.length;
         break;
       }
-      if (c == "'") {
+      if (hitKind == 3) {
+        if (hit + 1 < line.length && line[hit + 1] == '-') {
+          // 注释：段只写到 hit，本行余下整段丢弃（与逐字版
+          // 在此 break 同义）。
+          flushSeg(hit);
+          segStart = line.length;
+          i = line.length;
+          break;
+        }
+        i = hit + 1; // 普通横杠：段继续
+        continue;
+      }
+      if (hitKind == 1) {
         _inString = true;
-        _buffer.write(c);
-        i++;
+        i = hit + 1;
         continue;
       }
-      if (c == ';') {
-        _buffer.write(c);
-        final statement = _buffer.toString().trim();
-        _buffer.clear();
-        if (statement.isNotEmpty) out.add(statement);
-        i++;
-        continue;
-      }
-      _buffer.write(c);
-      i++;
+      // 分号：段（含分号本身）入缓冲，整句出列。
+      flushSeg(hit + 1);
+      segStart = hit + 1;
+      i = hit + 1;
+      final statement = _buffer.toString().trim();
+      _buffer.clear();
+      if (statement.isNotEmpty) out.add(statement);
     }
+    flushSeg(line.length);
     if (_inString) _buffer.write('\n');
     return out;
   }
@@ -502,22 +543,26 @@ List<List<Object?>> _parseSqlValueTuples(String text, int start) {
       final ch = text[i];
       if (ch == "'") {
         i++;
+        // 快路（2026-12-05 加载优化）：字符串字面量是大头
+        // （code_text 动辄几十 KB），逐字写 StringBuffer 在
+        // 45MB 转储上要几秒。改用 indexOf 找下一个引号、整段
+        // substring 拷贝；只有 '' 转义处才分段拼接，语义与逐
+        // 字版逐字一致（无引号/以 '' 结尾等边界同判）。
         final buffer = StringBuffer();
         var closed = false;
-        while (i < text.length) {
-          final sc = text[i];
-          if (sc == "'") {
-            if (i + 1 < text.length && text[i + 1] == "'") {
-              buffer.write("'");
-              i += 2;
-              continue;
-            }
-            closed = true;
-            i++;
-            break;
+        while (true) {
+          final q = text.indexOf("'", i);
+          if (q < 0) break; // 没有闭合引号：closed 保持 false，下方抛错
+          if (q + 1 < text.length && text[q + 1] == "'") {
+            buffer.write(text.substring(i, q));
+            buffer.write("'");
+            i = q + 2;
+            continue;
           }
-          buffer.write(sc);
-          i++;
+          buffer.write(text.substring(i, q));
+          i = q + 1;
+          closed = true;
+          break;
         }
         if (!closed) {
           throw const FormatException('VALUES 字符串未闭合');
@@ -1390,12 +1435,7 @@ class SiteLibraryService {
       final codeBySite = {
         for (final row in codeRows) '${row['site_id']}': row,
       };
-      final stations = <SiteLibraryStation>[];
-      for (final row in stationRows) {
-        stations.add(
-          await _materializeStation(dir, row, codeBySite['${row['site_id']}']),
-        );
-      }
+      final stations = await _materializeAll(dir, stationRows, codeBySite);
       _stations = stations;
       _imported = true;
       _directBundledMode = false;
@@ -1446,6 +1486,31 @@ class SiteLibraryService {
     try {
       await roster();
     } catch (_) {}
+  }
+
+  /// 全站落盘组装（2026-12-05 加载优化）：逐站串行 await 时
+  /// 每站两次文件系统往返（exists＋可能的 write），638 站串
+  /// 成一条长链。改成分块并行（每块 32 站），站间无依赖、
+  /// 结果顺序与串行版一致；单站失败的隔离在
+  /// [_materializeStation] 内部，与旧口径不变。
+  Future<List<SiteLibraryStation>> _materializeAll(
+    Directory dir,
+    List<Map<String, Object?>> rows,
+    Map<String, Map<String, Object?>?> codeBySite,
+  ) async {
+    final out = <SiteLibraryStation>[];
+    const chunkSize = 32;
+    for (var start = 0; start < rows.length; start += chunkSize) {
+      final end =
+          (start + chunkSize > rows.length) ? rows.length : start + chunkSize;
+      out.addAll(
+        await Future.wait([
+          for (var i = start; i < end; i++)
+            _materializeStation(dir, rows[i], codeBySite['${rows[i]['site_id']}']),
+        ]),
+      );
+    }
+    return out;
   }
 
   /// 一站落盘：code_text 写到 `code/<code_sha256>/<file_name>`
@@ -1760,6 +1825,12 @@ class SiteLibraryService {
     String? version,
   ) async {
     try {
+      // 指纹缓存（2026-12-05 加载优化）：stat 先于 sha 取——
+      // 索引里连同记下库文件的 mtime+size，下次冷启 stat 没
+      // 变就免整文件流式 sha（45MB 库本机约 1 秒、是冷启
+      // load 的最大一笔）。stat 与 sha 绑定同一份索引落盘，
+      // 任一对不上都穿落全量校验，不丢验签口径。
+      final stat = await dbFile.stat();
       final sha = await _streamedSha256(dbFile);
       // 写盘期间若已有更新一程 load 换掉了站表，本程索引作废
       // 不写：不许拿旧站表配新指纹落盘（换库只经导入单飞链，
@@ -1768,6 +1839,8 @@ class SiteLibraryService {
       final payload = <String, Object?>{
         'format': _dbIndexFormat,
         'db_sha256': sha,
+        'db_mtime_ms': stat.modified.millisecondsSinceEpoch,
+        'db_size': stat.size,
         'version': version ?? '',
         'stations': [
           for (final station in stations) _stationToCache(station),
@@ -1800,7 +1873,26 @@ class SiteLibraryService {
       if (raw['format'] != _dbIndexFormat) return false;
       final expectedSha = '${raw['db_sha256'] ?? ''}';
       if (expectedSha.isEmpty) return false;
-      if (await _streamedSha256(dbFile) != expectedSha) return false;
+      // 指纹缓存（2026-12-05 加载优化）：索引落盘时记了库文
+      // 件的 mtime+size；两者与当前 stat 一字不差就认索引里
+      // 的 sha（该 sha 是在全量读成功后实算落盘的），免掉整
+      // 文件流式 sha。stat 对不上（换库/文件被动过）才实算
+      // sha 比对——实算对上说明内容没变，顺手把 stat 刷进索
+      // 引让下次走快路；实算对不上照旧穿落全量读。旧索引没
+      // 有 stat 字段时自动走实算路并补写，不需要升格式版。
+      final cachedMtime = (raw['db_mtime_ms'] as num?)?.toInt();
+      final cachedSize = (raw['db_size'] as num?)?.toInt();
+      final statMatches =
+          cachedMtime != null &&
+          cachedSize != null &&
+          cachedMtime == stat.modified.millisecondsSinceEpoch &&
+          cachedSize == stat.size;
+      if (!statMatches) {
+        if (await _streamedSha256(dbFile) != expectedSha) return false;
+        unawaited(
+          _refreshDbIndexStat(dir, dbFile, raw, stat),
+        );
+      }
       final list = raw['stations'];
       if (list is! List) return false;
       final stations = <SiteLibraryStation>[];
@@ -1832,6 +1924,39 @@ class SiteLibraryService {
     } catch (error) {
       AppLog.w('site-library', '站表索引（DB 指纹）读失败，回落全量读库', error: error);
       return false;
+    }
+  }
+
+  /// 索引 stat 刷新（2026-12-05 加载优化）：实算 sha 对上但
+  /// stat 与索引里记的对不上时，把当前 stat 补写回索引（内
+  /// 容一字不动），下次冷启即可走 stat 快路。先写临时文件再
+  /// 改名，与索引写入口径一致；失败只影响下次启动速度。
+  Future<void> _refreshDbIndexStat(
+    Directory dir,
+    File dbFile,
+    Map<dynamic, dynamic> raw,
+    FileStat stat,
+  ) async {
+    try {
+      // 刷新期间盘上索引已被更新一程换掉就不覆写：重读现盘
+      // 索引，sha 与本程认的不是同一份就收手。
+      final file = File('${dir.path}/$_dbIndexFileName');
+      if (!await file.exists()) return;
+      final current = jsonDecode(await file.readAsString());
+      if (current is! Map) return;
+      if ('${current['db_sha256'] ?? ''}' != '${raw['db_sha256'] ?? ''}') {
+        return;
+      }
+      final payload = <String, Object?>{
+        for (final entry in current.entries) '${entry.key}': entry.value,
+        'db_mtime_ms': stat.modified.millisecondsSinceEpoch,
+        'db_size': stat.size,
+      };
+      final temp = File('${file.path}.tmp');
+      await temp.writeAsString(jsonEncode(payload), flush: true);
+      await temp.rename(file.path);
+    } catch (error) {
+      AppLog.w('site-library', '站表索引 stat 刷新失败（不影响本次装载）', error: error);
     }
   }
 
@@ -1918,12 +2043,19 @@ class SiteLibraryService {
   /// 失败不吞：留痕（应用日志＋定点日志＋失败记录，中文原
   /// 因）后返回 false，调用方（ensure 链）按未装上收尾，管
   /// 理页失败卡与弹窗空态能直接展示原因。
-  Future<bool> _loadBundledDirect() async {
+  Future<bool> _loadBundledDirect({
+    ({Uint8List bytes, bool gzipped})? preloadedAsset,
+    String? preloadedAssetSha,
+  }) async {
     try {
-      final asset = await _loadBundledAssetBytes();
+      // 调用方（ensure）手里已有资产字节与 sha 时直接传进来
+      // （2026-12-05 加载优化）：旧实现在这里把 11MB 资产再
+      // 读一遍、sha 再算一遍，冷启直读路径近一半时间耗在这
+      // 份重复上。
+      final asset = preloadedAsset ?? await _loadBundledAssetBytes();
       if (asset == null) return false;
       final bytes = asset.bytes;
-      final assetSha = sha256.convert(bytes).toString();
+      final assetSha = preloadedAssetSha ?? sha256.convert(bytes).toString();
       final dir = await _libraryDir();
       await dir.create(recursive: true);
       // 缓存快路（2026-12-01）：包内 45MB 转储解析一次在真机要十几秒，
@@ -1948,12 +2080,7 @@ class SiteLibraryService {
         if (bySort != 0) return bySort;
         return '${a['name'] ?? ''}'.compareTo('${b['name'] ?? ''}');
       });
-      final stations = <SiteLibraryStation>[];
-      for (final row in sortedRows) {
-        stations.add(
-          await _materializeStation(dir, row, codeBySite['${row['site_id']}']),
-        );
-      }
+      final stations = await _materializeAll(dir, sortedRows, codeBySite);
       unawaited(
         _writeStationCache(dir, assetSha, validated.version, stations),
       );
@@ -2027,7 +2154,12 @@ class SiteLibraryService {
       // 通），后续冷启直接直读，不再每程先把必败的 sqflite
       // 装库链撞一遍；直读这次失败就清戳、回落下面全链重试。
       if (prefs.getString(_bundledDirectStampKey) == assetSha) {
-        if (await _loadBundledDirect()) return;
+        if (await _loadBundledDirect(
+          preloadedAsset: asset,
+          preloadedAssetSha: assetSha,
+        )) {
+          return;
+        }
         await prefs.remove(_bundledDirectStampKey);
       }
       final stamp = prefs.getString(_bundledAssetStampKey);
@@ -2106,7 +2238,10 @@ class SiteLibraryService {
       // 同口径校验，只是绕开 SQL 引擎与盘上 .db。装成即落
       // 直读戳，后续冷启走上面的直读快路。
       if (!_imported || _stations.isEmpty) {
-        if (await _loadBundledDirect()) {
+        if (await _loadBundledDirect(
+          preloadedAsset: asset,
+          preloadedAssetSha: assetSha,
+        )) {
           await prefs.setString(_bundledDirectStampKey, assetSha);
           return;
         }
