@@ -13,6 +13,7 @@ import '../services/sql_text_stream.dart';
 import 'actress_database.dart';
 import 'actress_db_import.dart';
 import 'actress_db_link_rewrite.dart';
+import 'actress_deadlink_purge.dart';
 import 'actress_db_source.dart';
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
@@ -76,6 +77,7 @@ class ActressDbManagePage extends StatefulWidget {
     this.linkRewriteScanner,
     this.linkRewriteFormatProbe,
     this.linkRewriteRunner,
+    this.deadlinkCenter,
   });
 
   /// 来源层（测试注入假件；默认单例）。
@@ -130,6 +132,10 @@ class ActressDbManagePage extends StatefulWidget {
     required String newHostInput,
   })? linkRewriteRunner;
 
+  /// 死链接检测中心（测试注入假件；默认进程级单例——挂
+  /// 载自动检测与本页手动检测共用同一份会话与结果）。
+  final DeadlinkCheckCenter? deadlinkCenter;
+
   @override
   State<ActressDbManagePage> createState() => _ActressDbManagePageState();
 }
@@ -174,6 +180,20 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   /// 不进演员库名单/分类/搜索。
   MountedLibraryStore get _mountStore =>
       widget.mountStore ?? MountedLibraryStore();
+
+  DeadlinkCheckCenter get _deadlinkCenter =>
+      widget.deadlinkCenter ?? DeadlinkCheckCenter.instance;
+
+  /// 挂载成功后自动在后台跑一次死链接检测（用户令）：
+  /// 会话归检测中心管，跑完结果自己落盘，页面关了也不
+  /// 丢；起跑失败不挡挂载本身。
+  void _autoStartDeadlink(String dbPath) {
+    try {
+      _deadlinkCenter.start(dbPath, repository: widget.repository);
+    } catch (_) {
+      // 自动检测起不来不挡挂载：条目上还能手动点检测。
+    }
+  }
   var _mountEntries = const <MountedLibraryEntry>[];
   var _mountBusy = false;
 
@@ -382,6 +402,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       if (mounted) setState(() => _mountBusy = false);
     }
     await _refreshMounts();
+    _autoStartDeadlink(picked);
   }
 
   /// 更换播放源码链接（一键换域名，2026-12-05 用户令）：
@@ -539,6 +560,15 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                   child: const Text('取消挂载', style: TextStyle(fontSize: 12)),
                 ),
               ],
+            ),
+            _DeadlinkEntryStatus(
+              key: ValueKey('mount-deadlink-status-${entry.path}'),
+              center: _deadlinkCenter,
+              dbPath: entry.path,
+              libraryName: entry.name,
+              outlined: false,
+              repository: widget.repository,
+              onRunFinished: _refreshMounts,
             ),
           ],
           const SizedBox(height: 8),
@@ -1554,6 +1584,23 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
               ],
             ],
           ),
+          if (slot == ActressDbSlot.imported &&
+              info.exists &&
+              info.dbPath.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _DeadlinkEntryStatus(
+              key: const ValueKey('dual-deadlink-status-imported'),
+              center: _deadlinkCenter,
+              dbPath: info.dbPath,
+              libraryName: title,
+              outlined: true,
+              repository: widget.repository,
+              onRunFinished: () async {
+                await _notifyLibraryChanged();
+                await _refresh();
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -1880,6 +1927,217 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
             key: const ValueKey('link-rewrite-confirm'),
             onPressed: _running ? null : _run,
             child: Text(_running ? '更换中…' : '更换'),
+          ),
+      ],
+    );
+  }
+}
+
+/// 「检测死链接」条目块（2026-12-05）：按钮＋实时进度＋
+/// 上次结果，挂载库条目与导入库卡共用。检测会话归
+/// [DeadlinkCheckCenter]（挂载后自动跑的会话不是本块起
+/// 的，靠 sessionsVersion 重新挂监听跟上）；手动点检的
+/// 跑完弹完整报告，自动跑的只更新状态行不打扰。
+class _DeadlinkEntryStatus extends StatefulWidget {
+  const _DeadlinkEntryStatus({
+    super.key,
+    required this.center,
+    required this.dbPath,
+    required this.libraryName,
+    required this.outlined,
+    required this.repository,
+    required this.onRunFinished,
+  });
+
+  final DeadlinkCheckCenter center;
+  final String dbPath;
+  final String libraryName;
+  final bool outlined;
+  final AppRepository? repository;
+
+  /// 一次检测真动了库（有备份产生）后回调：导入库要让
+  /// 读库层重读、挂载库刷新条目大小。
+  final Future<void> Function() onRunFinished;
+
+  @override
+  State<_DeadlinkEntryStatus> createState() => _DeadlinkEntryStatusState();
+}
+
+class _DeadlinkEntryStatusState extends State<_DeadlinkEntryStatus> {
+  DeadlinkReport? _last;
+  DeadlinkCheckSession? _session;
+  var _manualRun = false;
+  var _finishHandled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.center.sessionsVersion.addListener(_attachSession);
+    _attachSession();
+    unawaited(_loadLast());
+  }
+
+  @override
+  void dispose() {
+    widget.center.sessionsVersion.removeListener(_attachSession);
+    _detachSession();
+    super.dispose();
+  }
+
+  void _attachSession() {
+    final session = widget.center.sessionFor(widget.dbPath);
+    if (identical(session, _session)) return;
+    _detachSession();
+    _session = session;
+    _finishHandled = false;
+    session?.running.addListener(_onRunningChanged);
+    session?.progress.addListener(_onProgressChanged);
+    if (mounted) setState(() {});
+  }
+
+  void _detachSession() {
+    _session?.running.removeListener(_onRunningChanged);
+    _session?.progress.removeListener(_onProgressChanged);
+    _session = null;
+  }
+
+  void _onProgressChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onRunningChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final session = _session;
+    if (session != null && !session.running.value && !_finishHandled) {
+      _finishHandled = true;
+      unawaited(_handleFinished(session));
+    }
+  }
+
+  Future<void> _handleFinished(DeadlinkCheckSession session) async {
+    DeadlinkReport? report;
+    try {
+      report = await session.future;
+    } catch (_) {
+      report = null;
+    }
+    await _loadLast();
+    if (!mounted) return;
+    final done = report;
+    if (done == null) return;
+    if (done.backupPath != null) {
+      await widget.onRunFinished();
+    }
+    if (_manualRun) {
+      _manualRun = false;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => XpAlertDialog(
+          title: const Text('死链接检测结果'),
+          content: SingleChildScrollView(child: Text(done.fullReportZh)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Future<void> _loadLast() async {
+    try {
+      final report = await widget.center.store.read(widget.dbPath);
+      if (!mounted) return;
+      setState(() => _last = report);
+    } catch (_) {
+      // 读不到上次结果按没有处理，不挡条目。
+    }
+  }
+
+  void _start() {
+    if (!File(widget.dbPath).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('文件找不到了，没法检测：${widget.libraryName}')),
+      );
+      return;
+    }
+    _manualRun = true;
+    _finishHandled = false;
+    widget.center.start(widget.dbPath, repository: widget.repository);
+    _attachSession();
+  }
+
+  String _progressText(DeadlinkProgress progress) {
+    if (progress.total <= 0) return '${progress.phase}…';
+    return '${progress.phase}：已测 ${progress.tested}/${progress.total}'
+        ' · 活 ${progress.alive} · 死 ${progress.dead}'
+        ' · 待复检 ${progress.recheck}'
+        '${progress.legacy > 0 ? ' · 老域名可续命 ${progress.legacy}' : ''}';
+  }
+
+  String _timeText(int atMs) {
+    if (atMs <= 0) return '';
+    final time = DateTime.fromMillisecondsSinceEpoch(atMs);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(time.month)}-${two(time.day)} '
+        '${two(time.hour)}:${two(time.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session;
+    final running = session?.running.value ?? false;
+    final progress = session?.progress.value;
+    final last = _last;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            if (widget.outlined)
+              OutlinedButton(
+                key: const ValueKey('dual-deadlink-imported'),
+                onPressed: running ? null : _start,
+                child: const Text('检测死链接'),
+              )
+            else
+              TextButton(
+                key: ValueKey('mount-deadlink-${widget.dbPath}'),
+                onPressed: running ? null : _start,
+                child: const Text(
+                  '检测死链接',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            if (running)
+              TextButton(
+                onPressed: () => session?.cancel(),
+                child: const Text(
+                  '取消检测',
+                  style: TextStyle(fontSize: 12, color: Neon.pink),
+                ),
+              ),
+          ],
+        ),
+        if (running && progress != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              _progressText(progress),
+              style: const TextStyle(color: Neon.textDim, fontSize: 11),
+            ),
+          )
+        else if (!running && last != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '上次检测 ${_timeText(last.atMs)}：${last.summaryZh}',
+              style: const TextStyle(color: Neon.textDim, fontSize: 11),
+            ),
           ),
       ],
     );
