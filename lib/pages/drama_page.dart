@@ -61,6 +61,7 @@ import 'search_page.dart';
 import 'series_detail_page.dart';
 import 'series_pager_physics.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/xp/xp_window_kit.dart';
 
 /// One entry of the 短剧 tab's channel strip.
 ///
@@ -404,8 +405,7 @@ class DramaPage extends ConsumerStatefulWidget {
 
   /// 推荐 feed 混入取数加载器（测试缝）。缺省走 [fetchAdultMix]
   /// （随机活站验活重挑）；测试传假条目，断言混入卡内联起播不断言真站。
-  final Future<List<AdultMixEntry>> Function({required int xp})?
-  adultMixLoader;
+  final Future<List<AdultMixEntry>> Function({required int xp})? adultMixLoader;
 
   /// 「成人」档混合推荐取数加载器（测试缝）。缺省走
   /// [fetchAdultDramaMix]（门禁池内随机活站跨站混合）；测试传假条目，
@@ -807,9 +807,7 @@ class _DramaPageState extends ConsumerState<DramaPage>
     var index = -1;
     final previousType = previous?.serverType;
     if (previousType != null) {
-      index = gated.indexWhere(
-        (channel) => channel.serverType == previousType,
-      );
+      index = gated.indexWhere((channel) => channel.serverType == previousType);
     }
     if (index < 0 && previous != null) {
       index = gated.indexWhere(
@@ -822,8 +820,7 @@ class _DramaPageState extends ConsumerState<DramaPage>
       // 服务端默认下标是对着服务端表（mapped）算的，成人档插进来后
       // 位置会移：按实例对位回 gated 表，不直接拿数字套。
       final serverDefault = table.defaultIndex;
-      final mappedIndex =
-          serverDefault >= 0 && serverDefault < mapped.length
+      final mappedIndex = serverDefault >= 0 && serverDefault < mapped.length
           ? serverDefault
           : 0;
       index = gated.indexOf(mapped[mappedIndex]);
@@ -1040,12 +1037,11 @@ class _DramaPageState extends ConsumerState<DramaPage>
     if (_adultMixLoaded && !force) return;
     _adultMixLoading = true;
     final generation = ++_adultMixGeneration;
-    final entries = await (widget.adultMixLoader?.call(
-          xp: CultivationService.instance.snapshot.totalXp,
-        ) ??
-        fetchAdultMix(
-          xp: CultivationService.instance.snapshot.totalXp,
-        ));
+    final entries =
+        await (widget.adultMixLoader?.call(
+              xp: CultivationService.instance.snapshot.totalXp,
+            ) ??
+            fetchAdultMix(xp: CultivationService.instance.snapshot.totalXp));
     if (!mounted || generation != _adultMixGeneration) return;
     setState(() {
       _adultMixLoading = false;
@@ -1103,12 +1099,13 @@ class _DramaPageState extends ConsumerState<DramaPage>
     if (_adultDramaLoaded && !force) return;
     _adultDramaLoading = true;
     final generation = ++_adultDramaGeneration;
-    final entries = await (widget.adultDramaLoader?.call(
-          xp: CultivationService.instance.snapshot.totalXp,
-        ) ??
-        fetchAdultDramaMix(
-          xp: CultivationService.instance.snapshot.totalXp,
-        ));
+    final entries =
+        await (widget.adultDramaLoader?.call(
+              xp: CultivationService.instance.snapshot.totalXp,
+            ) ??
+            fetchAdultDramaMix(
+              xp: CultivationService.instance.snapshot.totalXp,
+            ));
     if (!mounted || generation != _adultDramaGeneration) return;
     setState(() {
       _adultDramaLoading = false;
@@ -1661,9 +1658,7 @@ class _DramaPageState extends ConsumerState<DramaPage>
 
   /// 正在播就顶住屏幕，暂停/停下就放开（系统自动锁屏照常生效）。
   void _syncScreenAwake() {
-    unawaited(
-      ScreenAwake.set(_screenAwakeOwner, _inline.playing.value),
-    );
+    unawaited(ScreenAwake.set(_screenAwakeOwner, _inline.playing.value));
   }
 
   void _onFeedVidChanged() {
@@ -2358,7 +2353,11 @@ class _DramaPageState extends ConsumerState<DramaPage>
             onHotCommentTap: (comment) =>
                 unawaited(_openFeedComments(item, comment)),
             hotCommentActive:
-                onScreen && !isMix && !_modalOpen && !_feedPanelOpen && !_paging,
+                onScreen &&
+                !isMix &&
+                !_modalOpen &&
+                !_feedPanelOpen &&
+                !_paging,
           );
         },
       ),
@@ -5423,21 +5422,18 @@ class _LocalListState extends State<_LocalList> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => XpAlertDialog(
-          backgroundColor: moyiSheetFill,
-          title: const Text(
-            '确定删除浏览历史吗？',
-            style: TextStyle(color: Colors.white),
-          ),
+          title: const Text('确定删除浏览历史吗？'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              style: TextButton.styleFrom(foregroundColor: moyiBodyOnDark),
               child: const Text('取消'),
             ),
             TextButton(
               key: const Key('drama_recent_delete_confirm'),
               onPressed: () => Navigator.pop(context, true),
-              style: TextButton.styleFrom(foregroundColor: moyiPink),
+              style: TextButton.styleFrom(
+                foregroundColor: XpPalette.destructiveInk,
+              ),
               child: const Text('确认'),
             ),
           ],

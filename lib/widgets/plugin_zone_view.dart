@@ -8,6 +8,7 @@ import '../services/idj_plugin_store.dart';
 import 'series_detail/moyi_detail_theme.dart';
 import 'site_grid_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'xp/xp_window_kit.dart';
 
 /// 插件组件：已装插件的站网格由选站弹窗本体渲染（弹窗插件区只
 /// 留显示），本文件提供市场区段（订阅列表 + 安装）、添加面板
@@ -69,18 +70,13 @@ Future<bool> confirmUninstallPlugin(BuildContext context, String name) async {
     context: context,
     builder: (confirmContext) => XpAlertDialog(
       key: const ValueKey('plugin-uninstall-confirm'),
-      backgroundColor: moyiSheetFill,
       title: const Text(
         '卸载插件',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: Text(
         '确定卸载「$name」吗？卸载后该站从站点列表移除；插件的本地数据会保留，重装后可恢复。',
-        style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+        style: const TextStyle(fontSize: 14),
       ),
       actions: [
         TextButton(
@@ -91,7 +87,10 @@ Future<bool> confirmUninstallPlugin(BuildContext context, String name) async {
         TextButton(
           key: const ValueKey('plugin-uninstall-ok'),
           onPressed: () => Navigator.pop(confirmContext, true),
-          child: const Text('卸载', style: TextStyle(color: Colors.redAccent)),
+          child: const Text(
+            '卸载',
+            style: TextStyle(color: XpPalette.destructiveInk),
+          ),
         ),
       ],
     ),
@@ -163,10 +162,7 @@ Future<void> _addLocalPlugin(
   required IdjPluginStore store,
   required VoidCallback onChanged,
 }) async {
-  final picked = await pickTextFile(
-    label: '插件包',
-    extensions: ['idjplugin'],
-  );
+  final picked = await pickTextFile(label: '插件包', extensions: ['idjplugin']);
   if (picked == null || !context.mounted) return;
   var succeeded = false;
   String message;
@@ -199,23 +195,15 @@ Future<void> _addRemoteSubscription(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
       key: const ValueKey('plugin-add-remote-dialog'),
-      backgroundColor: moyiSheetFill,
       title: const Text(
         '添加远程插件源',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       content: TextField(
         key: const ValueKey('plugin-add-remote-field'),
         controller: controller,
-        style: const TextStyle(color: Colors.white, fontSize: 14),
-        decoration: const InputDecoration(
-          hintText: '粘贴插件源地址（https）',
-          hintStyle: TextStyle(color: moyiMutedOnDark),
-        ),
+        style: const TextStyle(fontSize: 14),
+        decoration: const InputDecoration(hintText: '粘贴插件源地址（https）'),
       ),
       actions: [
         TextButton(
@@ -224,8 +212,7 @@ Future<void> _addRemoteSubscription(
         ),
         TextButton(
           key: const ValueKey('plugin-add-remote-submit'),
-          onPressed: () =>
-              Navigator.pop(dialogContext, controller.text.trim()),
+          onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
           child: const Text('添加'),
         ),
       ],
@@ -395,18 +382,13 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
-        backgroundColor: moyiSheetFill,
         title: const Text(
           '删除插件源',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           '删除插件源「${subscription.displayName}」？已经装好的插件不受影响。',
-          style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -417,7 +399,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text(
               '删除',
-              style: TextStyle(color: Colors.redAccent),
+              style: TextStyle(color: XpPalette.destructiveInk),
             ),
           ),
         ],
@@ -480,14 +462,14 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   Widget _subscriptionBlock(IdjSubscription subscription) {
     final visiblePlugins = [
       for (final plugin in subscription.plugins)
-        if (// 四态「已卸载隐藏」：没装着、且有已卸载记录、且远程
-            // 版本不高于卸载时版本 → 整条不显示。已装条目不走
-            // 这条（装回时记录已在仓库清掉）。
-            (_installedById.containsKey(plugin.id) ||
-                !IdjPluginStore.marketEntryHiddenAfterUninstall(
-                  remoteVersion: plugin.version,
-                  uninstalledVersion: _uninstalledVersions[plugin.id],
-                )))
+        if ( // 四态「已卸载隐藏」：没装着、且有已卸载记录、且远程
+        // 版本不高于卸载时版本 → 整条不显示。已装条目不走
+        // 这条（装回时记录已在仓库清掉）。
+        (_installedById.containsKey(plugin.id) ||
+            !IdjPluginStore.marketEntryHiddenAfterUninstall(
+              remoteVersion: plugin.version,
+              uninstalledVersion: _uninstalledVersions[plugin.id],
+            )))
           plugin,
     ];
     return Column(
@@ -609,9 +591,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   Widget _pluginCard(IdjSubscriptionPlugin plugin) {
     final installed = _installedById[plugin.id];
     final busy = _busyPluginId == plugin.id;
-    final firstChar = plugin.name.isEmpty
-        ? '?'
-        : plugin.name.characters.first;
+    final firstChar = plugin.name.isEmpty ? '?' : plugin.name.characters.first;
     // 状态行 + 动作：未装/损坏/已装/安装中四种。已装就是已装——
     // 订阅里版本更高也不摆「更新」（新版由自动更新在后台静默
     // 装上，用户 2026-11-27 令），状态只留已装版本号。

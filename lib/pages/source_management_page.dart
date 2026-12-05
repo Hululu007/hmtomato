@@ -21,6 +21,7 @@ import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'local_html_viewer_page.dart';
 import 'site_browse_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/xp/xp_window_kit.dart';
 
 /// 站源管理的一级技术分组：按技术分，空组也保留（页里显示“暂无…”）。
 /// 预置内置站（extra['builtin'] == true）不在此表里，页里另起 jar 内置组；
@@ -38,11 +39,7 @@ managementTechGroups(List<SourceEntry> custom) {
       )
       .toList();
   return [
-    (
-      title: 'JSON 网页源',
-      emptyTitle: '暂无 JSON 网页源',
-      entries: jsonSources(),
-    ),
+    (title: 'JSON 网页源', emptyTitle: '暂无 JSON 网页源', entries: jsonSources()),
     (
       title: 'JS 内容源',
       emptyTitle: '暂无 JS 内容源',
@@ -83,18 +80,14 @@ InputDecoration _moyiDialogField({
 }) => InputDecoration(
   labelText: labelText,
   hintText: hintText,
-  labelStyle: const TextStyle(color: moyiMutedOnDark),
-  hintStyle: const TextStyle(color: moyiMutedOnDark),
-  filled: true,
-  fillColor: moyiDarkCardFill,
   border: const OutlineInputBorder(
-    borderSide: BorderSide(color: moyiDarkCardBorder),
+    borderSide: BorderSide(color: XpPalette.panelBorder),
   ),
   enabledBorder: const OutlineInputBorder(
-    borderSide: BorderSide(color: moyiDarkCardBorder),
+    borderSide: BorderSide(color: XpPalette.panelBorder),
   ),
   focusedBorder: const OutlineInputBorder(
-    borderSide: BorderSide(color: moyiGold),
+    borderSide: BorderSide(color: XpPalette.frameBlue),
   ),
 );
 
@@ -120,8 +113,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
   /// 统一导入流的导入服务（与数据库管理页同款缺省装配）：
   /// 本页顶部的「导入数据库」入口直接托管既有统一导入流，
   /// 不另造导入器。
-  late final ActressDbImportService _dbImportService =
-      ActressDbImportService(source: ActressDbSource.instance);
+  late final ActressDbImportService _dbImportService = ActressDbImportService(
+    source: ActressDbSource.instance,
+  );
 
   ImportJobService get _jobService => ImportJobService.instance;
   ImportJobPhase _lastJobPhase = ImportJobPhase.idle;
@@ -224,9 +218,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         );
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导入失败：${importFailureZh(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('导入失败：${importFailureZh(e)}')));
       return;
     }
     if (!mounted) return;
@@ -280,9 +274,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导入失败：${importFailureZh(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('导入失败：${importFailureZh(e)}')));
       return;
     }
     await _runUnifiedImport(
@@ -339,53 +333,39 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => XpAlertDialog(
-          backgroundColor: moyiSheetFill,
-          title: const Text(
-            '添加站源',
-            style: TextStyle(color: Colors.white),
-          ),
+          title: const Text('添加站源'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: nameController,
-                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(
                     labelText: '名称（可空，默认用地址）',
-                    labelStyle: TextStyle(color: moyiMutedOnDark),
-                    hintStyle: TextStyle(color: moyiMutedOnDark),
-                    filled: true,
-                    fillColor: moyiDarkCardFill,
                     border: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiGold),
+                      borderSide: BorderSide(color: XpPalette.frameBlue),
                     ),
                   ),
                 ),
                 TextField(
                   controller: addressController,
-                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(
                     labelText: '地址',
                     hintText: 'MacCMS 站点地址或远程 JSON 配置地址',
-                    labelStyle: TextStyle(color: moyiMutedOnDark),
-                    hintStyle: TextStyle(color: moyiMutedOnDark),
-                    filled: true,
-                    fillColor: moyiDarkCardFill,
                     border: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiGold),
+                      borderSide: BorderSide(color: XpPalette.frameBlue),
                     ),
                   ),
                 ),
@@ -393,29 +373,19 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 DropdownButton<SourceKind>(
                   value: kind,
                   isExpanded: true,
-                  dropdownColor: moyiSheetFill,
-                  style: const TextStyle(color: Colors.white),
+                  dropdownColor: XpPalette.beige,
                   items: const [
                     DropdownMenuItem(
                       value: SourceKind.customMaccms,
-                      child: Text(
-                        'MacCMS 站点',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('MacCMS 站点'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.remoteJson,
-                      child: Text(
-                        '远程 JSON 配置',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('远程 JSON 配置'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.legadoImport,
-                      child: Text(
-                        '远程阅读书源 JSON',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('远程阅读书源 JSON'),
                     ),
                   ],
                   onChanged: (value) {
@@ -425,7 +395,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 const Text(
                   'MacCMS 站点按通用模板解析，个别模板可能不全；'
                   '远程 JSON 配置展开为影视站；远程阅读书源 JSON 展开为小说源。',
-                  style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
+                  style: TextStyle(fontSize: 12),
                 ),
               ],
             ),
@@ -433,12 +403,10 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('取消'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('添加'),
             ),
           ],
@@ -497,75 +465,50 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => XpAlertDialog(
-          backgroundColor: moyiSheetFill,
-          title: const Text(
-            '导入蜘蛛',
-            style: TextStyle(color: Colors.white),
-          ),
+          title: const Text('导入蜘蛛'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: nameController,
-                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(
                     labelText: '名称',
-                    labelStyle: TextStyle(color: moyiMutedOnDark),
-                    hintStyle: TextStyle(color: moyiMutedOnDark),
-                    filled: true,
-                    fillColor: moyiDarkCardFill,
                     border: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiDarkCardBorder),
+                      borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: moyiGold),
+                      borderSide: BorderSide(color: XpPalette.frameBlue),
                     ),
                   ),
                 ),
                 DropdownButton<SourceKind>(
                   value: kind,
                   isExpanded: true,
-                  dropdownColor: moyiSheetFill,
-                  style: const TextStyle(color: Colors.white),
+                  dropdownColor: XpPalette.beige,
                   items: const [
                     DropdownMenuItem(
                       value: SourceKind.pyImport,
-                      child: Text(
-                        'Python（选择 .py 文件，引擎直跑）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('Python（选择 .py 文件，引擎直跑）'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.jarImport,
-                      child: Text(
-                        'Jar（填 jar 地址与类名）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('Jar（填 jar 地址与类名）'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.jsImport,
-                      child: Text(
-                        'JS（粘贴源码，引擎直跑）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('JS（粘贴源码，引擎直跑）'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.xbpqImport,
-                      child: Text(
-                        'XBPQ（粘贴规则 JSON，声明式解析）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('XBPQ（粘贴规则 JSON，声明式解析）'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.legadoImport,
-                      child: Text(
-                        '阅读书源（粘贴 JSON，可含多个源）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('阅读书源（粘贴 JSON，可含多个源）'),
                     ),
                   ],
                   onChanged: (value) {
@@ -575,43 +518,27 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 DropdownButton<ContentType>(
                   value: contentType,
                   isExpanded: true,
-                  dropdownColor: moyiSheetFill,
-                  style: const TextStyle(color: Colors.white),
+                  dropdownColor: XpPalette.beige,
                   items: const [
                     DropdownMenuItem(
                       value: ContentType.mixed,
-                      child: Text(
-                        '类型：综合（影视与阅读都出现）',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('类型：综合（影视与阅读都出现）'),
                     ),
                     DropdownMenuItem(
                       value: ContentType.video,
-                      child: Text(
-                        '类型：影视',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('类型：影视'),
                     ),
                     DropdownMenuItem(
                       value: ContentType.novel,
-                      child: Text(
-                        '类型：小说',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('类型：小说'),
                     ),
                     DropdownMenuItem(
                       value: ContentType.comic,
-                      child: Text(
-                        '类型：漫画',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('类型：漫画'),
                     ),
                     DropdownMenuItem(
                       value: ContentType.audio,
-                      child: Text(
-                        '类型：听书',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: Text('类型：听书'),
                     ),
                   ],
                   onChanged: (value) {
@@ -636,14 +563,11 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                             pickError = '';
                           });
                         } catch (e) {
-                          setDialogState(
-                            () => pickError = '选文件失败：$e',
-                          );
+                          setDialogState(() => pickError = '选文件失败：$e');
                         }
                       },
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: moyiGold,
-                        side: const BorderSide(color: moyiDarkCardBorder),
+                        side: const BorderSide(color: XpPalette.panelBorder),
                       ),
                       icon: const Icon(Icons.folder_open),
                       label: const Text('选择 .py 文件'),
@@ -656,42 +580,36 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                         pickError,
                         style: const TextStyle(
                           fontSize: 12,
-                          color: Colors.redAccent,
+                          color: XpPalette.destructiveInk,
                         ),
                       ),
                     ),
                   TextField(
                     controller: sourceController,
                     maxLines: 8,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(
                       labelText: '蜘蛛源码',
-                      hintText:
-                          '选择 .py 文件后源码显示在这里（含 class Spider），也可直接粘贴',
+                      hintText: '选择 .py 文件后源码显示在这里（含 class Spider），也可直接粘贴',
                     ),
                   ),
                 ],
                 if (kind == SourceKind.jarImport) ...[
                   TextField(
                     controller: jarUrlController,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(labelText: 'jar 地址'),
                   ),
                   TextField(
                     controller: classController,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(
                       labelText: '类名（可空，自动枚举首个可实例化类）',
                     ),
                   ),
                   TextField(
                     controller: md5Controller,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(labelText: 'jar md5（可空）'),
                   ),
                   TextField(
                     controller: extController,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(labelText: 'ext（可空）'),
                   ),
                 ],
@@ -699,7 +617,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   TextField(
                     controller: sourceController,
                     maxLines: 8,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(
                       labelText: '蜘蛛源码',
                       hintText: '粘贴 .js 文件全文，含 homeContent 等方法',
@@ -709,7 +626,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   TextField(
                     controller: sourceController,
                     maxLines: 8,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(
                       labelText: 'XBPQ 规则',
                       hintText: '粘贴规则 JSON 全文，含主页地址、分类、数组等字段',
@@ -719,7 +635,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   TextField(
                     controller: sourceController,
                     maxLines: 8,
-                    style: const TextStyle(color: Colors.white),
                     decoration: _moyiDialogField(
                       labelText: '阅读书源 JSON',
                       hintText: '粘贴单个书源或书源数组，站名取源里自带的名字',
@@ -727,7 +642,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   ),
                 const Text(
                   '引擎仅支持 Android；其他平台导入后暂不可播放。',
-                  style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
+                  style: TextStyle(fontSize: 12),
                 ),
               ],
             ),
@@ -735,12 +650,10 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('取消'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('添加'),
             ),
           ],
@@ -793,9 +706,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       }
       await _refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(describeImportedEntries(added))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeImportedEntries(added))));
       }
     } catch (e) {
       if (mounted) {
@@ -825,28 +738,19 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       return;
     }
     if (picked.isEmpty) return;
-    final result =
-        await LocalFileImportService.instance.importPickedFiles(picked);
+    final result = await LocalFileImportService.instance.importPickedFiles(
+      picked,
+    );
     await _refresh();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
-        backgroundColor: moyiSheetFill,
-        title: const Text(
-          '批量导入结果',
-          style: TextStyle(color: Colors.white),
-        ),
-        content: SingleChildScrollView(
-          child: Text(
-            result.summaryText,
-            style: const TextStyle(color: Colors.white),
-          ),
-        ),
+        title: const Text('批量导入结果'),
+        content: SingleChildScrollView(child: Text(result.summaryText)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            style: TextButton.styleFrom(foregroundColor: moyiGold),
             child: const Text('知道了'),
           ),
         ],
@@ -1010,10 +914,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
                     child: Text(
                       '一次可选多个文件；单个失败不中断整批，导完汇总一次告诉你每个站分到了影视区还是小说区；导进影视区的站，下次打开影视区切换弹窗时直接切到导入区。',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: moyiMutedOnDark,
-                      ),
+                      style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                     ),
                   ),
                 ],
@@ -1162,15 +1063,10 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         entry.id == 'original';
     return _rowCard(
       ListTile(
-        title: Text(
-          entry.name,
-          style: const TextStyle(color: moyiBodyOnDark),
-        ),
+        title: Text(entry.name, style: const TextStyle(color: moyiBodyOnDark)),
         subtitle: Text(
           checkError == null
-              ? (entry.enabled
-                    ? '已启用'
-                    : '已关闭，不出现在站点列表与全局搜索')
+              ? (entry.enabled ? '已启用' : '已关闭，不出现在站点列表与全局搜索')
               : '检测失败：$checkError',
           style: const TextStyle(color: moyiMutedOnDark),
         ),
@@ -1216,10 +1112,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     final playable = entry.kind == SourceKind.customMaccms;
     return _rowCard(
       ListTile(
-        title: Text(
-          entry.name,
-          style: const TextStyle(color: moyiBodyOnDark),
-        ),
+        title: Text(entry.name, style: const TextStyle(color: moyiBodyOnDark)),
         subtitle: Text(
           [
             '${entry.kind.label} · ${entry.contentType.label}',
@@ -1241,10 +1134,8 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => SiteBrowsePage(
-                      siteId: entry.id,
-                      siteName: entry.name,
-                    ),
+                    builder: (_) =>
+                        SiteBrowsePage(siteId: entry.id, siteName: entry.name),
                   ),
                 ),
                 style: TextButton.styleFrom(foregroundColor: moyiGold),
@@ -1269,10 +1160,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 child: const Text('打开'),
               ),
             PopupMenuButton<ContentType>(
-              icon: const Icon(
-                Icons.category_outlined,
-                color: moyiMutedOnDark,
-              ),
+              icon: const Icon(Icons.category_outlined, color: moyiMutedOnDark),
               tooltip: '改类型',
               onSelected: (type) async {
                 await SourceRegistry.instance.setCustomContentType(
@@ -1302,18 +1190,12 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
             _goldSwitch(
               value: entry.enabled,
               onChanged: (value) async {
-                await SourceRegistry.instance.setCustomEnabled(
-                  entry.id,
-                  value,
-                );
+                await SourceRegistry.instance.setCustomEnabled(entry.id, value);
                 await _refresh();
               },
             ),
             IconButton(
-              icon: const Icon(
-                Icons.delete_outline,
-                color: moyiMutedOnDark,
-              ),
+              icon: const Icon(Icons.delete_outline, color: moyiMutedOnDark),
               onPressed: () async {
                 await SourceRegistry.instance.removeCustom(entry.id);
                 await _refresh();

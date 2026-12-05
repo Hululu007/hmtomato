@@ -9,6 +9,11 @@ import 'xp_window_kit.dart';
 /// 外观换成 XP 窗体：蓝色渐变标题栏（标题取 `title` 的文本）＋米色窗体＋
 /// 直角边框＋底部银色按钮组（原 actions 保留，只把按钮主题压成 XP 样式，
 /// 因此调色板归一、点击回调/自动化 key 全部不动）。
+///
+/// 内容区文字环境由壳统一立（[XpSurfaceScope] 浅底配深字）：内容里
+/// 没写颜色的控件一律落深字。内容里**写死**的颜色壳压不过（Flutter
+/// 样式解析如此），所以调用点不许再按深底写浅字——那是 2026-12-05
+/// 「白字落米底」实报的根源，写死浅色的调用点已逐个清掉。
 class XpAlertDialog extends StatelessWidget {
   const XpAlertDialog({
     super.key,
@@ -69,7 +74,8 @@ class XpAlertDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     return XpDialogHost(
-      insetPadding: insetPadding ??
+      insetPadding:
+          insetPadding ??
           const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -77,30 +83,35 @@ class XpAlertDialog extends StatelessWidget {
           maxHeight: media.size.height - 80,
         ),
         child: XpWindowFrame(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              XpTitleBar(
-                title: _hasTitle ? _titleText : '提示',
-                showMaximize: false,
-              ),
-              Flexible(
-                child: Padding(
-                  padding: contentPadding ??
-                      const EdgeInsets.fromLTRB(18, 16, 18, 8),
-                  child: scrollable
-                      ? SingleChildScrollView(child: _body())
-                      : _body(),
+          child: XpSurfaceScope(
+            darkSurface: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                XpTitleBar(
+                  title: _hasTitle ? _titleText : '提示',
+                  showMaximize: false,
                 ),
-              ),
-              if (actions != null && actions!.isNotEmpty)
-                Padding(
-                  padding: actionsPadding ??
-                      const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                  child: _actionRow(context),
+                Flexible(
+                  child: Padding(
+                    padding:
+                        contentPadding ??
+                        const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                    child: scrollable
+                        ? SingleChildScrollView(child: _body())
+                        : _body(),
+                  ),
                 ),
-            ],
+                if (actions != null && actions!.isNotEmpty)
+                  Padding(
+                    padding:
+                        actionsPadding ??
+                        const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                    child: _actionRow(context),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -111,8 +122,9 @@ class XpAlertDialog extends StatelessWidget {
     final c = content;
     if (c == null) return const SizedBox.shrink();
     return DefaultTextStyle.merge(
-      style: contentTextStyle ??
-          const TextStyle(color: Colors.black, fontSize: 14.5, height: 1.35),
+      style:
+          contentTextStyle ??
+          const TextStyle(color: XpPalette.ink, fontSize: 14.5, height: 1.35),
       child: c,
     );
   }

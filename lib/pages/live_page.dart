@@ -23,6 +23,7 @@ import 'live_player_page.dart';
 import 'live_status_panel.dart';
 import 'mine_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/xp/xp_window_kit.dart';
 
 /// 直播页：对齐魔蚁定版 live_screen.dart 的结构与做法。
 ///
@@ -68,8 +69,7 @@ Future<LiveEpgGuide> Function(LiveSource source)? liveEpgLoaderForTest;
 /// file_selector 选文件（返回值同 pickTextFile：文件名 + 全文，
 /// null 表示用户取消）。生产路径始终为 null。
 @visibleForTesting
-Future<({String name, String content})?> Function()?
-liveLocalFilePickerForTest;
+Future<({String name, String content})?> Function()? liveLocalFilePickerForTest;
 
 class _LivePageState extends State<LivePage> {
   static const _favouritesId = '__favourites';
@@ -99,9 +99,7 @@ class _LivePageState extends State<LivePage> {
 
   void _subscriptionsChanged() {
     if (!mounted) return;
-    setState(
-      () => _subscriptions = LiveSubscriptionStore.instance.items,
-    );
+    setState(() => _subscriptions = LiveSubscriptionStore.instance.items);
   }
 
   /// 默认源加载是否已经启动过（进页立即启动，不再等导入频道
@@ -291,7 +289,11 @@ class _LivePageState extends State<LivePage> {
   ///（订阅拉取失败 / 内容为空 / 未解析到任何频道等，各说各的）。
   static String _importErrorText(Object error) {
     var text = error.toString();
-    for (final prefix in const ['StateError: ', 'FormatException: ', 'Bad state: ']) {
+    for (final prefix in const [
+      'StateError: ',
+      'FormatException: ',
+      'Bad state: ',
+    ]) {
       if (text.startsWith(prefix)) text = text.substring(prefix.length);
     }
     return text;
@@ -396,24 +398,14 @@ class _LivePageState extends State<LivePage> {
     final url = await showDialog<String>(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
-        backgroundColor: moyiSheetFill,
-        titleTextStyle: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
-        contentTextStyle: const TextStyle(color: moyiBodyOnDark),
         title: const Text('添加远程链接'),
         content: TextField(
           controller: controller,
-          style: const TextStyle(color: moyiBodyOnDark),
           decoration: const InputDecoration(
             labelText: '订阅地址',
-            labelStyle: TextStyle(color: moyiMutedOnDark),
             hintText: 'https://…/playlist.m3u',
-            hintStyle: TextStyle(color: moyiMutedOnDark),
             enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: moyiDarkCardBorder),
+              borderSide: BorderSide(color: XpPalette.panelBorder),
             ),
             focusedBorder: UnderlineInputBorder(
               borderSide: BorderSide(color: moyiPurple),
@@ -422,12 +414,10 @@ class _LivePageState extends State<LivePage> {
         ),
         actions: [
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: moyiCyan),
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: moyiCyan),
             onPressed: () => Navigator.pop(dialogContext, controller.text),
             child: const Text('导入'),
           ),
@@ -454,9 +444,8 @@ class _LivePageState extends State<LivePage> {
     try {
       final result = await future.timeout(
         _loadWatchdogLimit,
-        onTimeout: () => throw TimeoutException(
-          '直播加载超时：$step 超过 20 秒没有返回，请点「重试」',
-        ),
+        onTimeout: () =>
+            throw TimeoutException('直播加载超时：$step 超过 20 秒没有返回，请点「重试」'),
       );
       debugPrint(
         '[直播耗时] 源=${_source.name} 步骤=$step '
@@ -640,7 +629,8 @@ class _LivePageState extends State<LivePage> {
   void _applyPage() {
     setState(() {
       _channels = _allChannels.take(_page * _pageSize).toList();
-      _hasMore = _source.paginated &&
+      _hasMore =
+          _source.paginated &&
           (_allChannels.length > _page * _pageSize || _whosLibHasMore);
     });
   }
@@ -718,10 +708,7 @@ class _LivePageState extends State<LivePage> {
             )
           : source.protocol == LiveProtocol.api
           ? await _guardedStep('拉频道', fetchApiChannels(source, platform))
-          : await _guardedStep(
-              '拉频道',
-              fetchPingtaiChannels(source, platform),
-            );
+          : await _guardedStep('拉频道', fetchPingtaiChannels(source, platform));
       if (!mounted || gen != _loadGeneration) return;
       if (!append) _lastGood = (group: id, channels: channels);
       setState(() {
@@ -936,10 +923,7 @@ class _LivePageState extends State<LivePage> {
                       trailing: playing
                           ? const Chip(label: Text('正在播'))
                           : catchupUrl != null
-                          ? const Icon(
-                              Icons.replay_rounded,
-                              color: moyiCyan,
-                            )
+                          ? const Icon(Icons.replay_rounded, color: moyiCyan)
                           : null,
                       onTap: catchupUrl != null
                           ? () => Navigator.of(sheetContext).pop(item)
@@ -1043,11 +1027,7 @@ class _LivePageState extends State<LivePage> {
   /// 内嵌起播：[route] 指定线路（缺省时同频道沿用当前线路、
   /// 换频道回线路 0）；[overrideUrl] 是回看起播用的现成地址，
   /// 给了就直接播它、不再按线路取址。
-  Future<void> _loadInline(
-    int index, {
-    int? route,
-    String? overrideUrl,
-  }) async {
+  Future<void> _loadInline(int index, {int? route, String? overrideUrl}) async {
     if (_channels.isEmpty) return;
     _sleepTimer.clearSleepPaused();
     final generation = ++_playerGeneration;
@@ -1088,8 +1068,7 @@ class _LivePageState extends State<LivePage> {
       // 策略拦掉（列表能拉、一点播就失败），先走本地中继转成 127.0.0.1。
       // 多线路频道按当前线路取址（与全屏页 _loadChannel 同口径）。
       var playUrl =
-          overrideUrl ??
-          channel.urls[_route.clamp(0, channel.urls.length - 1)];
+          overrideUrl ?? channel.urls[_route.clamp(0, channel.urls.length - 1)];
       if (overrideUrl == null &&
           _source.protocol == LiveProtocol.api &&
           playUrl.isEmpty) {
@@ -1455,8 +1434,7 @@ class _LivePageState extends State<LivePage> {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: favourite ? '取消收藏' : '收藏频道',
-                    onPressed: () =>
-                        unawaited(_store.toggleFavourite(channel)),
+                    onPressed: () => unawaited(_store.toggleFavourite(channel)),
                     icon: Icon(
                       favourite
                           ? Icons.star_rounded
@@ -1566,10 +1544,7 @@ class _LivePageState extends State<LivePage> {
                             fontSize: 13,
                           ),
                         ),
-                        const Divider(
-                          color: moyiDarkCardBorder,
-                          height: 8,
-                        ),
+                        const Divider(color: moyiDarkCardBorder, height: 8),
                         Text(
                           '即将播放：$next',
                           key: const ValueKey('live-epg-next'),
@@ -1846,9 +1821,7 @@ class _LivePageState extends State<LivePage> {
         decoration: BoxDecoration(
           gradient: selected ? moyiSelectedGradient : null,
           color: selected ? null : moyiDarkCardFill,
-          border: selected
-              ? null
-              : Border.all(color: moyiDarkCardBorder),
+          border: selected ? null : Border.all(color: moyiDarkCardBorder),
           borderRadius: BorderRadius.circular(10),
         ),
         child: child,

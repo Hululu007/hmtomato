@@ -44,9 +44,15 @@ class XpDialogShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget body = contentColor == null
-        ? child
-        : Container(color: contentColor, child: child);
+    // 内容区文字环境跟 contentColor 的明暗配对：深底立深底环境
+    // （浅字）、浅底/不铺底（透出窗框米色）立浅底环境（深字）。
+    // 没写颜色的内容控件从此有配对的环境可吃，不再漏进 App 主题
+    // 的字色（深色主题下浅字落米底就是这么来的）。
+    final darkSurface = contentColor != null && xpSurfaceIsDark(contentColor!);
+    Widget body = XpSurfaceScope(darkSurface: darkSurface, child: child);
+    if (contentColor != null) {
+      body = Container(color: contentColor, child: body);
+    }
     if (maxHeight != null) {
       body = ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight!),
@@ -97,16 +103,22 @@ class XpSimpleDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final surface = backgroundColor ?? XpPalette.beige;
     return XpDialogShell(
       title: _titleText,
       maxWidth: 420,
-      contentColor: backgroundColor ?? XpPalette.beige,
+      contentColor: surface,
       child: SingleChildScrollView(
         child: Padding(
-          padding: contentPadding ??
-              const EdgeInsets.symmetric(vertical: 8),
+          padding: contentPadding ?? const EdgeInsets.symmetric(vertical: 8),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: Color(0xFF1B1B18)),
+            // 默认字色跟表面明暗配对（深底给浅字、米底给深字）；
+            // XpDialogShell 里的 XpSurfaceScope 还会再兜一层环境。
+            style: TextStyle(
+              color: xpSurfaceIsDark(surface)
+                  ? XpPalette.inkOnDark
+                  : XpPalette.ink,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,

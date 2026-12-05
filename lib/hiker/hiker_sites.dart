@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
-import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/site_grid_dialog.dart';
 import 'haikuo_clipboard.dart';
 import 'haikuo_codec.dart';
@@ -38,9 +38,7 @@ String hikerProgramIdOf(String siteId) =>
     siteId.substring(hikerSiteIdPrefix.length);
 
 /// 海阔站 → 插件区条目（组沿影视区插件站老口径进「视频」组）。
-Future<List<SiteGridEntry>> hikerPluginZoneEntries({
-  HaikuoStore? store,
-}) async {
+Future<List<SiteGridEntry>> hikerPluginZoneEntries({HaikuoStore? store}) async {
   final programs = await (store ?? haikuoStore).list();
   return [
     for (final program in programs)
@@ -97,9 +95,7 @@ Future<void> openHikerSite(
   final program = await hikerProgramForSiteId(siteId, store: store);
   if (program == null || !context.mounted) return;
   await Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (_) => HaikuoRunnerPage(program: program),
-    ),
+    MaterialPageRoute<void>(builder: (_) => HaikuoRunnerPage(program: program)),
   );
 }
 
@@ -138,18 +134,13 @@ Future<bool> maybePromptHaikuoClipboardImport(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
         key: const ValueKey('hiker-clipboard-confirm'),
-        backgroundColor: moyiSheetFill,
         title: const Text(
           '温馨提示',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           '剪贴板检测到小程序规则「${candidates.first.label}」，是否立即导入？',
-          style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -160,7 +151,7 @@ Future<bool> maybePromptHaikuoClipboardImport(
           TextButton(
             key: const ValueKey('hiker-clipboard-confirm-ok'),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('立即导入', style: TextStyle(color: moyiGold)),
+            child: const Text('立即导入'),
           ),
         ],
       ),
@@ -172,26 +163,27 @@ Future<bool> maybePromptHaikuoClipboardImport(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
         key: const ValueKey('hiker-clipboard-list'),
-        backgroundColor: moyiSheetFill,
         title: const Text(
           '检测到多条小程序规则',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final candidate in candidates)
               ListTile(
-                key: ValueKey('hiker-clipboard-item-${candidate.text.hashCode}'),
+                key: ValueKey(
+                  'hiker-clipboard-item-${candidate.text.hashCode}',
+                ),
                 title: Text(
                   candidate.label,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  style: const TextStyle(fontSize: 14),
                 ),
-                trailing: const Icon(Icons.download, color: moyiCyan, size: 18),
+                trailing: const Icon(
+                  Icons.download,
+                  color: XpPalette.iconAccent,
+                  size: 18,
+                ),
                 onTap: () => Navigator.pop(dialogContext, [candidate]),
               ),
           ],
@@ -205,7 +197,7 @@ Future<bool> maybePromptHaikuoClipboardImport(
           TextButton(
             key: const ValueKey('hiker-clipboard-list-all'),
             onPressed: () => Navigator.pop(dialogContext, candidates),
-            child: const Text('全部导入', style: TextStyle(color: moyiGold)),
+            child: const Text('全部导入'),
           ),
         ],
       ),

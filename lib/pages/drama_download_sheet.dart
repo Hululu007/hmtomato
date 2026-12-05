@@ -200,21 +200,15 @@ class _DramaDownloadSheetState extends State<DramaDownloadSheet> {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => XpAlertDialog(
-          backgroundColor: moyiSheetFill,
-          title: const Text('流量提醒', style: TextStyle(color: Colors.white)),
-          content: const Text(
-            '当前非 WI-FI 环境，下载将消耗移动流量，是否继续？',
-            style: TextStyle(color: moyiBodyOnDark),
-          ),
+          title: const Text('流量提醒'),
+          content: const Text('当前非 WI-FI 环境，下载将消耗移动流量，是否继续？'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              style: TextButton.styleFrom(foregroundColor: moyiBodyOnDark),
               child: const Text('取消'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              style: TextButton.styleFrom(foregroundColor: moyiGold),
               child: const Text('继续'),
             ),
           ],

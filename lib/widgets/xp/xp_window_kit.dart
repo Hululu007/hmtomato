@@ -23,6 +23,23 @@ abstract final class XpPalette {
   static const panelBorder = Color(0xFFACA899);
   static const buttonBorder = Color(0xFF716F64);
 
+  /// 米底上的主文字（近黑，与米底对比约 14:1）与次级文字
+  /// （深灰，对比约 6:1）——XP 弹窗正文/小字的唯二正选。
+  static const ink = Color(0xFF1B1B18);
+  static const inkSecondary = Color(0xFF5A564A);
+
+  /// 深底（调用方给壳传了深色 contentColor）上的主/次文字。
+  static const inkOnDark = Color(0xFFFFFFFF);
+  static const inkSecondaryOnDark = Color(0xB3FFFFFF);
+
+  /// 米底上的图标强调色（深青）：原 moyiCyan 亮青是给深底的，
+  /// 落米底对比只有约 1.9:1，描边图标勉强可见、细字必糊。
+  static const iconAccent = Color(0xFF0E7490);
+
+  /// 米底/银按钮上的破坏性文字（深红）：原 Colors.redAccent
+  /// 落银按钮对比约 2.6:1，属「看得见但费劲」。
+  static const destructiveInk = Color(0xFF9E1B1B);
+
   /// 标题栏蓝渐变（XP 原味四段）。
   static const titleGradient = LinearGradient(
     begin: Alignment.topCenter,
@@ -62,33 +79,93 @@ class XpWindowFrame extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: Container(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        decoration: BoxDecoration(
-          color: XpPalette.beige,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: XpPalette.frameBlue, width: 2),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x66000000),
-              blurRadius: 18,
-              offset: Offset(0, 6),
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          decoration: BoxDecoration(
+            color: XpPalette.beige,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: XpPalette.frameBlue, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 18,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          // 透明 Material：输入框、水波纹这些 Material 组件要求祖先里有
+          // 一块「纸」，弹窗壳走的是裸 showDialog（没有 Dialog/Scaffold），
+          // 缺了它在调试包里直接红屏（选源弹窗的搜索框就是这样）。透明
+          // 类型不画任何底色，不会给窗框添白边；文本样式沿用外层，米色
+          // 底上的深色字不会被主题改成白字。
+          child: Material(
+            type: MaterialType.transparency,
+            textStyle: DefaultTextStyle.of(context).style,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: child,
             ),
-          ],
-        ),
-        // 透明 Material：输入框、水波纹这些 Material 组件要求祖先里有
-        // 一块「纸」，弹窗壳走的是裸 showDialog（没有 Dialog/Scaffold），
-        // 缺了它在调试包里直接红屏（选源弹窗的搜索框就是这样）。透明
-        // 类型不画任何底色，不会给窗框添白边；文本样式沿用外层，米色
-        // 底上的深色字不会被主题改成白字。
-        child: Material(
-          type: MaterialType.transparency,
-          textStyle: DefaultTextStyle.of(context).style,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(7),
-            child: child,
           ),
         ),
-        ),
+      ),
+    );
+  }
+}
+
+/// 表面明暗判定：给壳决定内容区该立浅底环境还是深底环境。
+bool xpSurfaceIsDark(Color color) => color.computeLuminance() < 0.5;
+
+/// XP 弹窗内容区的「文字环境」（2026-12-05 用户实报修复）：
+///
+/// 病根：XP 窗体底色是壳写死的米色，但内容里没写颜色的控件
+/// （ListTile 默认字色、图标、输入框提示字、无样式 Text）会从
+/// App 主题取色——深色主题下取到浅字，落米底看不见（用户截图
+/// 里「导入站点」「温馨提示」两窗）。壳必须给内容区立一套与
+/// 表面配对的环境：主题色板、文本主题、ListTile 主题、图标
+/// 主题、输入框装饰主题、默认字色，一次配齐，内容控件不用
+/// 各自操心自己在哪种主题里。
+///
+/// 够不着的部分（要在报告里说清）：子 widget 自己写死的
+/// `TextStyle.color` 在 Flutter 样式解析里优先于一切祖先机制，
+/// 任何壳都压不过——那类「按深底写的浅字」只能在调用点改掉
+/// 写死色、让它回到本环境里来。
+class XpSurfaceScope extends StatelessWidget {
+  const XpSurfaceScope({
+    super.key,
+    required this.darkSurface,
+    required this.child,
+  });
+
+  /// 内容表面是深色（调用方传了深色 contentColor）时为 true。
+  final bool darkSurface;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context);
+    final main = darkSurface ? XpPalette.inkOnDark : XpPalette.ink;
+    final secondary = darkSurface
+        ? XpPalette.inkSecondaryOnDark
+        : XpPalette.inkSecondary;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: XpPalette.frameBlue,
+      brightness: darkSurface ? Brightness.dark : Brightness.light,
+    ).copyWith(onSurface: main, onSurfaceVariant: secondary);
+    final themed = base.copyWith(
+      colorScheme: scheme,
+      textTheme: base.textTheme.apply(bodyColor: main, displayColor: main),
+      iconTheme: IconThemeData(color: main),
+      listTileTheme: ListTileThemeData(textColor: main, iconColor: secondary),
+      inputDecorationTheme: InputDecorationTheme(
+        hintStyle: TextStyle(color: secondary),
+        labelStyle: TextStyle(color: secondary),
+        helperStyle: TextStyle(color: secondary),
+      ),
+    );
+    return Theme(
+      data: themed,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: main),
+        child: child,
       ),
     );
   }
@@ -105,11 +182,7 @@ class XpDialogHost extends StatelessWidget {
   final Widget child;
   final EdgeInsets? insetPadding;
 
-  const XpDialogHost({
-    super.key,
-    required this.child,
-    this.insetPadding,
-  });
+  const XpDialogHost({super.key, required this.child, this.insetPadding});
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +193,8 @@ class XpDialogHost extends StatelessWidget {
       elevation: 0,
       clipBehavior: Clip.none,
       insetPadding:
-          insetPadding ?? const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          insetPadding ??
+          const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.zero,
         side: BorderSide.none,
@@ -316,9 +390,11 @@ class XpSilverButton extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final double width;
+
   /// 高度与字号（插件卡片这类窄格子用小的，默认值给弹窗底部大按钮）。
   final double height;
   final double fontSize;
+
   /// 置灰不可点（已经按过的按钮用，文字变灰、点击不响应）。
   final bool enabled;
   final Key? buttonKey;
@@ -351,11 +427,7 @@ class XpSilverButton extends StatelessWidget {
             gradient: const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFFCFCF9),
-                Color(0xFFF1EEE3),
-                Color(0xFFDFDACB),
-              ],
+              colors: [Color(0xFFFCFCF9), Color(0xFFF1EEE3), Color(0xFFDFDACB)],
             ),
             borderRadius: BorderRadius.circular(3),
             border: Border.all(color: XpPalette.buttonBorder),
