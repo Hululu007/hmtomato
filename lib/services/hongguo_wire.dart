@@ -373,13 +373,25 @@ List<HongguoRoute> parseHongguoRoutes(String body) {
 }
 
 /// 合并：远程在前、内置基线恒补回、去重、上限 8 条。
+///
+/// 我方基线名额预留（2026-12-05 用户令「我们自己的线路要保留」）：
+/// 远程最多占 (8 − 基线条数) 条，基线 A/B 恒占表尾——远程给再多
+/// 线路也挤不掉我方原有线路，任何一条不许因接入他的 routes 消失。
 List<HongguoRoute> mergeHongguoRoutes(List<HongguoRoute> remote) {
   final merged = <HongguoRoute>[];
   final seen = <String>{};
-  for (final route in [...remote, ...hongguoBaselineRoutes]) {
+  final remoteQuota = 8 - hongguoBaselineRoutes.length;
+  var remoteTaken = 0;
+  for (final route in remote) {
+    if (remoteTaken >= remoteQuota) break;
     if (!isValidHongguoRoute(route.host, route.path)) continue;
+    if (seen.add('${route.host}${route.path}')) {
+      merged.add(route);
+      remoteTaken++;
+    }
+  }
+  for (final route in hongguoBaselineRoutes) {
     if (seen.add('${route.host}${route.path}')) merged.add(route);
-    if (merged.length >= 8) break;
   }
   return merged;
 }

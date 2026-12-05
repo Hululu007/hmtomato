@@ -73,6 +73,21 @@ void main() {
       expect(HongguoRoutes.current, hongguoBaselineRoutes);
     });
 
+    test('他的 routes 全挂：我方线路逐条仍可达可被选中', () async {
+      final client = MockClient((request) async {
+        throw http.ClientException('down');
+      });
+      final sync = buildSync(client);
+      await sync.refresh(force: true);
+      // 当前表就是我方基线两条，一条不少。
+      expect(HongguoRoutes.current, hongguoBaselineRoutes);
+      // 内容链逐条可达：B 首选、A 在候选内（与改造前主用/转移一致）。
+      expect(hongguoContentHosts().first, hongguoBaselineHostB);
+      expect(hongguoContentHosts(), contains(hongguoBaselineHostA));
+      // 账号线选中我方 A。
+      expect(hongguoAccountHost(), hongguoBaselineHostA);
+    });
+
     test('回了假线路（非 fqnovel 域名）：不采纳、保持基线', () async {
       final client = MockClient((request) async {
         if (request.url.toString().contains('routes')) {

@@ -145,6 +145,42 @@ void main() {
       expect(hongguoContentHosts(routes).first, hongguoBaselineHostB);
       expect(hongguoAccountHost(routes), hongguoBaselineHostA);
     });
+
+    test('远程洪水 8 条：我方基线 A/B 不被挤出、恒在表尾', () {
+      final remote = [
+        for (var i = 1; i <= 8; i++)
+          HongguoRoute(
+            id: 'r$i',
+            host: 'api5-normal-sinfonline$i.fqnovel.com',
+            path: hongguoBaselinePath,
+          ),
+      ];
+      final merged = mergeHongguoRoutes(remote);
+      expect(merged.length, 8);
+      final hosts = [for (final r in merged) r.host];
+      expect(hosts, contains(hongguoBaselineHostA));
+      expect(hosts, contains(hongguoBaselineHostB));
+      // 基线预留名额：远程只占前 6 条，A/B 恒占表尾两条。
+      expect(merged[6], hongguoBaselineRoutes[0]);
+      expect(merged[7], hongguoBaselineRoutes[1]);
+    });
+
+    test('他的线路占满前排时：我方线路仍逐条可被选中', () {
+      final remote = [
+        for (var i = 1; i <= 4; i++)
+          HongguoRoute(
+            id: 'r$i',
+            host: 'api5-normal-sinfonline$i.fqnovel.com',
+            path: hongguoBaselinePath,
+          ),
+      ];
+      final merged = mergeHongguoRoutes(remote);
+      // 内容链候选含我方 B 且 B 恒首选（改造前内容链主用即 B）。
+      expect(hongguoContentHosts(merged).first, hongguoBaselineHostB);
+      expect(hongguoContentHosts(merged), contains(hongguoBaselineHostA));
+      // 账号线恒选中我方 A（改造前账号线基址即 A）。
+      expect(hongguoAccountHost(merged), hongguoBaselineHostA);
+    });
   });
 
   group('UA 改写', () {
