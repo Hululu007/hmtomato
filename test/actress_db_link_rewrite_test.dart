@@ -1,0 +1,765 @@
+// 更换播放源码链接（一键换域名，2026-12-05 定版口径）验收：
+// 1. 纯函数：新域名归一（裸域名/带端口/粘完整地址只取
+//    host/非法回 null）；host 抽取（多链接格、磁力不抽、
+//    去重）；单格换 host（只换目标域名、scheme/路径/参数
+//    不动、端口随新域名走、前缀假域名不误伤）。
+// 2. 引擎（假 sqflite 后端）：盘点全表全列出域名清单与按
+//    列条数；执行只换 who's 老域名 v-proxy.imgcaches.cc
+//    （播放列＋封面列＋头像列全覆盖、按列报数）、别家域名
+//    一字不动、先备份；换完再换回 needed=false 不动笔。
+// 3. 管理页接线：挂载条目与导入库卡都有入口；弹窗里别家
+//    域名只展示、老域名可换、默认新域名 v.hersav.me、换
+//    完不关窗出按列结果并就地重盘；没有老域名时明示「这
+//    个库不用换」、没有执行钮。
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/actress/actress_db_import.dart';
+import 'package:fqapp/actress/actress_db_link_rewrite.dart';
+import 'package:fqapp/actress/actress_db_manage_page.dart';
+import 'package:fqapp/actress/actress_db_source.dart';
+import 'package:fqapp/actress/actress_library_version.dart';
+import 'package:fqapp/actress/mounted_library.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
+// ignore: implementation_imports, depend_on_referenced_packages
+import 'package:sqflite_common/src/mixin/factory.dart'
+    show buildDatabaseFactory;
+
+void main() {
+  group('新域名归一 parseNewHostInput', () {
+    test('裸域名；带端口也只取 host（新域名不带端口）', () {
+      expect(parseNewHostInput('v.hersav.me'), 'v.hersav.me');
+      expect(parseNewHostInput(' example.com:8080 '), 'example.com');
+    });
+
+    test('粘完整地址只取 host（路径/查询/端口丢弃）', () {
+      expect(
+        parseNewHostInput('https://v.hersav.me/v/list?x=1#f'),
+        'v.hersav.me',
+      );
+      expect(parseNewHostInput('http://a.com:9000/'), 'a.com');
+    });
+
+    test('非法输入回 null', () {
+      expect(parseNewHostInput(''), isNull);
+      expect(parseNewHostInput('a b.com'), isNull);
+      expect(parseNewHostInput('ftp://a.com'), isNull);
+      expect(parseNewHostInput('localhost'), isNull);
+      expect(parseNewHostInput('a.com:notaport'), isNull);
+      expect(parseNewHostInput('a.com:99999'), isNull);
+      expect(parseNewHostInput('-bad.com'), isNull);
+    });
+  });
+
+  group('host 抽取 extractHttpHosts', () {
+    test('单链接、多链接格、去重保序', () {
+      expect(
+        extractHttpHosts('https://v-proxy.imgcaches.cc/a/b.m3u8?x=1'),
+        ['v-proxy.imgcaches.cc'],
+      );
+      expect(
+        extractHttpHosts(
+          '第1集\$https://cdn1.example.com/1.m3u8#第2集\$http://cdn2.example.com/2.m3u8',
+        ),
+        ['cdn1.example.com', 'cdn2.example.com'],
+      );
+      expect(
+        extractHttpHosts(
+          'https://a.com/1 https://a.com/2 https://b.com/3',
+        ),
+        ['a.com', 'b.com'],
+      );
+    });
+
+    test('磁力/相对地址/纯文本抽不出', () {
+      expect(extractHttpHosts('magnet:?xt=urn:btih:abc'), isEmpty);
+      expect(extractHttpHosts('/relative/path'), isEmpty);
+      expect(extractHttpHosts('标题里没有链接'), isEmpty);
+      expect(extractHttpHosts(''), isEmpty);
+    });
+
+    test('大写 scheme/host 归小写、带端口只取 host', () {
+      expect(extractHttpHosts('HTTPS://V-PROXY.IMGCACHES.CC:8443/a'), [
+        'v-proxy.imgcaches.cc',
+      ]);
+    });
+
+    test('带 userinfo 的链接抽出真 host', () {
+      expect(extractHttpHosts('http://user:pass@v-proxy.imgcaches.cc/a'), [
+        'v-proxy.imgcaches.cc',
+      ]);
+      // 路径里的 @ 不是 userinfo：host 仍是第一个域名。
+      expect(extractHttpHosts('http://a.com/x@y.com'), ['a.com']);
+    });
+  });
+
+  group('单格换 host rewriteCellLinkHost', () {
+    const old = kWhosLegacyLinkHost;
+
+    test('只换 host：scheme/路径/查询/片段原样', () {
+      expect(
+        rewriteCellLinkHost(
+          'http://v-proxy.imgcaches.cc/v/1.m3u8?token=abc#t=3',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'http://v.hersav.me/v/1.m3u8?token=abc#t=3',
+      );
+    });
+
+    test('多链接格只换目标域名，别家域名一字不动', () {
+      expect(
+        rewriteCellLinkHost(
+          '第1集\$https://v-proxy.imgcaches.cc/1.m3u8'
+          '#第2集\$https://streamfastpro.example.com/2.m3u8',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        '第1集\$https://v.hersav.me/1.m3u8'
+        '#第2集\$https://streamfastpro.example.com/2.m3u8',
+      );
+    });
+
+    test('端口：命中后整段 authority 换新、老端口不保留', () {
+      expect(
+        rewriteCellLinkHost(
+          'https://v-proxy.imgcaches.cc:8443/a',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'https://v.hersav.me/a',
+      );
+    });
+
+    test('变体形态照样命中（残留 1 条的根因形态）', () {
+      // 大写 host：scheme 大小写原样、host 换新。
+      expect(
+        rewriteCellLinkHost(
+          'HTTPS://V-PROXY.IMGCACHES.CC/A',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'HTTPS://v.hersav.me/A',
+      );
+      // 域名后带空格。
+      expect(
+        rewriteCellLinkHost(
+          'https://v-proxy.imgcaches.cc /v/1.m3u8',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'https://v.hersav.me /v/1.m3u8',
+      );
+      // 无路径、整段就是域名。
+      expect(
+        rewriteCellLinkHost(
+          'https://v-proxy.imgcaches.cc',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'https://v.hersav.me',
+      );
+      // userinfo 保留、老端口去掉。
+      expect(
+        rewriteCellLinkHost(
+          'http://user:pass@v-proxy.imgcaches.cc:8443/a',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        'http://user:pass@v.hersav.me/a',
+      );
+    });
+
+    test('不误伤：前缀假域名、磁力、无目标域名回 null', () {
+      expect(
+        rewriteCellLinkHost(
+          'https://v-proxy.imgcaches.cc.evil.com/a',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        isNull,
+      );
+      expect(
+        rewriteCellLinkHost(
+          'https://notv-proxy.imgcaches.cc/a',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        isNull,
+      );
+      expect(
+        rewriteCellLinkHost(
+          'magnet:?xt=urn:btih:abc',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        isNull,
+      );
+      expect(
+        rewriteCellLinkHost(
+          'https://eemmhh01.example.com/a',
+          oldHost: old,
+          newHost: 'v.hersav.me',
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('引擎 ActressDbLinkRewriter（假后端）', () {
+    late _SwapFakeBackend backend;
+    late Directory tempDir;
+    late File dbFile;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('host_swap_');
+      dbFile = File('${tempDir.path}/lib.db')
+        ..writeAsBytesSync(List.filled(64, 7));
+      backend = _SwapFakeBackend();
+      databaseFactory = buildDatabaseFactory(invokeMethod: backend.invoke);
+    });
+
+    tearDown(() {
+      databaseFactory = null;
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    test('盘点：全表全列、按列条数（含变体行）、老域名排第一', () async {
+      final stats = await const ActressDbLinkRewriter().scanByPath(
+        dbFile.path,
+      );
+      expect(stats.first.host, kWhosLegacyLinkHost);
+      final legacy = stats.first;
+      expect(legacy.rowsByColumn, {
+        'results.url': 5,
+        'results.video_url': 2,
+        'videos.pic_url': 1,
+        'actresses.avatar': 1,
+      });
+      expect(legacy.totalRows, 9);
+      final other = stats.singleWhere((s) => s.host == 'cdn.example.net');
+      expect(other.rowsByColumn, {'results.video_url': 1, 'videos.m3u8_url': 1});
+    });
+
+    test('执行：只换老域名（含全部变体行）、按列报数、先备份、别家一字不动', () async {
+      final outcome = await const ActressDbLinkRewriter()
+          .swapWhosLegacyHost(
+            dbPath: dbFile.path,
+            newHostInput: 'v.hersav.me',
+          );
+      expect(outcome.needed, isTrue);
+      expect(outcome.changedByColumn, {
+        'results.url': 5,
+        'results.video_url': 2,
+        'videos.pic_url': 1,
+        'actresses.avatar': 1,
+      });
+      expect(outcome.totalChanged, 9);
+      expect(File(outcome.backupPath!).existsSync(), isTrue);
+      // 老域名行已换、路径保留。
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v.hersav.me/detail/1',
+      );
+      expect(
+        backend.value('results', 1, 'video_url'),
+        'https://v.hersav.me/v/1.m3u8',
+      );
+      expect(
+        backend.value('videos', 1, 'pic_url'),
+        'https://v.hersav.me/pic/1.jpg',
+      );
+      expect(
+        backend.value('actresses', 1, 'avatar'),
+        'https://v.hersav.me/avatar/1.jpg',
+      );
+      // 变体行全部换到位：大写 host（scheme 大小写保留）、
+      // 域名后带空格、无路径整段域名、userinfo＋老端口。
+      expect(
+        backend.value('results', 4, 'url'),
+        'HTTPS://v.hersav.me/detail/4',
+      );
+      expect(
+        backend.value('results', 5, 'video_url'),
+        'https://v.hersav.me /v/5.m3u8',
+      );
+      expect(backend.value('results', 6, 'url'), 'https://v.hersav.me');
+      expect(
+        backend.value('results', 7, 'url'),
+        'http://user:pass@v.hersav.me/detail/7',
+      );
+      // 别家域名与磁力一字不动。
+      expect(
+        backend.value('results', 2, 'video_url'),
+        'https://cdn.example.net/v/2.m3u8',
+      );
+      expect(
+        backend.value('videos', 1, 'm3u8_url'),
+        'https://cdn.example.net/v/9.m3u8',
+      );
+      expect(
+        backend.value('results', 2, 'magnet_list'),
+        'magnet:?xt=urn:btih:abc',
+      );
+    });
+
+    test('换完再换：needed=false、不备份不动笔', () async {
+      const rewriter = ActressDbLinkRewriter();
+      await rewriter.swapWhosLegacyHost(
+        dbPath: dbFile.path,
+        newHostInput: 'v.hersav.me',
+      );
+      final bakCount = tempDir
+          .listSync()
+          .where((f) => f.path.contains('.bak'))
+          .length;
+      final second = await rewriter.swapWhosLegacyHost(
+        dbPath: dbFile.path,
+        newHostInput: 'other.example.com',
+      );
+      expect(second.needed, isFalse);
+      expect(second.totalChanged, 0);
+      expect(second.backupPath, isNull);
+      expect(
+        tempDir.listSync().where((f) => f.path.contains('.bak')).length,
+        bakCount,
+      );
+    });
+
+    test('点名别家域名：数据层中文拒绝、一行不动、不备份', () async {
+      await expectLater(
+        const ActressDbLinkRewriter().swapHost(
+          dbPath: dbFile.path,
+          oldHost: 'cdn.example.net',
+          newHostInput: 'v.hersav.me',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('只换'),
+          ),
+        ),
+      );
+      expect(
+        backend.value('results', 2, 'video_url'),
+        'https://cdn.example.net/v/2.m3u8',
+      );
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v-proxy.imgcaches.cc/detail/1',
+      );
+      expect(
+        tempDir.listSync().where((f) => f.path.contains('.bak')),
+        isEmpty,
+      );
+    });
+
+    test('新域名非法/与旧同名：抛中文 FormatException、不动笔', () async {
+      const rewriter = ActressDbLinkRewriter();
+      await expectLater(
+        rewriter.swapWhosLegacyHost(
+          dbPath: dbFile.path,
+          newHostInput: 'not a domain',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        rewriter.swapWhosLegacyHost(
+          dbPath: dbFile.path,
+          newHostInput: kWhosLegacyLinkHost,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v-proxy.imgcaches.cc/detail/1',
+      );
+    });
+  });
+
+  group('管理页接线（换域名弹窗）', () {
+    late Directory tempDir;
+    late Directory storeDir;
+    late File libFile;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      tempDir = Directory.systemTemp.createTempSync('host_swap_page_');
+      storeDir = Directory('${tempDir.path}/store')..createSync();
+      libFile = File('${tempDir.path}/全球丽影库.db')
+        ..writeAsBytesSync(List.filled(128, 3));
+      File('${storeDir.path}/mounted_libraries.json').writeAsStringSync(
+        jsonEncode([
+          {'p': libFile.path, 'n': '全球丽影库.db', 's': 128, 'at': 1},
+        ]),
+      );
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    Future<void> pumpPage(
+      WidgetTester tester, {
+      required Future<List<LinkDomainStat>> Function(String) scanner,
+      Future<LinkHostSwapOutcome> Function({
+        required String dbPath,
+        required String newHostInput,
+      })? runner,
+    }) async {
+      tester.view.physicalSize = const Size(800, 2800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final externalDb = File('${tempDir.path}/external.db')
+        ..writeAsStringSync('EXTDB');
+      final importedDb = File('${tempDir.path}/imported.db')
+        ..writeAsStringSync('IMPDB');
+      final source = ActressDbSource(
+        externalPath: () async => externalDb.path,
+        importedPath: () async => importedDb.path,
+        worksCounter: (_) async => 42,
+        isIOS: () => false,
+      );
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ActressDbManagePage(
+              source: source,
+              importService: ActressDbImportService(
+                source: source,
+                dbValidator: (_) async =>
+                    const ActressDbValidation(ok: true, works: 1),
+                dbVersionChecker: (_) async => (
+                  info: const ActressLibraryVersionInfo(
+                    format: 'actress_library',
+                    formatVersion: '1',
+                    coreVersion: '2026.11.27',
+                    libraryVersion: '20261127v5',
+                  ),
+                  error: null,
+                ),
+              ),
+              magnetLibrariesLoader: () async => [],
+              mountStore: MountedLibraryStore(
+                directoryResolver: () async => storeDir,
+              ),
+              onLibraryChanged: () async {},
+              linkRewriteScanner: scanner,
+              linkRewriteFormatProbe: (_) async => '爬虫成果库',
+              linkRewriteRunner: runner,
+            ),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      });
+      await tester.pump();
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (find
+            .byKey(ValueKey('mount-rewrite-host-${libFile.path}'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+    }
+
+    testWidgets('有老域名：别家只展示、默认新域名、换完不关窗出按列结果并重盘', (
+      tester,
+    ) async {
+      var scanCalls = 0;
+      await pumpPage(
+        tester,
+        scanner: (_) async {
+          scanCalls++;
+          if (scanCalls == 1) {
+            return const [
+              LinkDomainStat(
+                host: kWhosLegacyLinkHost,
+                rowsByColumn: {'results.url': 10, 'results.video_url': 8},
+              ),
+              LinkDomainStat(
+                host: 'streamfastpro.example.com',
+                rowsByColumn: {'videos.m3u8_url': 99},
+              ),
+            ];
+          }
+          return const [
+            LinkDomainStat(
+              host: kWhosCurrentLinkHost,
+              rowsByColumn: {'results.url': 10, 'results.video_url': 8},
+            ),
+            LinkDomainStat(
+              host: 'streamfastpro.example.com',
+              rowsByColumn: {'videos.m3u8_url': 99},
+            ),
+          ];
+        },
+        runner: ({required dbPath, required newHostInput}) async =>
+            const LinkHostSwapOutcome(
+              oldHost: kWhosLegacyLinkHost,
+              newHost: kWhosCurrentLinkHost,
+              changedByColumn: {'results.url': 10, 'results.video_url': 8},
+              backupPath: '/tmp/lib.db.bak',
+              needed: true,
+            ),
+      );
+      final button = find.byKey(
+        ValueKey('mount-rewrite-host-${libFile.path}'),
+      );
+      expect(button, findsOneWidget);
+      await tester.scrollUntilVisible(button, 200);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      // 别家域名只展示、老域名在列、新域名默认 v.hersav.me。
+      expect(find.text('streamfastpro.example.com'), findsOneWidget);
+      expect(find.text('别家来源，不换'), findsOneWidget);
+      expect(find.text("who's 老域名，可换"), findsOneWidget);
+      expect(find.text(kWhosLegacyLinkHost), findsWidgets);
+      final input = tester.widget<TextField>(
+        find.byKey(const ValueKey('link-rewrite-input')),
+      );
+      expect(input.controller!.text, kWhosCurrentLinkHost);
+
+      await tester.tap(find.byKey(const ValueKey('link-rewrite-confirm')));
+      await tester.pumpAndSettle();
+
+      // 弹窗没关、结果按列报数、清单已就地重盘（老域名消失）。
+      expect(find.byKey(const ValueKey('link-rewrite-result')), findsOneWidget);
+      expect(find.textContaining('共改 18 行'), findsOneWidget);
+      expect(find.textContaining('results.url 10 行'), findsOneWidget);
+      expect(scanCalls, 2);
+      expect(find.text(kWhosCurrentLinkHost), findsWidgets);
+    });
+
+    testWidgets('没有老域名：明示不用换、没有执行钮', (tester) async {
+      await pumpPage(
+        tester,
+        scanner: (_) async => const [
+          LinkDomainStat(
+            host: 'streamfastpro.example.com',
+            rowsByColumn: {'videos.m3u8_url': 99},
+          ),
+        ],
+      );
+      final button = find.byKey(
+        ValueKey('mount-rewrite-host-${libFile.path}'),
+      );
+      await tester.scrollUntilVisible(button, 200);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('link-rewrite-not-needed')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('link-rewrite-confirm')), findsNothing);
+      expect(find.byKey(const ValueKey('link-rewrite-input')), findsNothing);
+    });
+
+    testWidgets('导入库卡也有入口、能打开弹窗', (tester) async {
+      await pumpPage(
+        tester,
+        scanner: (_) async => const [
+          LinkDomainStat(
+            host: kWhosLegacyLinkHost,
+            rowsByColumn: {'videos.pic_url': 3},
+          ),
+        ],
+      );
+      final button = find.byKey(
+        const ValueKey('dual-rewrite-host-imported'),
+      );
+      expect(button, findsOneWidget);
+      await tester.scrollUntilVisible(button, 200);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('link-rewrite-input')), findsOneWidget);
+    });
+  });
+}
+
+/// 假 sqflite 后端：在内存行集上执行引擎发出的 SQL 形状
+/// （sqlite_master/PRAGMA 指纹、分批 SELECT rowid+列、
+/// 按 rowid UPDATE）。形状对不上回空/0，测试会以计数不符
+/// 暴露，不假绿。
+class _SwapFakeBackend {
+  _SwapFakeBackend() {
+    tables = {
+      'results': _Table(
+        ['id', 'url', 'title', 'fanhao', 'magnet_list', 'video_url'],
+        [
+          {
+            'id': 1,
+            'url': 'https://v-proxy.imgcaches.cc/detail/1',
+            'title': 't1',
+            'fanhao': 'ABC-001',
+            'magnet_list': '[]',
+            'video_url': 'https://v-proxy.imgcaches.cc/v/1.m3u8',
+          },
+          {
+            'id': 2,
+            'url': 'https://v-proxy.imgcaches.cc/detail/2',
+            'title': 't2',
+            'fanhao': 'ABC-002',
+            'magnet_list': 'magnet:?xt=urn:btih:abc',
+            'video_url': 'https://cdn.example.net/v/2.m3u8',
+          },
+          {'id': 3, 'url': '', 'title': 't3', 'fanhao': '', 'magnet_list': null, 'video_url': null},
+          // 变体形态行（用户实测残留的根因形态）：大写 host、
+          // 域名后带空格、无路径整段域名、userinfo＋老端口。
+          {
+            'id': 4,
+            'url': 'HTTPS://V-PROXY.IMGCACHES.CC/detail/4',
+            'title': 't4',
+            'fanhao': 'ABC-004',
+            'magnet_list': '[]',
+            'video_url': null,
+          },
+          {
+            'id': 5,
+            'url': '',
+            'title': 't5',
+            'fanhao': 'ABC-005',
+            'magnet_list': '[]',
+            'video_url': 'https://v-proxy.imgcaches.cc /v/5.m3u8',
+          },
+          {
+            'id': 6,
+            'url': 'https://v-proxy.imgcaches.cc',
+            'title': 't6',
+            'fanhao': 'ABC-006',
+            'magnet_list': '[]',
+            'video_url': null,
+          },
+          {
+            'id': 7,
+            'url': 'http://user:pass@v-proxy.imgcaches.cc:8443/detail/7',
+            'title': 't7',
+            'fanhao': 'ABC-007',
+            'magnet_list': '[]',
+            'video_url': null,
+          },
+        ],
+      ),
+      'videos': _Table(
+        ['vod_id', 'pic_url', 'm3u8_url'],
+        [
+          {
+            'vod_id': 'v1',
+            'pic_url': 'https://v-proxy.imgcaches.cc/pic/1.jpg',
+            'm3u8_url': 'https://cdn.example.net/v/9.m3u8',
+          },
+        ],
+      ),
+      'actresses': _Table(
+        ['cate_id', 'avatar'],
+        [
+          {'cate_id': 'a1', 'avatar': 'https://v-proxy.imgcaches.cc/avatar/1.jpg'},
+        ],
+      ),
+    };
+  }
+
+  late final Map<String, _Table> tables;
+
+  Object? value(String table, int rowIndex, String column) =>
+      tables[table]!.rows[rowIndex - 1][column];
+
+  Future<dynamic> invoke(String method, [Object? arguments]) async {
+    final args = (arguments as Map?)?.cast<String, Object?>() ?? const {};
+    switch (method) {
+      case 'openDatabase':
+        return 1;
+      case 'closeDatabase':
+        return null;
+      case 'query':
+        final sql = (args['sql'] as String?) ?? '';
+        final sqlArgs = (args['arguments'] as List?)?.cast<Object?>() ?? [];
+        return _respond(sql, sqlArgs);
+      case 'update':
+        final sql = (args['sql'] as String?) ?? '';
+        final sqlArgs = (args['arguments'] as List?)?.cast<Object?>() ?? [];
+        final match = RegExp(
+          r'UPDATE "([^"]+)" SET "([^"]+)" = \? WHERE rowid = \?',
+        ).firstMatch(sql);
+        if (match == null || sqlArgs.length < 2) return 0;
+        final table = tables[match.group(1)!];
+        if (table == null) return 0;
+        final rid = (sqlArgs[1] as num).toInt();
+        for (final row in table.rows) {
+          if (row['__rid'] == rid) {
+            row[match.group(2)!] = sqlArgs[0];
+            return 1;
+          }
+        }
+        return 0;
+      case 'execute':
+      case 'insert':
+        return null;
+      case 'batch':
+        return const [];
+      case 'getDatabasesPath':
+        return Directory.systemTemp.path;
+      case 'databaseExists':
+        return true;
+      default:
+        return null;
+    }
+  }
+
+  List<Map<String, Object?>> _respond(String sql, List<Object?> args) {
+    final upper = sql.toUpperCase();
+    if (upper.contains('SQLITE_MASTER')) {
+      if (upper.contains('COUNT(')) {
+        return [
+          {'COUNT(*)': tables.length},
+        ];
+      }
+      final names = tables.keys.toList()..sort();
+      return [
+        for (final name in names) {'name': name},
+      ];
+    }
+    if (upper.startsWith('PRAGMA')) {
+      final table = RegExp(r'"([^"]+)"').firstMatch(sql)?.group(1) ?? '';
+      return [
+        for (final col in tables[table]?.columns ?? const <String>[])
+          {'name': col, 'pk': 0, 'type': 'TEXT'},
+      ];
+    }
+    // 引擎分批扫/改：SELECT rowid AS __rid, "col" AS __v FROM "t" …
+    final select = RegExp(
+      r'SELECT rowid AS __rid, "([^"]+)" AS __v FROM "([^"]+)"',
+    ).firstMatch(sql);
+    if (select != null) {
+      final column = select.group(1)!;
+      final table = tables[select.group(2)!];
+      if (table == null) return const [];
+      final lastRowId = args.isNotEmpty ? (args[0] as num).toInt() : 0;
+      final limit = args.length > 1 ? (args[1] as num).toInt() : 2000;
+      final matched = [
+        for (final row in table.rows)
+          if ((row['__rid'] as int) > lastRowId &&
+              (row[column]?.toString() ?? '').contains('://'))
+            {'__rid': row['__rid'], '__v': row[column]},
+      ]..sort((a, b) => (a['__rid'] as int).compareTo(b['__rid'] as int));
+      return matched.take(limit).toList();
+    }
+    return const [];
+  }
+}
+
+class _Table {
+  _Table(this.columns, List<Map<String, Object?>> rows)
+    : rows = [
+        for (var i = 0; i < rows.length; i++) {'__rid': i + 1, ...rows[i]},
+      ];
+
+  final List<String> columns;
+  final List<Map<String, Object?>> rows;
+}

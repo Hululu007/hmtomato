@@ -12,6 +12,7 @@ import '../services/site_library.dart';
 import '../services/sql_text_stream.dart';
 import 'actress_database.dart';
 import 'actress_db_import.dart';
+import 'actress_db_link_rewrite.dart';
 import 'actress_db_source.dart';
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
@@ -72,6 +73,9 @@ class ActressDbManagePage extends StatefulWidget {
     this.store,
     this.mountStore,
     this.mountFilePicker,
+    this.linkRewriteScanner,
+    this.linkRewriteFormatProbe,
+    this.linkRewriteRunner,
   });
 
   /// 来源层（测试注入假件；默认单例）。
@@ -110,6 +114,21 @@ class ActressDbManagePage extends StatefulWidget {
   /// 挂载选文件（测试注入；默认 SAF 原生选文件＋流式拷贝，
   /// 回本地路径）。
   final Future<String?> Function()? mountFilePicker;
+
+  // —— 更换播放源码链接（一键换域名）接缝 ——
+  /// 域名盘点（测试注入假件；默认真引擎只读扫库）。
+  final Future<List<LinkDomainStat>> Function(String path)?
+      linkRewriteScanner;
+
+  /// 库格式名探测（测试注入假件；默认真探测）。
+  final Future<String> Function(String path)? linkRewriteFormatProbe;
+
+  /// 换域名执行（测试注入假件；默认真引擎：先备份、单事务
+  /// 只换 who's 老域名）。
+  final Future<LinkHostSwapOutcome> Function({
+    required String dbPath,
+    required String newHostInput,
+  })? linkRewriteRunner;
 
   @override
   State<ActressDbManagePage> createState() => _ActressDbManagePageState();
@@ -365,6 +384,58 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     await _refreshMounts();
   }
 
+  /// 更换播放源码链接（一键换域名，2026-12-05 用户令）：
+  /// 弹窗里盘点这份库的全部链接域名，只给 who's 老域名
+  /// v-proxy.imgcaches.cc 一个替换入口（其他域名只展示、
+  /// 一字不动），执行走引擎（先备份、单事务、按列报数）。
+  /// 挂载库与导入库共用；外置库是导入来源、本页不写它，
+  /// 不给入口。
+  Future<void> _showLinkRewrite({
+    required String name,
+    required String dbPath,
+    required bool isImported,
+  }) async {
+    if (!File(dbPath).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('文件找不到了，没法换域名：$name')),
+      );
+      return;
+    }
+    LinkHostSwapOutcome? lastOutcome;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _HostSwapDialog(
+        libraryName: name,
+        dbPath: dbPath,
+        scanner: widget.linkRewriteScanner ??
+            const ActressDbLinkRewriter().scanByPath,
+        formatProbe: widget.linkRewriteFormatProbe ??
+            probeLinkDbFormatName,
+        onRun: widget.linkRewriteRunner ??
+            const ActressDbLinkRewriter().swapWhosLegacyHost,
+        onSwapped: (outcome) => lastOutcome = outcome,
+      ),
+    );
+    if (!mounted) return;
+    final outcome = lastOutcome;
+    if (outcome == null) return;
+    setState(() {
+      _localMessage = '「$name」已更换播放源码链接：'
+          '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
+          '共改 ${outcome.totalChanged} 行；'
+          '原库备份在 ${outcome.backupPath}';
+      _localError = null;
+    });
+    if (isImported) {
+      // 导入库文件已变：让读库层按新文件重读（文件戳变了，
+      // 强制重读一次最稳）。
+      await _notifyLibraryChanged();
+      await _refresh();
+    } else {
+      await _refreshMounts();
+    }
+  }
+
   Future<void> _unmountEntry(MountedLibraryEntry entry) async {
     if (_mountBusy) return;
     setState(() => _mountBusy = true);
@@ -443,6 +514,22 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                       '${entry.name}${sizeText(entry.sizeBytes)}',
                       style: const TextStyle(color: Neon.cyan, fontSize: 13),
                     ),
+                  ),
+                ),
+                TextButton(
+                  key: ValueKey('mount-rewrite-host-${entry.path}'),
+                  onPressed: _mountBusy
+                      ? null
+                      : () => unawaited(
+                          _showLinkRewrite(
+                            name: entry.name,
+                            dbPath: entry.path,
+                            isImported: false,
+                          ),
+                        ),
+                  child: const Text(
+                    '更换播放源码链接',
+                    style: TextStyle(fontSize: 12),
                   ),
                 ),
                 TextButton(
@@ -1389,6 +1476,20 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                     style: TextStyle(color: Neon.pink),
                   ),
                 ),
+              if (slot == ActressDbSlot.imported &&
+                  info.exists &&
+                  info.dbPath.isNotEmpty)
+                OutlinedButton(
+                  key: const ValueKey('dual-rewrite-host-imported'),
+                  onPressed: () => unawaited(
+                    _showLinkRewrite(
+                      name: title,
+                      dbPath: info.dbPath,
+                      isImported: true,
+                    ),
+                  ),
+                  child: const Text('更换播放源码链接'),
+                ),
               if (slot == ActressDbSlot.external && Platform.isAndroid) ...[
                 OutlinedButton(
                   key: const ValueKey('dual-grant-folder'),
@@ -1471,5 +1572,316 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     String two(int v) => v.toString().padLeft(2, '0');
     return '${time.year}-${two(time.month)}-${two(time.day)} '
         '${two(time.hour)}:${two(time.minute)}';
+  }
+}
+
+/// 「更换播放源码链接」弹窗（2026-12-05 用户定版口径）：
+///
+/// - 打开先盘点这份库的全部链接域名，逐个域名列「共 N 条
+///   ＋分布在哪些字段、各字段多少条」，全部只展示；
+/// - 只有 who's 老域名 [kWhosLegacyLinkHost] 给替换入口
+///   （从根上杜绝误伤别家 CDN）；没有它就明示「这个库不用
+///   换」，没有输入框也没有执行钮；
+/// - 新域名默认填在线库现用 [kWhosCurrentLinkHost]，可改；
+/// - 换完**不关窗**：结果只报这次换的域名与各字段条数，
+///   域名清单就地重新盘点刷新（老域名消失、新域名出现）。
+class _HostSwapDialog extends StatefulWidget {
+  const _HostSwapDialog({
+    required this.libraryName,
+    required this.dbPath,
+    required this.scanner,
+    required this.formatProbe,
+    required this.onRun,
+    required this.onSwapped,
+  });
+
+  final String libraryName;
+  final String dbPath;
+  final Future<List<LinkDomainStat>> Function(String path) scanner;
+  final Future<String> Function(String path) formatProbe;
+  final Future<LinkHostSwapOutcome> Function({
+    required String dbPath,
+    required String newHostInput,
+  }) onRun;
+  final void Function(LinkHostSwapOutcome outcome) onSwapped;
+
+  @override
+  State<_HostSwapDialog> createState() => _HostSwapDialogState();
+}
+
+class _HostSwapDialogState extends State<_HostSwapDialog> {
+  final _controller = TextEditingController(text: kWhosCurrentLinkHost);
+  List<LinkDomainStat>? _inventory;
+  String? _formatName;
+  String? _scanError;
+  String? _runError;
+  LinkHostSwapOutcome? _lastOutcome;
+  var _scanning = true;
+  var _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_rescan());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _rescan() async {
+    setState(() {
+      _scanning = true;
+      _scanError = null;
+    });
+    try {
+      final results = await Future.wait([
+        widget.scanner(widget.dbPath),
+        widget.formatProbe(widget.dbPath),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _inventory = results[0] as List<LinkDomainStat>;
+        _formatName = results[1] as String;
+        _scanning = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _scanning = false;
+        _scanError = '盘点失败：${importFailureZh(e)}';
+      });
+    }
+  }
+
+  LinkDomainStat? get _legacyStat {
+    for (final stat in _inventory ?? const <LinkDomainStat>[]) {
+      if (stat.host == kWhosLegacyLinkHost) return stat;
+    }
+    return null;
+  }
+
+  Future<void> _run() async {
+    final parsed = parseNewHostInput(_controller.text);
+    if (parsed == null) {
+      setState(() {
+        _runError = '新域名不对：填域名本身就行（如 $kWhosCurrentLinkHost），'
+            '也可以粘完整地址、只取域名部分';
+      });
+      return;
+    }
+    if (parsed == kWhosLegacyLinkHost) {
+      setState(() {
+        _runError = '新域名和旧域名一样，不用换';
+      });
+      return;
+    }
+    setState(() {
+      _running = true;
+      _runError = null;
+    });
+    try {
+      final outcome = await widget.onRun(
+        dbPath: widget.dbPath,
+        newHostInput: _controller.text,
+      );
+      if (!mounted) return;
+      widget.onSwapped(outcome);
+      setState(() {
+        _running = false;
+        _lastOutcome = outcome;
+      });
+      // 换完不关窗：清单就地重新盘点（老域名应已消失）。
+      await _rescan();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _runError = '更换失败，原库没有改动：${importFailureZh(e)}';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final legacy = _legacyStat;
+    return XpAlertDialog(
+      backgroundColor: Neon.surface,
+      title: const Text(
+        '更换播放源码链接',
+        style: TextStyle(color: Neon.text),
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 460),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '库：${widget.libraryName}'
+                '${_formatName == null ? '' : '（$_formatName）'}',
+                style: const TextStyle(color: Neon.textDim, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              if (_scanning)
+                const Text(
+                  '正在盘点这个库里的链接域名…',
+                  key: ValueKey('link-rewrite-scanning'),
+                  style: TextStyle(color: Neon.textDim, fontSize: 13),
+                )
+              else if (_scanError != null)
+                Text(
+                  _scanError!,
+                  key: const ValueKey('link-rewrite-scan-error'),
+                  style: const TextStyle(color: Neon.pink, fontSize: 13),
+                )
+              else ...[
+                if ((_inventory ?? const []).isEmpty)
+                  const Text(
+                    '这个库里没有找到 http(s) 链接，不用换。',
+                    key: ValueKey('link-rewrite-no-links'),
+                    style: TextStyle(color: Neon.textDim, fontSize: 13),
+                  )
+                else ...[
+                  const Text(
+                    '库里的链接域名（只展示，不会动它们）：',
+                    style: TextStyle(color: Neon.textDim, fontSize: 12),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final stat in _inventory!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  stat.host,
+                                  style: TextStyle(
+                                    color: stat.host == kWhosLegacyLinkHost
+                                        ? Neon.cyan
+                                        : Neon.text,
+                                    fontSize: 13,
+                                    fontWeight:
+                                        stat.host == kWhosLegacyLinkHost
+                                        ? FontWeight.w700
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                              ),
+                              if (stat.host == kWhosLegacyLinkHost)
+                                const Text(
+                                  "who's 老域名，可换",
+                                  style: TextStyle(
+                                    color: Neon.cyan,
+                                    fontSize: 11,
+                                  ),
+                                )
+                              else
+                                const Text(
+                                  '别家来源，不换',
+                                  style: TextStyle(
+                                    color: Neon.textDim,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '共 ${stat.totalRows} 条',
+                                style: const TextStyle(
+                                  color: Neon.textDim,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            stat.rowsByColumn.entries
+                                .map((e) => '${e.key} ${e.value} 条')
+                                .join(' · '),
+                            style: const TextStyle(
+                              color: Neon.textFaint,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                if (legacy == null && (_inventory ?? const []).isNotEmpty)
+                  const Text(
+                    '这个库不用换：没有 who\'s 老域名 '
+                    '$kWhosLegacyLinkHost 的链接。',
+                    key: ValueKey('link-rewrite-not-needed'),
+                    style: TextStyle(color: Neon.textDim, fontSize: 13),
+                  ),
+                if (legacy != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '只换 who\'s 老域名 $kWhosLegacyLinkHost'
+                    '（共 ${legacy.totalRows} 条，分布在 '
+                    '${legacy.rowsByColumn.length} 个字段），'
+                    '其他域名一字不动。执行前会先把原库备份成'
+                    '同目录的 .bak 文件，改坏了能还原。',
+                    style: const TextStyle(
+                      color: Neon.textDim,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('link-rewrite-input'),
+                    controller: _controller,
+                    enabled: !_running,
+                    style: const TextStyle(color: Neon.text),
+                    decoration: const InputDecoration(
+                      labelText: '新域名',
+                      hintText: '如 $kWhosCurrentLinkHost',
+                    ),
+                  ),
+                ],
+                if (_lastOutcome != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '已把 ${_lastOutcome!.oldHost} 换成 '
+                    '${_lastOutcome!.newHost}：共改 '
+                    '${_lastOutcome!.totalChanged} 行'
+                    '（${_lastOutcome!.changedByColumn.entries.map((e) => '${e.key} ${e.value} 行').join('、')}）。'
+                    '原库备份在 ${_lastOutcome!.backupPath}',
+                    key: const ValueKey('link-rewrite-result'),
+                    style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                  ),
+                ],
+                if (_runError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _runError!,
+                    key: const ValueKey('link-rewrite-error'),
+                    style: const TextStyle(color: Neon.pink, fontSize: 12),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _running ? null : () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+        if (!_scanning && _scanError == null && legacy != null)
+          TextButton(
+            key: const ValueKey('link-rewrite-confirm'),
+            onPressed: _running ? null : _run,
+            child: Text(_running ? '更换中…' : '更换'),
+          ),
+      ],
+    );
   }
 }
