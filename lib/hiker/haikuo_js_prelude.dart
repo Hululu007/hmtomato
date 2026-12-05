@@ -296,9 +296,9 @@ function __hkSubstituteFetchUrl(url) {
   out = out.replace(/fypage@(-?\d+)(?!@)/g, function (m, off) { return String(page + Number(off)); });
   out = out.replace(/\bfypage\b/g, String(page));
   out = out.replace(/\bfyclass\b/g, String(ctx.cls || ''));
-  out = out.replace(/\bfyarea\b/g, '');
-  out = out.replace(/\bfyyear\b/g, '');
-  out = out.replace(/\bfysort\b/g, '');
+  out = out.replace(/\bfyarea\b/g, String(ctx.area || ''));
+  out = out.replace(/\bfyyear\b/g, String(ctx.year || ''));
+  out = out.replace(/\bfysort\b/g, String(ctx.sort || ''));
   out = out.replace(/fyAll/g, String(ctx.cls || ''));
   out = out.replace(/%%/g, '**');
   if (out.indexOf('**') >= 0) out = out.split('**').join(String(ctx.keyword || ''));
@@ -499,13 +499,612 @@ $.type = function (value) {
 };
 $.exports = {};
 $.importParam = '';
+// require：先查规则自带的 pages 子页（三期零回落：子页框架型的引擎/
+// UI 库都在 pages 里，如瓜子影视的 gz/uir；二期把 path 当 URL 拉必然
+// 失败、整站被挡）。本地没有才退回远程拉取（老规则的远程子页）。
 $.require = function (path) {
-  var code = __HK_NATIVE.fetch(__hkSubstituteFetchUrl(String(path || '')));
+  var p = String(path || '');
+  var local = null;
+  if (typeof __HK_PAGES === 'object' && __HK_PAGES) {
+    if (__HK_PAGES[p] !== undefined) local = __HK_PAGES[p];
+    else {
+      var short = p.replace(/^hiker:\/\/page\//, '').replace(/^\//, '');
+      if (__HK_PAGES[short] !== undefined) local = __HK_PAGES[short];
+    }
+  }
   var prev = $.exports;
   $.exports = {};
-  try { (0, eval)(String(code || '')); } finally { var out = $.exports; $.exports = prev; }
+  try {
+    if (local !== null) {
+      var code = String(local);
+      if (code.indexOf('js:') === 0) code = code.substring(3);
+      (0, eval)(code);
+    } else {
+      var remote = __HK_NATIVE.fetch(__hkSubstituteFetchUrl(p));
+      (0, eval)(String(remote || ''));
+    }
+  } finally { var out = $.exports; $.exports = prev; }
   return out;
 };
+
+// ---------- 宿主杂项（三期补面） ----------
+// getParam：从 MY_URL 的查询串取参数（pages 小程序与详情代码常用）。
+function getParam(key, fallback) {
+  try {
+    var url = String(typeof MY_URL !== 'undefined' ? MY_URL : '');
+    var q = url.indexOf('?');
+    if (q >= 0) {
+      var pairs = url.substring(q + 1).split('&');
+      for (var i = 0; i < pairs.length; i++) {
+        var eq = pairs[i].indexOf('=');
+        var k = eq >= 0 ? pairs[i].substring(0, eq) : pairs[i];
+        if (decodeURIComponent(k) === String(key)) {
+          return eq >= 0
+              ? decodeURIComponent(pairs[i].substring(eq + 1))
+              : '';
+        }
+      }
+    }
+  } catch (e) {}
+  return fallback === undefined ? '' : fallback;
+}
+// setItem/getItem：规则级持久键值，走 vars 仓落盘（'__hk_item__' 前缀
+// 与规则 putVar 的键空间隔开，避免互相踩）。
+function setItem(key, value) {
+  __HK_VARS['__hk_item__' + String(key)] = value == null ? '' : String(value);
+}
+function getItem(key, fallback) {
+  var k = '__hk_item__' + String(key);
+  if (Object.prototype.hasOwnProperty.call(__HK_VARS, k)) {
+    return __HK_VARS[k];
+  }
+  return fallback === undefined ? '' : fallback;
+}
+function getIP() { return ''; }
+
+// ---------- 选择器链声明式求值（三期） ----------
+// 语义对位一期运行时的 evalDeclarative：`list;name&&chain...` 分段、
+// 字段命名/位置映射、`.js:` 后处理；取值走原生 pdfa/pd 桥（CatVod
+// 约定：pdfa 回元素外层 HTML 的 JSON 数组串，pd 按链尾取文本/属性）。
+var __HK_HTML_TAGS = {
+  a: 1, div: 1, span: 1, li: 1, ul: 1, ol: 1, img: 1, p: 1, h1: 1, h2: 1,
+  h3: 1, h4: 1, h5: 1, h6: 1, body: 1, html: 1, section: 1, article: 1,
+  dl: 1, dt: 1, dd: 1, table: 1, tr: 1, td: 1, th: 1, form: 1, input: 1,
+  button: 1, i: 1, b: 1, em: 1, strong: 1, small: 1, figure: 1,
+  figcaption: 1, header: 1, footer: 1, nav: 1, main: 1, video: 1,
+  source: 1, script: 1, style: 1, title: 1, meta: 1, link: 1
+};
+function __hkChainTail(chain) {
+  var parts = String(chain || '').split('&&')
+      .map(function (x) { return x.trim(); })
+      .filter(function (x) { return x !== ''; });
+  if (parts.length > 1) {
+    var last = parts[parts.length - 1];
+    if (last === 'Text' || last === 'Html' || last === 'OuterHtml') {
+      return last;
+    }
+    if (/^[A-Za-z_][\w:.-]*$/.test(last) && !__HK_HTML_TAGS[last.toLowerCase()]) {
+      return last;
+    }
+  }
+  return '';
+}
+function __hkNativePdfa(html, chain) {
+  try {
+    var raw = pdfa(html, chain);
+    if (typeof raw === 'string') {
+      var parsed = JSON.parse(raw || '[]');
+      return parsed instanceof Array ? parsed : [];
+    }
+    return raw instanceof Array ? raw : [];
+  } catch (e) { return []; }
+}
+function __hkNativePd(html, chain) {
+  try {
+    var v = pd(html, chain);
+    return v == null ? '' : String(v);
+  } catch (e) { return ''; }
+}
+function __hkResolveUrl(base, ref) {
+  ref = String(ref || '').trim();
+  if (!ref) return ref;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.indexOf('//') === 0) return ref;
+  var m = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)([^?#]*)/i.exec(String(base || ''));
+  if (!m) return ref;
+  var origin = m[1];
+  var path = m[2] || '/';
+  if (ref.charAt(0) === '/') return origin + ref;
+  if (ref.charAt(0) === '?' || ref.charAt(0) === '#') return origin + path + ref;
+  var dir = path.substring(0, path.lastIndexOf('/') + 1);
+  var segs = (dir + ref).split('/');
+  var out = [];
+  for (var i = 0; i < segs.length; i++) {
+    if (segs[i] === '.') continue;
+    if (segs[i] === '..') { out.pop(); continue; }
+    out.push(segs[i]);
+  }
+  return origin + out.join('/');
+}
+// 返回字段对象数组；detailMode 时带 url 的条目补 text_2 集型，
+// 让壳详情映射把它们认作选集（声明式详情链的标准形态就是集列表）。
+// 字段名白名单与位置表与一期运行时 evalDeclarative 逐字对位
+// （DECL_FIELD_NAMES / DECL_POSITIONAL）：段首在白名单里才算
+// 命名字段并从链里摘掉，否则整段是选择器链、名按段序取。
+var __HK_DECL_FIELDS = {
+  title: 'title', pic: 'pic', pic_url: 'pic', img: 'pic',
+  cover: 'pic', desc: 'desc', remarks: 'desc', note: 'desc',
+  url: 'url', link: 'url', content: 'content',
+  col_type: 'col_type', coltype: 'col_type'
+};
+var __HK_DECL_POSITIONAL = ['', 'title', 'pic', 'desc', 'url', 'content', 'col_type'];
+function __hkEvalDeclarative(html, ruleText, detailMode) {
+  var text = String(ruleText || '').trim();
+  if (!text || text === '*') return [];
+  var segments = text.split(';');
+  var listChain = segments[0].trim();
+  var nodes = (listChain === '' || listChain === '*')
+    ? [html]
+    : (__hkNativePdfa(html, listChain) || []);
+  if (segments.length === 1) {
+    // 只有一条链：整页取值算一个条目（一期运行时同语义）。
+    var single = nodes.length ? __hkNativePd(html, listChain) : '';
+    return single
+      ? [{ title: single, url: MY_URL, col_type: 'text_1' }]
+      : [];
+  }
+  var fields = [];
+  for (var s = 1; s < segments.length; s++) {
+    var seg = segments[s].trim();
+    if (!seg) continue;
+    var jsAt = seg.indexOf('.js:');
+    var transform = '';
+    var chainPart = seg;
+    if (jsAt >= 0) {
+      transform = seg.substring(jsAt + 4);
+      chainPart = seg.substring(0, jsAt);
+    }
+    var segParts = chainPart.split('&&')
+        .map(function (x) { return x.trim(); })
+        .filter(function (x) { return x !== ''; });
+    if (!segParts.length) continue;
+    var name = '';
+    if (segParts.length > 1) {
+      var mapped = __HK_DECL_FIELDS[segParts[0].toLowerCase()];
+      if (mapped) {
+        name = mapped;
+        segParts = segParts.slice(1);
+      }
+    }
+    if (!name) name = __HK_DECL_POSITIONAL[s] || '';
+    if (!name) continue;
+    fields.push({ name: name, chain: segParts.join('&&'), js: transform, raw: seg });
+  }
+  var items = [];
+  for (var n = 0; n < nodes.length; n++) {
+    var node = String(nodes[n]);
+    var item = {};
+    var anyValue = false;
+    for (var f = 0; f < fields.length; f++) {
+      var field = fields[f];
+      var value = __hkNativePd(node, field.chain);
+      value = value == null ? '' : String(value);
+      if (field.js) {
+        try {
+          value = String((0, eval)(
+              '(function(input){ ' + field.js + ' })')(value) || '');
+        } catch (e) { value = ''; }
+      }
+      if (value) anyValue = true;
+      if (field.name === 'pic') {
+        item.pic_url = __hkResolveUrl(MY_URL, value);
+        item.pic = item.pic_url;
+      } else if (field.name === 'url') {
+        item.url = field.raw === '*' ? MY_URL : __hkResolveUrl(MY_URL, value);
+      } else {
+        item[field.name] = value;
+      }
+    }
+    if (detailMode && item.url && !item.col_type) item.col_type = 'text_2';
+    if (anyValue || item.title || item.url) items.push(item);
+  }
+  return items;
+}
+function __hkRunDeclarative(ruleText, mode) {
+  var html = '';
+  try { html = String(fetch(MY_URL) || ''); } catch (e) { html = ''; }
+  setResult(__hkEvalDeclarative(html, ruleText, mode === 'detail'));
+}
+
+// ---------- link 型通用提取（三期） ----------
+// link 型规则只有一个网址：m3u 播放列表按频道出卡，普通网页按带图
+// 锚点出卡；详情在页内找媒体直链，找不到由壳客户端出中文降级说明。
+function __hkRunLinkPage(url) {
+  var text = '';
+  try { text = String(fetch(url) || ''); } catch (e) { text = ''; }
+  var items = [];
+  if (/^\s*#EXTM3U/.test(text)) {
+    var lines = text.split(/\r?\n/);
+    var pending = '';
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line.indexOf('#EXTINF:') === 0) {
+        var comma = line.lastIndexOf(',');
+        pending = comma >= 0 ? line.substring(comma + 1).trim() : '';
+      } else if (/^https?:\/\//i.test(line)) {
+        items.push({
+          title: pending || '频道', url: line, col_type: 'movie_1'
+        });
+        pending = '';
+      }
+    }
+    setResult(items);
+    return;
+  }
+  var anchors = __hkNativePdfa(text, 'a');
+  var seen = {};
+  for (var a = 0; a < anchors.length; a++) {
+    var frag = String(anchors[a]);
+    var hm = /href\s*=\s*"([^"]+)"/i.exec(frag) ||
+        /href\s*=\s*'([^']+)'/i.exec(frag);
+    if (!hm) continue;
+    var href = hm[1].trim();
+    if (!href || href.charAt(0) === '#' ||
+        /^javascript:/i.test(href)) continue;
+    var abs = __hkResolveUrl(url, href);
+    if (seen[abs]) continue;
+    seen[abs] = 1;
+    var im = /<img[^>]*\ssrc\s*=\s*"([^"]+)"/i.exec(frag) ||
+        /<img[^>]*\ssrc\s*=\s*'([^']+)'/i.exec(frag);
+    var pic = im ? __hkResolveUrl(url, im[1]) : '';
+    var title = frag.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!pic && !title) continue;
+    items.push({
+      title: title || '条目', pic: pic, url: abs, col_type: 'movie_3'
+    });
+  }
+  setResult(items);
+}
+function __hkRunLinkDetail(url) {
+  var text = '';
+  try { text = String(fetch(url) || ''); } catch (e) { text = ''; }
+  var found = [];
+  var seen = {};
+  var re = /https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/gi;
+  var m;
+  while ((m = re.exec(text)) !== null) {
+    if (seen[m[0]]) continue;
+    seen[m[0]] = 1;
+    found.push({
+      title: found.length ? '线路' + (found.length + 1) : '正片',
+      url: m[0],
+      col_type: 'text_2'
+    });
+  }
+  setResult(found);
+}
+// 播放页二次解析（同病自查批移交）：MacCMS 型规则的选集给的
+// 是播放页网址，真地址藏在播放页的 player_aaaa 配置里
+// （encrypt 0 明文、1 地址编码、2 base64）；没有 player_aaaa
+// 时退回页内媒体直链扫描。找到的地址回 setResult 一条，壳
+// 客户端再走一轮取址判定（直链/lazy/JSON 都认）。
+function __hkResolvePlayPage(url) {
+  var html = '';
+  try { html = String(fetch(url) || ''); } catch (e) { html = ''; }
+  var found = '';
+  var at = html.indexOf('player_aaaa');
+  if (at >= 0) {
+    var open = html.indexOf('{', at);
+    if (open >= 0) {
+      var depth = 0;
+      var end = -1;
+      for (var i = open; i < html.length; i++) {
+        var ch = html.charAt(i);
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) { end = i; break; }
+        }
+      }
+      if (end > open) {
+        try {
+          var cfg = JSON.parse(html.substring(open, end + 1));
+          var u = String(cfg.url || '');
+          if (u) {
+            if (cfg.encrypt === 1 || cfg.encrypt === '1') {
+              try { u = decodeURIComponent(u); } catch (e) {}
+            } else if (cfg.encrypt === 2 || cfg.encrypt === '2') {
+              u = __hkB64Decode(u);
+            }
+            found = u;
+          }
+        } catch (e) {}
+      }
+    }
+  }
+  if (!found) {
+    var m = /https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/i.exec(html);
+    if (m) found = m[0];
+  }
+  setResult(found ? [{ title: '正片', url: found, col_type: 'text_2' }] : []);
+}
+
+// ---------- Java 桥子集（三期） ----------
+// 市面规则（含瓜子影视签名链）在 QuickJS 里调 java/javax 做
+// AES/RSA/摘要：一期运行时有、二期垫片缺，三期按运行时同口径补：
+// 字节数组用普通 JS 数组（有符号字节，与规则的 _jbytes/_pbytes
+// 互转约定一致）；AES 走垫片已注入的 CryptoJS，RSA 用 BigInt
+// DER 解析 + PKCS#1 v1.5（与一期运行时垫片同实现口径）。
+function __hkJavaBytes(x) {
+  if (x == null) return [];
+  if (typeof x === 'string') return __hkUtf8Encode(x);
+  var out = [];
+  for (var i = 0; i < x.length; i++) out.push(x[i] & 255);
+  return out;
+}
+function __hkJavaSigned(bytes) {
+  var out = [];
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] & 255;
+    out.push(b >= 128 ? b - 256 : b);
+  }
+  return out;
+}
+function __hkUtf8Encode(s) {
+  var out = [];
+  s = String(s);
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 128) out.push(c);
+    else if (c < 2048) out.push(192 | (c >> 6), 128 | (c & 63));
+    else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      var cp = 0x10000 + ((c - 0xD800) << 10) + (s.charCodeAt(++i) - 0xDC00);
+      out.push(240 | (cp >> 18), 128 | ((cp >> 12) & 63),
+          128 | ((cp >> 6) & 63), 128 | (cp & 63));
+    } else {
+      out.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63));
+    }
+  }
+  return out;
+}
+function __hkWaFromBytes(bytes) {
+  return CryptoJS.enc.Hex.parse(__hkBytesToHex(bytes));
+}
+function __hkBytesFromWa(wa) {
+  var out = [];
+  var words = wa.words || [];
+  var sig = wa.sigBytes || 0;
+  for (var i = 0; i < sig; i++) {
+    out.push((words[i >>> 2] >>> (24 - (i % 4) * 8)) & 255);
+  }
+  return out;
+}
+function JavaSecretKeySpec(bytes, algo) {
+  this.keyBytes = __hkJavaBytes(bytes);
+  this.algorithm = String(algo || 'AES');
+}
+function JavaIvParameterSpec(bytes) { this.ivBytes = __hkJavaBytes(bytes); }
+function JavaMessageDigest(algo) {
+  this.algo = String(algo || '').toUpperCase().replace(/-/g, '');
+  this.buf = [];
+}
+JavaMessageDigest.getInstance = function (algo) {
+  return new JavaMessageDigest(algo);
+};
+JavaMessageDigest.prototype.update = function (data) {
+  var b = __hkJavaBytes(data);
+  for (var i = 0; i < b.length; i++) this.buf.push(b[i]);
+};
+JavaMessageDigest.prototype.digest = function (data) {
+  if (data !== undefined) this.update(data);
+  var bytes;
+  if (this.algo === 'MD5') bytes = __hkBytesFromWa(CryptoJS.MD5(__hkWaFromBytes(this.buf)));
+  else if (this.algo === 'SHA1' || this.algo === 'SHA') bytes = __hkBytesFromWa(CryptoJS.SHA1(__hkWaFromBytes(this.buf)));
+  else if (this.algo === 'SHA256') bytes = __hkBytesFromWa(CryptoJS.SHA256(__hkWaFromBytes(this.buf)));
+  else if (this.algo === 'SHA512') bytes = __hkBytesFromWa(CryptoJS.SHA512(__hkWaFromBytes(this.buf)));
+  else throw new Error('MessageDigest 不支持：' + this.algo);
+  this.buf = [];
+  return __hkJavaSigned(bytes);
+};
+JavaMessageDigest.prototype.reset = function () { this.buf = []; };
+function __hkDerTlv(bytes, off) {
+  var lenByte = bytes[off + 1];
+  var len = 0;
+  var head = 2;
+  if (lenByte < 0x80) { len = lenByte; }
+  else {
+    var n = lenByte & 0x7f;
+    head = 2 + n;
+    for (var i = 0; i < n; i++) len = len * 256 + bytes[off + 2 + i];
+  }
+  return {
+    tag: bytes[off], start: off + head, len: len,
+    end: off + head + len, next: off + head + len
+  };
+}
+function __hkDerKids(bytes, tlv) {
+  var out = [];
+  var pos = tlv.start;
+  while (pos < tlv.end) { var c = __hkDerTlv(bytes, pos); out.push(c); pos = c.next; }
+  return out;
+}
+function __hkDerInt(bytes, tlv) {
+  var v = 0n;
+  for (var i = tlv.start; i < tlv.end; i++) v = v * 256n + BigInt(bytes[i] & 255);
+  return v;
+}
+function __hkBytesToBig(bytes) {
+  var v = 0n;
+  for (var i = 0; i < bytes.length; i++) v = v * 256n + BigInt(bytes[i] & 255);
+  return v;
+}
+function __hkBigToBytes(v, k) {
+  var out = new Array(k);
+  for (var i = k - 1; i >= 0; i--) { out[i] = Number(v & 0xffn); v = v >> 8n; }
+  return out;
+}
+function __hkModExp(base, exp, mod) {
+  var result = 1n;
+  var b = base % mod;
+  var e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    e = e >> 1n;
+    b = (b * b) % mod;
+  }
+  return result;
+}
+function __hkRsaKeyBytes(n) {
+  var k = 0;
+  var v = n;
+  while (v > 0n) { k++; v = v >> 8n; }
+  return k;
+}
+function JavaX509EncodedKeySpec(bytes) {
+  this.encoded = __hkJavaBytes(bytes);
+}
+JavaX509EncodedKeySpec.prototype.getEncoded = function () {
+  return __hkJavaSigned(this.encoded);
+};
+function JavaPKCS8EncodedKeySpec(bytes) {
+  this.encoded = __hkJavaBytes(bytes);
+}
+JavaPKCS8EncodedKeySpec.prototype.getEncoded = function () {
+  return __hkJavaSigned(this.encoded);
+};
+function JavaKeyFactory(algo) {
+  if (String(algo || '').toUpperCase() !== 'RSA') {
+    throw new Error('KeyFactory 不支持：' + algo);
+  }
+  this.algo = 'RSA';
+}
+JavaKeyFactory.getInstance = function (algo) { return new JavaKeyFactory(algo); };
+JavaKeyFactory.prototype.generatePublic = function (spec) {
+  var bytes = spec && spec.encoded ? spec.encoded : __hkJavaBytes(spec);
+  var outer = __hkDerKids(bytes, __hkDerTlv(bytes, 0));
+  var bitStr = outer[1];
+  var seq = __hkDerKids(bytes, __hkDerTlv(bytes, bitStr.start + 1));
+  var n = __hkDerInt(bytes, seq[0]);
+  var e = __hkDerInt(bytes, seq[1]);
+  return { __rsaKey: true, n: n, e: e, d: null, k: __hkRsaKeyBytes(n) };
+};
+JavaKeyFactory.prototype.generatePrivate = function (spec) {
+  var bytes = spec && spec.encoded ? spec.encoded : __hkJavaBytes(spec);
+  var outer = __hkDerKids(bytes, __hkDerTlv(bytes, 0));
+  var oct = outer[2];
+  var inner = bytes.slice(oct.start, oct.end);
+  var seq = __hkDerKids(inner, __hkDerTlv(inner, 0));
+  var n = __hkDerInt(inner, seq[1]);
+  return {
+    __rsaKey: true,
+    n: n,
+    e: __hkDerInt(inner, seq[2]),
+    d: __hkDerInt(inner, seq[3]),
+    k: __hkRsaKeyBytes(n)
+  };
+};
+function __hkRsaDoFinal(cipher, data) {
+  var key = cipher.keySpec;
+  if (!key || !key.__rsaKey) throw new Error('RSA 密钥不对');
+  var bytes = __hkJavaBytes(data);
+  var k = key.k;
+  if (cipher.mode === JavaCipher.ENCRYPT_MODE) {
+    if (!key.e) throw new Error('RSA 公钥缺失');
+    var psLen = k - bytes.length - 3;
+    if (psLen < 8) throw new Error('RSA 数据太长');
+    var em = [0, 2];
+    for (var i = 0; i < psLen; i++) {
+      var r = 0;
+      while (r === 0) r = Math.floor(Math.random() * 256);
+      em.push(r);
+    }
+    em.push(0);
+    for (var j = 0; j < bytes.length; j++) em.push(bytes[j]);
+    return __hkJavaSigned(__hkBigToBytes(__hkModExp(__hkBytesToBig(em), key.e, key.n), k));
+  }
+  var exp = key.d || key.e;
+  if (!exp) throw new Error('RSA 私钥缺失');
+  var m = __hkModExp(__hkBytesToBig(bytes), exp, key.n);
+  var emBytes = __hkBigToBytes(m, k);
+  var sep = -1;
+  for (var s2 = 2; s2 < emBytes.length; s2++) {
+    if (emBytes[s2] === 0) { sep = s2; break; }
+  }
+  if (emBytes[0] !== 0 || sep < 0) throw new Error('RSA 解密填充不对');
+  return __hkJavaSigned(emBytes.slice(sep + 1));
+}
+function JavaCipher(transformation) {
+  this.transformation = String(transformation || '');
+  this.mode = 0;
+  this.keySpec = null;
+  this.ivSpec = null;
+}
+JavaCipher.getInstance = function (transformation) {
+  return new JavaCipher(transformation);
+};
+JavaCipher.ENCRYPT_MODE = 1;
+JavaCipher.DECRYPT_MODE = 2;
+JavaCipher.prototype.init = function (mode, keySpec, ivSpec) {
+  this.mode = mode;
+  this.keySpec = keySpec;
+  this.ivSpec = ivSpec || null;
+};
+JavaCipher.prototype.doFinal = function (data) {
+  if (this.transformation.indexOf('RSA') === 0) {
+    return __hkRsaDoFinal(this, data);
+  }
+  var t = this.transformation;
+  var mode = CryptoJS.mode.CBC;
+  if (/ECB/i.test(t)) mode = CryptoJS.mode.ECB;
+  else if (/CTR/i.test(t)) mode = CryptoJS.mode.CTR;
+  var padding = CryptoJS.pad.Pkcs7;
+  if (/NoPadding/i.test(t)) padding = CryptoJS.pad.NoPadding;
+  else if (/ZeroPadding/i.test(t)) padding = CryptoJS.pad.ZeroPadding;
+  var cfg = { mode: mode, padding: padding };
+  if (this.ivSpec) cfg.iv = __hkWaFromBytes(this.ivSpec.ivBytes);
+  var keyWA = __hkWaFromBytes(this.keySpec ? this.keySpec.keyBytes : []);
+  var bytes = __hkJavaBytes(data);
+  var out;
+  if (this.mode === JavaCipher.ENCRYPT_MODE) {
+    out = CryptoJS.AES.encrypt(__hkWaFromBytes(bytes), keyWA, cfg).ciphertext;
+  } else {
+    out = CryptoJS.AES.decrypt(
+        CryptoJS.lib.CipherParams.create({ ciphertext: __hkWaFromBytes(bytes) }),
+        keyWA, cfg);
+  }
+  return __hkJavaSigned(__hkBytesFromWa(out));
+};
+var java = {
+  security: {
+    KeyFactory: JavaKeyFactory,
+    MessageDigest: JavaMessageDigest,
+    spec: {
+      X509EncodedKeySpec: JavaX509EncodedKeySpec,
+      PKCS8EncodedKeySpec: JavaPKCS8EncodedKeySpec
+    }
+  },
+  lang: {
+    Byte: { TYPE: 'byte' },
+    reflect: {
+      Array: {
+        newInstance: function (type, n) {
+          var a = new Array(n);
+          for (var i = 0; i < n; i++) a[i] = 0;
+          return a;
+        }
+      }
+    }
+  }
+};
+var javax = {
+  crypto: {
+    Cipher: JavaCipher,
+    spec: {
+      SecretKeySpec: JavaSecretKeySpec,
+      IvParameterSpec: JavaIvParameterSpec
+    }
+  }
+};
+var Packages = { java: java, javax: javax };
 ''';
 
 /// 组装一次规则求值的完整脚本。
@@ -526,6 +1125,12 @@ String buildHaikuoEvalScript({
   String mainScript = '',
   String lazyCode = '',
   String lazyInput = '',
+  // 三期：规则自带 pages 子页（path → 代码），$.require 先查本地；
+  // 筛选三件（地区/年份/排序）随分类请求回灌（全局 + 模板代入）。
+  Map<String, String> pages = const {},
+  String area = '',
+  String year = '',
+  String sort = '',
 }) {
   final buffer = StringBuffer()
     ..writeln('var __HK_NATIVE = { setResult: setResult, fetch: fetch, '
@@ -533,7 +1138,10 @@ String buildHaikuoEvalScript({
     ..writeln('var __HK_VARS = ${jsonEncode(vars)};')
     ..writeln('var __HK_UA = ${jsonEncode(ua)};')
     ..writeln('var __HK_CTX = { cls: ${jsonEncode(cls)}, '
-        'page: $page, keyword: ${jsonEncode(keyword)} };');
+        'page: $page, keyword: ${jsonEncode(keyword)}, '
+        'area: ${jsonEncode(area)}, year: ${jsonEncode(year)}, '
+        'sort: ${jsonEncode(sort)} };')
+    ..writeln('var __HK_PAGES = ${jsonEncode(pages)};');
   if (cryptoFactorySource.isNotEmpty) {
     buffer.writeln(cryptoFactorySource);
   }
@@ -544,9 +1152,9 @@ String buildHaikuoEvalScript({
     ..writeln('var MY_KEYWORD = ${jsonEncode(keyword)};')
     ..writeln('var MY_RULE = ${jsonEncode(rule)};')
     ..writeln('var fyclass = ${jsonEncode(cls)};')
-    ..writeln('var fyarea = "";')
-    ..writeln('var fyyear = "";')
-    ..writeln('var fysort = "";');
+    ..writeln('var fyarea = ${jsonEncode(area)};')
+    ..writeln('var fyyear = ${jsonEncode(year)};')
+    ..writeln('var fysort = ${jsonEncode(sort)};');
   final pre = stripHaikuoJsPrefix(preRule);
   if (pre.isNotEmpty) buffer.writeln(pre);
   if (lazyCode.isNotEmpty) {

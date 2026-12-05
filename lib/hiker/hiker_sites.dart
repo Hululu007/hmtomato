@@ -97,13 +97,10 @@ Future<String?> hikerShareCodeForSite(
   return HaikuoCodec.buildShareCode(program);
 }
 
-/// 点开海阔站：直达该站运行页（规则作者排版的 WebView 页，
-/// 播放时转交影视区播放器，见 haikuo_play_bridge）。
-/// 二期起只作兜底：能壳内一体化的规则站点走当前站路（见
-/// [haikuoShellBlockReasonForSiteId]），映射不了的才来这里。
-/// HGhubX 格式已按「先收进来」进了库，但两套引擎都还跑不了它：
-/// 不推运行页（推了只会白屏报错），直接中文说明（降级不判死，
-/// 条目保留在插件区，见报告 §12）。
+/// 点开海阔站运行页（规则作者排版的 WebView 页）。
+/// 三期零回落起选站路径不再走这里：任何形态的规则站都走当前
+/// 站路（分类/网格/详情/播放全壳原生）。本函数只保留给运行页
+/// 组件本身的存量入口，不作选站分流。
 Future<void> openHikerSite(
   BuildContext context,
   String siteId, {
@@ -125,24 +122,11 @@ Future<void> openHikerSite(
 }
 
 // ---------------------------------------------------------------------------
-// 二期：壳内一体化接线（规则站点 = 普通站点）
+// 三期：壳内一体化接线（规则站点 = 普通站点，零回落）
 // ---------------------------------------------------------------------------
 
-/// 该海阔站能不能壳内一体化：回 null 表示能（选站后落当前站、
-/// 走壳的分类/网格/详情/播放）；回中文原因表示只能回落运行页。
-/// 判定与 [haikuoClientForSiteId] 共用同一份能力探针，两处
-/// 结论不许不一致。
-Future<String?> haikuoShellBlockReasonForSiteId(
-  String siteId, {
-  HaikuoStore? store,
-}) async {
-  final program = await hikerProgramForSiteId(siteId, store: store);
-  if (program == null) return '规则不存在';
-  return haikuoShellBlockReason(program);
-}
-
 /// 按站点 id 建壳站点客户端（登记表 `hiker:` 分支与测试共用）：
-/// 规则不存在或能力探针不过 → null（调用方回落运行页/报不可用）。
+/// 规则不存在才回 null；任何形态都出客户端走壳原生面。
 Future<HaikuoSiteContentClient?> haikuoClientForSiteId(
   String siteId, {
   HaikuoStore? store,
@@ -156,22 +140,19 @@ Future<HaikuoSiteContentClient?> haikuoClientForSiteId(
   );
 }
 
-/// 全部可壳内一体化的海阔站 id：当前站回落校正的合法集要用
-/// （海阔站不在登记表里，不补这份名单，已保存的海阔当前站
-/// 会在冷启/回落校正时被误判为野 id 换掉）。
+/// 全部海阔站 id：当前站回落校正的合法集要用（海阔站不在登记
+/// 表里，不补这份名单，已保存的海阔当前站会在冷启/回落校正时
+/// 被误判为野 id 换掉）。三期起全部规则站都是壳内站。
 Future<List<String>> hikerShellSiteIds({HaikuoStore? store}) async {
   final programs = await (store ?? haikuoStore).list();
-  return [
-    for (final program in programs)
-      if (haikuoShellBlockReason(program) == null) hikerSiteIdOf(program),
-  ];
+  return [for (final program in programs) hikerSiteIdOf(program)];
 }
 
-/// 保存过的站点 id 是不是可壳内一体化的海阔站（冷启恢复当前
-/// 站时用）。
+/// 保存过的站点 id 是不是海阔壳内站（冷启恢复当前站时用）：
+/// 仓库里有这个程序就是。
 Future<bool> isHikerShellSiteId(String? siteId, {HaikuoStore? store}) async {
   if (!isHikerSiteId(siteId)) return false;
-  return await haikuoShellBlockReasonForSiteId(siteId!, store: store) == null;
+  return await hikerProgramForSiteId(siteId!, store: store) != null;
 }
 
 /// 剪贴板检测正在跑（含弹窗已打开）：全局监听与页面触发点

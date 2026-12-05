@@ -671,17 +671,8 @@ class _HomePageState extends ConsumerState<HomePage> {
       thumbFetcher: fetchSiteHomeCover,
     );
     if (!mounted) return;
-    if (isHikerSiteId(picked)) {
-      // 二期壳内一体化：能映射成壳站点的规则与普通站无区别——
-      // 落当前站、主浏览面直接换成该站内容，不跳页面；只有
-      // 映射不了的（探针给了原因）才回落一期运行页。
-      final blockReason = await haikuoShellBlockReasonForSiteId(picked!);
-      if (!mounted) return;
-      if (blockReason != null) {
-        await openHikerSite(context, picked);
-        return;
-      }
-    }
+    // 三期零回落：海阔规则站与普通站同路——落当前站、主浏览面
+    // 直接换成该站内容，选站路径上不再 push 运行页。
     if (picked == null) {
       // 弹窗里删/藏了当前站：当前站不在可见表里就回落到首站，别留野 id。
       await _fallBackFilmSiteIfHidden();

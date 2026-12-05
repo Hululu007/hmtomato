@@ -1871,10 +1871,9 @@ class SourceRegistry {
 
   Future<DramaSiteContentClient?> _clientForRaw(String siteId) async {
     if (siteId.startsWith(hikerSiteIdPrefix)) {
-      // 海阔规则站（二期壳内一体化）：声明式规则适配成壳站点
-      // 客户端，与普通站走同一条浏览/详情/搜索路；规则不存在
-      // 或映射不了（能力探针不过）回 null，选站处据此回落
-      // 一期运行页。
+      // 海阔规则站（三期零回落）：任何形态的规则都适配成壳站点
+      // 客户端，与普通站走同一条浏览/详情/搜索路；只有规则
+      // 不存在才回 null。
       return haikuoClientForSiteId(siteId);
     }
     if (siteId.startsWith('cloud:')) {

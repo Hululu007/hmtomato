@@ -8,20 +8,24 @@ import '../services/drama_playback.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
 import '../services/js_bridge.dart';
+import '../services/xbpq_content.dart';
 import 'haikuo_js_prelude.dart';
 import 'haikuo_program.dart';
 import 'haikuo_store.dart';
 
-/// 海阔二期（壳内一体化）：声明式海阔规则 → 壳站点数据接口。
+/// 海阔规则 → 壳站点数据接口（三期：零回落）。
 ///
-/// 一期把规则关在 WebView 运行页里自成一页；二期把同一条规则
-/// 适配成 [DramaSiteContentClient]（与 py/jar/js 站同一个接口）：
-/// 分类读规则声明（class_name/class_url），列表/搜索/详情把
-/// find_rule/searchFind/detail_find_rule 搬到 QuickJS 桥上直跑
-/// （垫片见 haikuo_js_prelude.dart），setResult 的条目按一期
-/// 运行时的字段契约映射成壳的卡片/详情/选集，播放走 lazy 解析。
-/// 映射不了的规则由 [haikuoShellBlockReason] 给出中文原因，
-/// 调用方回落一期运行页，不硬塞壳。
+/// 一期把规则关在 WebView 运行页里自成一页；二期把声明式规则
+/// 适配成 [DramaSiteContentClient]（与 py/jar/js 站同一个接口），
+/// 但探针把 JS 子页框架型、选择器链型、pages 小程序型、link 型、
+/// HGhubX 挡回运行页——用户 2026-12-05 真机实报小汤圆短剧仍跳
+/// 运行页后定版「零回落」：三期删探针分流，任何形态都走本客户
+/// 端，分类（一级/二级/筛选）由规则数据驱动，点卡进同一个
+/// SeriesDetailPage 页内起播；单项能力实在跑不了的只降级那一
+/// 项并中文标明（[haikuoFormNote]），站点本体照常原生打开。
+/// 列表/搜索/详情经 QuickJS 桥直跑规则代码（垫片见
+/// haikuo_js_prelude.dart：$.require 本地子页、选择器链求值、
+/// link 提取、Java 桥子集），播放走 lazy 解析。
 
 /// 一次规则求值：生产走 QuickJS 桥，测试注入假实现。
 /// 返回值是桥解出的 result（即垫片回传的结果信封 Map）。
@@ -45,6 +49,11 @@ class HaikuoRuleData {
     required this.colType,
     required this.ruleType,
     required this.classes,
+    required this.areas,
+    required this.years,
+    required this.sorts,
+    required this.pages,
+    required this.entryPagePath,
     required this.raw,
   });
 
@@ -61,10 +70,41 @@ class HaikuoRuleData {
   final String ruleType;
 
   /// 分类（class_name/class_url 配对）；为空表示规则没声明分类。
+  /// 名称/值带 `/` 路径写法的拆成父子层级（parentId/path），
+  /// 壳分类面按规则数据出二级行。
   final List<DramaSiteCategory> classes;
+
+  /// 筛选三件（area_name/area_url、year_*、sort_* 配对），
+  /// 壳筛选行与 XBPQ 站同形态呈现（filterGroups/catalogFiltered）。
+  final List<XbpqFilterOption> areas;
+  final List<XbpqFilterOption> years;
+  final List<XbpqFilterOption> sorts;
+
+  /// pages 子页（path → 代码原文）；$.require 与小程序入口都查它。
+  final Map<String, String> pages;
+
+  /// 小程序型入口页 path：url 是 `hiker://page/<path>` 时取该页，
+  /// 否则取 pages 第一页；没有 pages 时为空串。
+  final String entryPagePath;
 
   /// 规则原始 Map（作 MY_RULE 注入脚本）。
   final Map<String, dynamic> raw;
+
+  bool get isHghubx => ruleType == 'hghubX';
+
+  /// find_rule 是选择器链形态（非 JS、非空）。
+  bool get findRuleIsSelector =>
+      findRule.isNotEmpty && !haikuoIsJsScript(findRule);
+
+  /// find_rule 是 JS 形态。
+  bool get findRuleIsJs => haikuoIsJsScript(findRule);
+
+  /// link 型：没有列表脚本也没有 pages，只有网址本体。
+  bool get isLinkForm =>
+      findRule.isEmpty && pages.isEmpty && !isHghubx;
+
+  /// pages 小程序型：没有 find_rule、靠 pages 入口页出五面。
+  bool get isPagesForm => findRule.isEmpty && pages.isNotEmpty;
 
   static HaikuoRuleData? tryParse(HaikuoProgram program) {
     var map = <String, dynamic>{};
@@ -95,14 +135,61 @@ class HaikuoRuleData {
       final name = i < names.length ? names[i].trim() : '';
       final id = i < urls.length ? urls[i].trim() : '';
       if (name.isEmpty && id.isEmpty) continue;
+      final realName = name.isEmpty ? id : name;
       final realId = id.isEmpty ? name : id;
+      // 路径写法（名与值段数一致且 ≥2 段）：逐级合成父分类，
+      // 叶子带 parentId 与完整 path，壳按层级出二级行。
+      final nameSegs = realName.split('/').map((s) => s.trim()).toList();
+      final idSegs = realId.split('/').map((s) => s.trim()).toList();
+      if (nameSegs.length >= 2 && nameSegs.length == idSegs.length) {
+        for (var depth = 1; depth <= nameSegs.length; depth++) {
+          final subId = idSegs.sublist(0, depth).join('/');
+          if (!seen.add(subId)) continue;
+          classes.add(
+            DramaSiteCategory(
+              subId,
+              nameSegs[depth - 1],
+              parentId: depth == 1
+                  ? ''
+                  : idSegs.sublist(0, depth - 1).join('/'),
+              path: nameSegs.sublist(0, depth).join('/'),
+            ),
+          );
+        }
+        continue;
+      }
       if (!seen.add(realId)) continue;
-      classes.add(DramaSiteCategory(realId, name.isEmpty ? realId : name));
+      classes.add(DramaSiteCategory(realId, realName));
+    }
+
+    List<XbpqFilterOption> filterPairs(String nameKey, String urlKey) {
+      final ns = text(nameKey).split('&');
+      final vs = text(urlKey).split('&');
+      final out = <XbpqFilterOption>[];
+      final n = ns.length > vs.length ? ns.length : vs.length;
+      for (var i = 0; i < n; i++) {
+        final nm = i < ns.length ? ns[i].trim() : '';
+        final vl = i < vs.length ? vs[i].trim() : '';
+        if (nm.isEmpty && vl.isEmpty) continue;
+        out.add(XbpqFilterOption(nm.isEmpty ? vl : nm, vl.isEmpty ? nm : vl));
+      }
+      return out;
+    }
+
+    final pages = _haikuoParsePages(map['pages']);
+    final url = text('url', program.url);
+    var entryPagePath = '';
+    final pagePrefix = 'hiker://page/';
+    if (url.startsWith(pagePrefix) &&
+        pages.containsKey(url.substring(pagePrefix.length))) {
+      entryPagePath = url.substring(pagePrefix.length);
+    } else if (pages.isNotEmpty) {
+      entryPagePath = pages.keys.first;
     }
 
     return HaikuoRuleData(
       title: program.name,
-      url: text('url', program.url),
+      url: url,
       findRule: text('find_rule', program.script),
       searchFind: text('searchFind', text('searchfind')),
       detailFindRule: text('detail_find_rule'),
@@ -113,43 +200,53 @@ class HaikuoRuleData {
       colType: text('col_type'),
       ruleType: text('type', program.ruleType),
       classes: classes,
+      areas: filterPairs('area_name', 'area_url'),
+      years: filterPairs('year_name', 'year_url'),
+      sorts: filterPairs('sort_name', 'sort_url'),
+      pages: pages,
+      entryPagePath: entryPagePath,
       raw: map,
     );
   }
 }
 
-/// 壳内一体化能力探针：回 null 表示可映射；回中文原因表示只能
-/// 回落一期运行页（原因会写进二期报告的兜底清单口径，界面不展示）。
-String? haikuoShellBlockReason(HaikuoProgram program) {
-  if (program.ruleType == 'hghubX') {
-    return 'HGhubX 格式规则，壳内引擎暂不支持（报告 §12）';
-  }
-  if (program.kind == HaikuoKind.link) return '只是链接条目，没有规则脚本';
-  final rule = HaikuoRuleData.tryParse(program);
-  if (rule == null) return '规则数据解析不出来';
-  final pages = rule.raw['pages'];
-  if (program.kind == HaikuoKind.script &&
-      pages is List &&
-      pages.isNotEmpty &&
-      rule.findRule.isEmpty) {
-    return '小程序型规则（pages），没有声明式列表脚本';
-  }
-  // 子页框架型（pages 三页框架＋入口脚本 $.require 委托子页）：
-  // 逻辑全在子页模块里，壳五面没有模块加载语义——不是判死，
-  // 是路由到能跑它的运行页（放宽口径：缺面降级、中文标明）。
-  final pagePaths = _haikuoPagePaths(rule.raw);
-  if (pagePaths.isNotEmpty) {
-    final delegated = RegExp(r"""\$\.require\(\s*['"]([^'"]+)['"]""")
-        .allMatches(
-          '${rule.findRule}\n${rule.searchFind}\n${rule.detailFindRule}',
-        )
-        .map((m) => m.group(1));
-    if (delegated.any(pagePaths.contains)) {
-      return '子页框架规则（入口脚本委托子页），壳内五面不适配，走运行页打开';
+/// 规则 pages 解析：数组形态与 JSON 字符串形态都认
+/// （样本两种写法都有）；path → rule 代码原文。
+Map<String, String> _haikuoParsePages(dynamic pagesRaw) {
+  dynamic pages = pagesRaw;
+  if (pages is String) {
+    try {
+      pages = jsonDecode(pages);
+    } catch (_) {
+      return const {};
     }
   }
-  // 类型标记放宽：只拦已知的非影视类型；标记缺失/不标准/没见
-  // 过的写法一律放行试跑（跑不通再在具体面报，不在选站处判死）。
+  if (pages is! List) return const {};
+  final out = <String, String>{};
+  for (final page in pages) {
+    if (page is! Map) continue;
+    final path = '${page['path'] ?? ''}'.trim();
+    if (path.isEmpty) continue;
+    out[path] = '${page['rule'] ?? ''}';
+  }
+  return out;
+}
+
+/// 形态说明（三期零回落）：不再做「能不能进壳」的判定——任何
+/// 形态都进壳原生打开；这里只给形态一个中文名与已知单项降级，
+/// 供报告与日志点名用，不参与路由。
+String haikuoFormNote(HaikuoProgram program) {
+  if (program.ruleType == 'hghubX') {
+    return 'HGhubX 格式：壳面已原生打开，五面数据等 HGhubX 运行宿主批补齐后逐面点亮';
+  }
+  final rule = HaikuoRuleData.tryParse(program);
+  if (rule == null) return '规则数据解析不出来，按空规则打开';
+  if (rule.isLinkForm) return 'link 型：按网址通用提取出卡，详情找不到直链时给中文说明';
+  if (rule.isPagesForm) return 'pages 小程序型：入口页模块摊平为数据面';
+  if (rule.pages.isNotEmpty && !rule.findRuleIsSelector) {
+    return '子页框架型：入口脚本经 \$.require 本地子页执行';
+  }
+  if (rule.findRuleIsSelector) return '选择器链型：声明链经垫片求值映射';
   final type = rule.ruleType.trim().toLowerCase();
   const knownNonVideo = {
     'novel',
@@ -162,32 +259,9 @@ String? haikuoShellBlockReason(HaikuoProgram program) {
     'reading',
   };
   if (knownNonVideo.contains(type)) {
-    return '规则类型是 $type，不是影视类';
+    return '非影视类型（$type）：站点照常原生打开，内容按卡片/文本呈现';
   }
-  if (rule.findRule.isEmpty) return '没有 find_rule 列表脚本';
-  if (!haikuoIsJsScript(rule.findRule)) {
-    return 'find_rule 不是 JS 形态（选择器链），壳内引擎跑不了';
-  }
-  return null;
-}
-
-/// 规则 pages 的子页 path 集合：pages 可能是数组、也可能是
-/// JSON 字符串（样本两种写法都有），都认。
-Set<String> _haikuoPagePaths(Map<String, dynamic> raw) {
-  dynamic pages = raw['pages'];
-  if (pages is String) {
-    try {
-      pages = jsonDecode(pages);
-    } catch (_) {
-      return const {};
-    }
-  }
-  if (pages is! List) return const {};
-  return {
-    for (final page in pages)
-      if (page is Map && '${page['path'] ?? ''}'.isNotEmpty)
-        '${page['path']}',
-  };
+  return 'JS 驱动型：规则代码经垫片真执行';
 }
 
 // ---------------------------------------------------------------------------
@@ -219,6 +293,9 @@ String haikuoSubstituteTemplate(
   String keyword = '',
   Map<String, dynamic> vars = const {},
   String hostSource = '',
+  String area = '',
+  String year = '',
+  String sort = '',
 }) {
   var out = template;
   if (RegExp(r'^(hiker|js|data|file|blob):', caseSensitive: false)
@@ -243,9 +320,9 @@ String haikuoSubstituteTemplate(
   );
   out = out.replaceAll(RegExp(r'\bfypage\b'), '$page');
   out = out.replaceAll(RegExp(r'\bfyclass\b'), cls);
-  out = out.replaceAll(RegExp(r'\bfyarea\b'), '');
-  out = out.replaceAll(RegExp(r'\bfyyear\b'), '');
-  out = out.replaceAll(RegExp(r'\bfysort\b'), '');
+  out = out.replaceAll(RegExp(r'\bfyarea\b'), area);
+  out = out.replaceAll(RegExp(r'\bfyyear\b'), year);
+  out = out.replaceAll(RegExp(r'\bfysort\b'), sort);
   out = out.replaceAll('fyAll', cls);
   out = out.replaceAll('%%', '**');
   if (out.contains('**')) out = out.split('**').join(keyword);
@@ -266,13 +343,18 @@ String haikuoSubstituteTemplate(
 }
 
 /// 列表页 MY_URL（一期 reloadHome＋翻页的形态）：分段形态重建
-/// `hiker://empty##分类##页`，模板形态整条代入，其余在原址后
-/// 挂分段。规则脚本按分段自取分类/页码，与运行时一致。
+/// `基址##分类##页##排序##地区##年份`（运行时分段序：非空的
+/// 筛选尾段才追加，脚本按位自取），模板形态整条代入，其余在
+/// 原址后挂分段。规则脚本按分段自取分类/页码/筛选，与运行时
+/// reloadHome 一致。
 String haikuoCatalogUrl(
   HaikuoRuleData rule,
   String cls,
   int page, {
   Map<String, dynamic> vars = const {},
+  String area = '',
+  String year = '',
+  String sort = '',
 }) {
   final base = rule.url;
   if (_segmentHasEmbeddedPlaceholder(base)) {
@@ -282,12 +364,20 @@ String haikuoCatalogUrl(
       page: page,
       vars: vars,
       hostSource: rule.url,
+      area: area,
+      year: year,
+      sort: sort,
     );
   }
+  final tail = StringBuffer()
+    ..write('##$cls##$page');
+  if (sort.isNotEmpty) tail.write('##$sort');
+  if (area.isNotEmpty) tail.write('##$area');
+  if (year.isNotEmpty) tail.write('##$year');
   if (base.contains('##') || base.isEmpty || base.startsWith('hiker://')) {
-    return 'hiker://empty##$cls##$page';
+    return 'hiker://empty$tail';
   }
-  return '$base##$cls##$page';
+  return '$base$tail';
 }
 
 /// 搜索页 MY_URL（一期 buildSearchUrl 形态）。
@@ -645,12 +735,18 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 简介加载器共用，与 openDramaSiteItem 的缓存口径一致）。
   final Map<String, DramaSiteDetail> _detailCache = {};
 
+  /// 模块内分类的收割缓存（顶层未声明分类时才用，见 categories）。
+  List<DramaSiteCategory>? _harvestedCategories;
+
   Future<Map<String, dynamic>> _runScript({
     required String script,
     required String myUrl,
     required int page,
     required String cls,
     String keyword = '',
+    String area = '',
+    String year = '',
+    String sort = '',
     int timeoutMs = 30000,
   }) async {
     final vars = await _varsStore.read();
@@ -665,6 +761,10 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       ua: rule.ua,
       preRule: rule.preRule,
       mainScript: script,
+      pages: rule.pages,
+      area: area,
+      year: year,
+      sort: sort,
     );
     dynamic result;
     try {
@@ -710,23 +810,192 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteCategory>> categories() async {
-    if (rule.classes.isEmpty) {
+    if (rule.classes.isNotEmpty) return rule.classes;
+    if (rule.isHghubx || rule.isLinkForm) {
       return const [DramaSiteCategory('all', '全部')];
     }
-    return rule.classes;
+    final harvested = _harvestedCategories;
+    if (harvested != null) return harvested;
+    // 模块内分类（杏色吧型，顶层 class_name 为空、分类全在子页
+    // 模块的首页输出里）：跑一次首页脚本，把输出中的导航条目
+    // （分类按钮）收成壳分类——分类归分类条、卡片归列表，
+    // 两边永不相加（防 DS 式摊平：66＝30 分类＋36 卡片）。
+    var result = const [DramaSiteCategory('all', '全部')];
+    try {
+      final vars = await _varsStore.read();
+      final myUrl = haikuoCatalogUrl(rule, '', 1, vars: vars);
+      final Map<String, dynamic> envelope;
+      if (rule.isPagesForm) {
+        envelope = await _runScript(
+          script: _entryScript('home'),
+          myUrl: myUrl,
+          page: 1,
+          cls: '',
+        );
+      } else if (rule.findRuleIsSelector) {
+        envelope = await _runScript(
+          script:
+              '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
+          myUrl: myUrl,
+          page: 1,
+          cls: '',
+        );
+      } else {
+        envelope = await _runScript(
+          script: rule.findRule,
+          myUrl: myUrl,
+          page: 1,
+          cls: '',
+        );
+      }
+      final cats = <DramaSiteCategory>[];
+      final seen = <String>{};
+      for (final raw in _itemsOf(envelope)) {
+        if (raw is! Map) continue;
+        final cat = _navCategoryOf(raw);
+        if (cat != null && seen.add(cat.id)) cats.add(cat);
+      }
+      if (cats.isNotEmpty) result = cats;
+    } catch (_) {
+      // 首页脚本跑不通时不拦站：分类面退「全部」，列表面照常。
+      result = const [DramaSiteCategory('all', '全部')];
+    }
+    _harvestedCategories = result;
+    return result;
+  }
+
+  /// 首页输出里的导航条目 → 壳分类：只认带分段分类地址
+  /// （hiker://empty##<分类id>##…）的条目；有型的只认导航型
+  /// （scroll_button 等），@rule= 详情入口不算分类。
+  DramaSiteCategory? _navCategoryOf(Map item) {
+    final url = haikuoItemUrl(item);
+    if (url.contains('@rule=')) return null;
+    if (!url.startsWith('hiker://empty##')) return null;
+    final segs = url.split('##');
+    if (segs.length < 2) return null;
+    final cls = segs[1].trim();
+    if (cls.isEmpty || cls == 'fypage' || cls == 'fyclass') return null;
+    final col = haikuoItemColType(item);
+    const navCols = {
+      '',
+      'scroll_button',
+      'flex_button',
+      'text_1',
+      'input',
+      'search_bar',
+      'icon_1_search',
+      'avatar',
+    };
+    if (!navCols.contains(col)) return null;
+    final name = haikuoItemTitle(item);
+    if (name.isEmpty) return null;
+    return DramaSiteCategory(cls, name);
+  }
+
+  /// 筛选组（与 XBPQ 客户端同签名，壳网格共用一套筛选行）：
+  /// 规则声明了地区/年份/排序哪件就出哪件，壳里跟着规则变；
+  /// 每组首项是壳筛选行惯例的「全部」（空值）。
+  List<XbpqFilterGroup> filterGroups(String categoryId) {
+    List<XbpqFilterOption> withAll(List<XbpqFilterOption> options) => [
+      const XbpqFilterOption('全部', ''),
+      ...options,
+    ];
+    return [
+      if (rule.areas.isNotEmpty) XbpqFilterGroup('area', withAll(rule.areas)),
+      if (rule.years.isNotEmpty) XbpqFilterGroup('year', withAll(rule.years)),
+      if (rule.sorts.isNotEmpty) XbpqFilterGroup('sort', withAll(rule.sorts)),
+    ];
+  }
+
+  /// pages 小程序型的入口页脚本：入口页是模块（写了 $.exports）
+  /// 时经 $.require 取对应面方法跑；是纯脚本页时整页直跑。
+  String _entryScript(String method) {
+    final path = rule.entryPagePath;
+    final code = rule.pages[path] ?? '';
+    if (code.contains(r'$.exports')) {
+      return '(function(){ var m = \$.require(${jsonEncode(path)}); '
+          'if (m && typeof m.$method === "function") { m.$method(); } '
+          'else { setResult([]); } })()';
+    }
+    return code;
   }
 
   @override
-  Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
+  Future<DramaSiteCatalogPage> catalog(String categoryId, int page) =>
+      catalogFiltered(categoryId, page, const {});
+
+  /// 带筛选的列表：每次选择都把筛选值回灌进规则请求——分段序
+  /// MY_URL（##分类##页##排序##地区##年份）、fyarea/fyyear/
+  /// fysort 全局与模板代入三路同源（haikuoCatalogUrl＋组装脚本）。
+  Future<DramaSiteCatalogPage> catalogFiltered(
+    String categoryId,
+    int page,
+    Map<String, String> filters,
+  ) async {
+    if (rule.isHghubx) {
+      return const DramaSiteCatalogPage(items: [], hasMore: false);
+    }
     final cls = categoryId == 'all' ? '' : categoryId;
+    final area = filters['area'] ?? '';
+    final year = filters['year'] ?? '';
+    var sort = filters['sort'] ?? '';
+    // 运行时口径：排序有声明时缺省取第一个值。
+    if (sort.isEmpty && rule.sorts.isNotEmpty) {
+      sort = rule.sorts.first.value;
+    }
     final vars = await _varsStore.read();
-    final myUrl = haikuoCatalogUrl(rule, cls, page, vars: vars);
-    final envelope = await _runScript(
-      script: rule.findRule,
-      myUrl: myUrl,
-      page: page,
-      cls: cls,
+    final myUrl = haikuoCatalogUrl(
+      rule,
+      cls,
+      page,
+      vars: vars,
+      area: area,
+      year: year,
+      sort: sort,
     );
+    final Map<String, dynamic> envelope;
+    if (rule.isLinkForm) {
+      envelope = await _runScript(
+        script: '__hkRunLinkPage(${jsonEncode(rule.url)})',
+        myUrl: rule.url,
+        page: page,
+        cls: cls,
+        area: area,
+        year: year,
+        sort: sort,
+      );
+    } else if (rule.isPagesForm) {
+      envelope = await _runScript(
+        script: _entryScript('home'),
+        myUrl: myUrl,
+        page: page,
+        cls: cls,
+        area: area,
+        year: year,
+        sort: sort,
+      );
+    } else if (rule.findRuleIsSelector) {
+      envelope = await _runScript(
+        script:
+            '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
+        myUrl: myUrl,
+        page: page,
+        cls: cls,
+        area: area,
+        year: year,
+        sort: sort,
+      );
+    } else {
+      envelope = await _runScript(
+        script: rule.findRule,
+        myUrl: myUrl,
+        page: page,
+        cls: cls,
+        area: area,
+        year: year,
+        sort: sort,
+      );
+    }
     final items = haikuoMapCatalogItems(
       _itemsOf(envelope),
       fromSearch: false,
@@ -736,16 +1005,52 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
-    final script = haikuoIsJsScript(rule.searchFind)
-        ? rule.searchFind
-        : rule.findRule;
-    final envelope = await _runScript(
-      script: script,
-      myUrl: haikuoSearchUrl(rule, query, 1),
-      page: 1,
-      cls: '',
-      keyword: query,
-    );
+    if (rule.isHghubx || rule.isLinkForm) return const [];
+    final myUrl = haikuoSearchUrl(rule, query, 1);
+    final Map<String, dynamic> envelope;
+    if (rule.isPagesForm) {
+      envelope = await _runScript(
+        script: _entryScript('search'),
+        myUrl: myUrl,
+        page: 1,
+        cls: '',
+        keyword: query,
+      );
+    } else if (haikuoIsJsScript(rule.searchFind)) {
+      envelope = await _runScript(
+        script: rule.searchFind,
+        myUrl: myUrl,
+        page: 1,
+        cls: '',
+        keyword: query,
+      );
+    } else if (rule.searchFind.isNotEmpty) {
+      envelope = await _runScript(
+        script:
+            '__hkRunDeclarative(${jsonEncode(rule.searchFind)}, "search")',
+        myUrl: myUrl,
+        page: 1,
+        cls: '',
+        keyword: query,
+      );
+    } else if (rule.findRuleIsSelector) {
+      envelope = await _runScript(
+        script:
+            '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "search")',
+        myUrl: myUrl,
+        page: 1,
+        cls: '',
+        keyword: query,
+      );
+    } else {
+      envelope = await _runScript(
+        script: rule.findRule,
+        myUrl: myUrl,
+        page: 1,
+        cls: '',
+        keyword: query,
+      );
+    }
     return haikuoMapCatalogItems(_itemsOf(envelope), fromSearch: true);
   }
 
@@ -753,6 +1058,11 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   Future<DramaSiteDetail> detail(String seriesId) async {
     final cached = _detailCache[seriesId];
     if (cached != null) return cached;
+    if (rule.isHghubx) {
+      // 壳面统一走原生：详情页照常打开，数据等 HGhubX 运行
+      // 宿主批补齐——这一项单独降级，不整站回落。
+      throw StateError('这条 HGhubX 规则的详情暂时打不开（运行宿主还没补齐）');
+    }
     final fromSearch = seriesId.startsWith('\u0002');
     final detailUrl = fromSearch ? seriesId.substring(1) : seriesId;
 
@@ -782,17 +1092,81 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       throw StateError('这条内容没有详情页');
     }
 
+    // link 型：直链条目自身即一集；网页条目进页找媒体直链，
+    // 找不到就开详情页给中文说明（单项降级，不整站回落）。
+    if (rule.isLinkForm) {
+      final DramaSiteDetail detail;
+      if (haikuoIsMediaUrl(detailUrl)) {
+        detail = DramaSiteDetail(
+          id: seriesId,
+          title: program.name,
+          cover: '',
+          episodes: [
+            DramaSiteEpisode(
+              videoId: detailUrl,
+              title: '正片',
+              seriesId: seriesId,
+            ),
+          ],
+        );
+      } else {
+        final envelope = await _runScript(
+          script: '__hkRunLinkDetail(${jsonEncode(detailUrl)})',
+          myUrl: detailUrl,
+          page: 1,
+          cls: '',
+          timeoutMs: 45000,
+        );
+        final mapped = haikuoMapDetailItems(
+          _itemsOf(envelope),
+          fallbackId: seriesId,
+          fallbackTitle: program.name,
+          fallbackCover: '',
+        );
+        detail = mapped.episodes.isNotEmpty
+            ? mapped
+            : DramaSiteDetail(
+                id: seriesId,
+                title: program.name,
+                cover: '',
+                synopsis: '这个链接打开的是网页内容，壳里没找到能直接播放的地址。',
+                episodes: const [],
+              );
+      }
+      _detailCache[seriesId] = detail;
+      return detail;
+    }
+
+    // 详情脚本选择：JS 形态优先（搜索来路先看 sdetail），没有
+    // JS 候选时用选择器链候选走声明式求值；pages 小程序型走
+    // 入口页模块的 detail 面。
     var script = '';
-    if (fromSearch && haikuoIsJsScript(rule.sdetailFindRule)) {
-      script = rule.sdetailFindRule;
-    } else if (haikuoIsJsScript(rule.detailFindRule)) {
-      script = rule.detailFindRule;
-    } else if (haikuoIsJsScript(rule.sdetailFindRule)) {
-      script = rule.sdetailFindRule;
+    if (rule.isPagesForm) {
+      script = _entryScript('detail');
     } else {
-      // 没有专用详情脚本：用列表脚本以详情地址重跑（运行时对
-      // 无二级脚本的规则同此形态），结果按详情形态解读。
-      script = rule.findRule;
+      final candidates = fromSearch
+          ? [rule.sdetailFindRule, rule.detailFindRule, rule.findRule]
+          : [rule.detailFindRule, rule.sdetailFindRule, rule.findRule];
+      for (final c in candidates) {
+        if (haikuoIsJsScript(c)) {
+          script = c;
+          break;
+        }
+      }
+      if (script.isEmpty) {
+        for (final c in candidates) {
+          final chain = c.trim();
+          if (chain.isNotEmpty && chain != '*') {
+            script = '__hkRunDeclarative(${jsonEncode(chain)}, "detail")';
+            break;
+          }
+        }
+      }
+      if (script.isEmpty) {
+        // 没有任何详情脚本：用列表脚本以详情地址重跑（运行时
+        // 对无二级脚本的规则同此形态），结果按详情形态解读。
+        script = rule.findRule;
+      }
     }
     final envelope = await _runScript(
       script: script,
@@ -904,6 +1278,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         preRule: rule.preRule,
         lazyCode: code,
         lazyInput: base,
+        pages: rule.pages,
       );
       dynamic result;
       try {
@@ -952,7 +1327,31 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       return DramaPlaySource(url: raw, headers: headers);
     }
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      throw StateError('该集链接是网页地址，壳内无法直接解析播放');
+      // 播放页二次解析（同病自查批移交）：选集给的是播放页
+      // 网址时进页抓真地址（MacCMS 的 player_aaaa / 页内直链），
+      // 杏色吧类规则靠这一环才播得了；抓不到才如实报空。
+      if (depth >= 2) throw StateError('解析跳转太深，放弃');
+      final envelope = await _runScript(
+        script: '__hkResolvePlayPage(${jsonEncode(raw)})',
+        myUrl: raw,
+        page: 1,
+        cls: '',
+        timeoutMs: 45000,
+      );
+      for (final item in _itemsOf(envelope)) {
+        if (item is! Map) continue;
+        final found = haikuoItemUrl(item);
+        if (found.isEmpty || found == raw) continue;
+        final next = await _resolvePlayPayload(found, depth: depth + 1);
+        if (headers.isEmpty) return next;
+        return DramaPlaySource(
+          url: next.url,
+          headers: {...headers, ...next.headers},
+          variants: next.variants,
+          subs: next.subs,
+        );
+      }
+      throw StateError('该集的播放页里没找到能播的地址');
     }
     throw StateError('该集链接无法解析播放');
   }
@@ -994,8 +1393,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 /// 调用即丢。
 final Map<String, HaikuoVarsStore> _haikuoVarsStores = {};
 
-/// 工厂：按 programId 从仓库取程序、过能力探针、建客户端。
-/// 探针不过回 null（调用方回落一期运行页）。
+/// 工厂：按 programId 从仓库取程序建客户端。三期零回落：
+/// 不再过形态探针——任何形态都出客户端、走壳原生面；只有
+/// 仓库里没有这个程序时回 null。
 Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
   String programId, {
   required HaikuoStore store,
@@ -1010,7 +1410,6 @@ Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
     }
   }
   if (program == null) return null;
-  if (haikuoShellBlockReason(program) != null) return null;
   final rule = HaikuoRuleData.tryParse(program);
   if (rule == null) return null;
   var varsStore = _haikuoVarsStores[program.id];
