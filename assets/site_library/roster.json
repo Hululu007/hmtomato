@@ -3342,15 +3342,6 @@
    "kind": "jarImport"
   },
   {
-   "id": "baoyu",
-   "siteId": "jar:zakatv:ZakaBaoyu",
-   "name": "🆕🔞鲍鱼盒子┃App直连",
-   "zone": "video",
-   "adult": true,
-   "sort": 371,
-   "kind": "jarImport"
-  },
-  {
    "id": "qysq",
    "siteId": "jar:zakatv:ZakaQysq",
    "name": "🆕🔞妻友社区┃阅妹阁模块",

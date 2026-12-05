@@ -26,6 +26,10 @@ import 'embedded_test_entries.dart';
 /// 改掉）；huangdou 因同 canon 的 jar 行（黄豆短剧）标成人而入
 /// 表，从原始短剧站「不在表里」名单里摘出（余 18 站仍不在表里）。
 /// 库内成人必在表内的防漏断言在 adult_gate_alignment_test。
+///
+/// 2026-12-05 鲍鱼盒子两版（py 版＋jar 版）按用户令整站删除：
+/// 分档表摘除该 canon（总数 377→376、四档 92/94/94/96），
+/// 分母变小使边界站 321av 由 0 档移 1 档（公式本意，删站同加站对称）。
 void main() {
   /// 原始短剧站（Dart 客户端，不在核心分档表里）。原 19 站里的
   /// huangdou 已于 2026-11-28 因同 canon 的 jar 行标成人而入表，
@@ -51,9 +55,9 @@ void main() {
     'huangdou_yh',
   ];
 
-  test('分档登记表：377 站、无重复、首站 mjv011、末站 hsvoice31', () {
-    expect(adultVideoSiteOrder.length, 377);
-    expect(adultVideoSiteOrder.toSet().length, 377);
+  test('分档登记表：376 站、无重复、首站 mjv011、末站 hsvoice31', () {
+    expect(adultVideoSiteOrder.length, 376);
+    expect(adultVideoSiteOrder.toSet().length, 376);
     expect(adultVideoSiteOrder.first, 'mjv011');
     expect(adultVideoSiteOrder.last, 'hsvoice31');
   });
@@ -69,8 +73,8 @@ void main() {
     }
   });
 
-  test('4 档规模：93/94/94/96', () {
-    expect(adultTierSiteIds(0, adultVideoSiteOrder).length, 93);
+  test('4 档规模：92/94/94/96', () {
+    expect(adultTierSiteIds(0, adultVideoSiteOrder).length, 92);
     expect(adultTierSiteIds(1, adultVideoSiteOrder).length, 94);
     expect(adultTierSiteIds(2, adultVideoSiteOrder).length, 94);
     expect(adultTierSiteIds(3, adultVideoSiteOrder).length, 96);
@@ -78,7 +82,7 @@ void main() {
 
   test('抽查档位与现登记表顺序一致', () {
     // 下标与档位按 adultVideoSiteOrder 顺序算
-    // （档 = min(3, 下标 × 4 ~/ 377)；missav/javrate 钉第 4 档）。
+    // （档 = min(3, 下标 × 4 ~/ 376)；missav/javrate 钉第 4 档）。
     // 2026-11-28 对齐补齐（总数 281→377）后按现表复算：本抽查表里
     // 11 站提前一档（hgdj58/xj/lissavcn/abjav/caoliu 2→1、
     // aiye/av18avmcg/321av/17rip/hjapp/javplay 1→0），其余不变。
@@ -99,7 +103,7 @@ void main() {
       'rouvideo': 2,
       'wohs': 2,
       '123av': 0,
-      '321av': 0,
+      '321av': 1,
       '591av': 0,
       '99jj': 0,
       '17rip': 0,
@@ -171,15 +175,15 @@ void main() {
 
   test('内嵌站全有档位：站点库条目 + 核心 3 站覆盖分档表（zy360 除外）', () {
     // 站点库批（2026-11-27）适配：登记来源改站点库条目
-    // （embeddedTestEntries，按随包名单搭）。分档表 377 个 id 里
+    // （embeddedTestEntries，按随包名单搭）。分档表 376 个 id 里
     // zy360 的 py 种子按评估剔除令未进站点库、jar 里也没有此站，
     // 该 id 暂成孤儿（种子文件其实在盘上，恢复与否待定版）。
     // 本 helper 按口径不搭 nativeGate 与直播行：2026-11-28 补入的
     // 96 站里，阅读原生独占 17 站（核心阅读站，hysxs 另有 jar 行
     // 已覆盖）与直播独占 25 站（m3u/直播平台，bnzb 另有 jar 行
     // 已覆盖）不在本测试的条目形态内，由 adult_gate_alignment_
-    // test 的逐行查档断言覆盖；本测试覆盖数 = 377 − zy360
-    // − 17 − 25 = 334。
+    // test 的逐行查档断言覆盖；本测试覆盖数 = 376 − zy360
+    // − 17 − 25 = 333。
     final covered = <String>{};
     for (final entry in embeddedTestEntries()) {
       if (adultTierForSiteId(entry.id, adultVideoSiteOrder) != null) {
@@ -187,7 +191,7 @@ void main() {
       }
     }
     covered.addAll(['hgdj', 'hgdj58', 'hgdjv']);
-    expect(covered.length, 334);
+    expect(covered.length, 333);
     expect(
       covered,
       adultVideoSiteOrder.toSet()

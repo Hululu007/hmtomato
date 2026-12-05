@@ -23,20 +23,20 @@ void main() {
   };
 
   test('名单成人 canon id 全部在分档表内（差集为 0）', () {
-    expect(roster.length, 639);
-    expect(adultCanonIds.length, 376);
+    expect(roster.length, 638);
+    expect(adultCanonIds.length, 375);
     final missing = adultCanonIds.difference(adultVideoSiteOrder.toSet());
     expect(missing, isEmpty, reason: '不在分档表里的成人站：$missing');
   });
 
   test('分档表除 zy360 外都是名单标成人的站（不混非成人）', () {
-    expect(adultVideoSiteOrder.length, 377);
-    expect(adultVideoSiteOrder.toSet().length, 377);
+    expect(adultVideoSiteOrder.length, 376);
+    expect(adultVideoSiteOrder.toSet().length, 376);
     final extra = adultVideoSiteOrder.toSet().difference(adultCanonIds);
     expect(extra, {'zy360'}, reason: '表里非名单成人的 id：$extra');
   });
 
-  test('479 个成人行逐行按 siteId 查档都有档（归一化不漏一行）', () {
+  test('478 个成人行逐行按 siteId 查档都有档（归一化不漏一行）', () {
     final decoded = jsonDecode(rosterText) as Map<String, dynamic>;
     final rows = decoded['stations'] as List<dynamic>;
     var adultRows = 0;
@@ -51,14 +51,16 @@ void main() {
         reason: '$siteId（canon ${row['id']}）',
       );
     }
-    expect(adultRows, 479);
+    expect(adultRows, 478);
   });
 
   test('补入站档位抽查：按名单序追加、公式定档', () {
-    // 91sanji / xandaskday 是补入前两站（下标 281/282，总数 377），
-    // 按公式落第 3 档（下标 2）；其余补入站落第 4 档（下标 3）。
+    // 91sanji / xandaskday 是补入前两站（下标 281/282，总数 376），
+    // 91sanji 按公式落第 3 档（下标 2）；xandaskday 因 2026-12-05
+    // 删 baoyu 后分母 377→376 移到第 4 档（下标 3）；其余补入站
+    // 落第 4 档（下标 3）。
     expect(adultTierForSiteId('seed_91sanji', adultVideoSiteOrder), 2);
-    expect(adultTierForSiteId('seed_xandaskday', adultVideoSiteOrder), 2);
+    expect(adultTierForSiteId('seed_xandaskday', adultVideoSiteOrder), 3);
     expect(adultTierForSiteId('jar:zakatv:zakajavverse', adultVideoSiteOrder), 3);
     expect(adultTierForSiteId('m3u_wuma', adultVideoSiteOrder), 3);
     expect(adultTierForSiteId('1000novel', adultVideoSiteOrder), 3);
