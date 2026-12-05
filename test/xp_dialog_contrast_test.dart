@@ -129,7 +129,7 @@ void main() {
         }
         for (final sub in [
           '从手机里选 .py/.json/.html 文件，可多选批量导入',
-          '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「插件区」',
+          '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「扩展区」',
           '填 TVBox 配置地址或选本地配置文件',
         ]) {
           _expectReadable(tester, find.text(sub), _beige, what: '行小字「$sub」');

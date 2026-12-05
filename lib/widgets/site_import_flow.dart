@@ -79,7 +79,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
               ),
               title: const Text('导入海阔规则', style: TextStyle(fontSize: 15)),
               subtitle: const Text(
-                '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「插件区」',
+                '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「扩展区」',
                 style: TextStyle(fontSize: 12),
               ),
               onTap: () => Navigator.pop(dialogContext, 'hiker'),
@@ -288,7 +288,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
     await _showImportMessageDialog(
       context,
       '导入完成',
-      '已导入 $importedCount 个海阔站，在站点列表「插件区」里'
+      '已导入 $importedCount 个海阔站，在站点列表「扩展区」里'
       '${replacedNames.isEmpty || batchSummaries.isNotEmpty ? '' : '\n已替换同名规则 ${replacedNames.join('、')}'}'
       '${batchSummaries.isEmpty ? '' : '\n${batchSummaries.join('\n')}'}'
       '${failures.isEmpty ? '' : '\n另有 ${failures.length} 条没导成：${failures.first}'}',

@@ -171,7 +171,7 @@ void main() {
       find.byKey(const ValueKey('site-grid-row-idj_huangguo')),
       findsOneWidget,
     );
-    expect(find.text('插件区（3）'), findsOneWidget);
+    expect(find.text('扩展区（3）'), findsOneWidget);
     // 弹窗内已无市场区段（搬到「我的 → 插件管理」），断言不在场。
     expect(
       find.byKey(const ValueKey('plugin-market-row-com.idj.ext.aiguo')),

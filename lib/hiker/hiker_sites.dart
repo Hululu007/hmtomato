@@ -114,7 +114,7 @@ Future<void> openHikerSite(
   if (program.ruleType == 'hghubX') {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('这是 HGhubX 格式的规则，壳内暂不支持运行，先给你收在插件区里'),
+        content: Text('这是 HGhubX 格式的规则，壳内暂不支持运行，先给你收在扩展区里'),
       ),
     );
     return;
@@ -419,7 +419,7 @@ Future<bool> _maybePromptHaikuoClipboardImportInner(
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            '已导入 $imported 个海阔站，在站点列表「插件区」里'
+            '已导入 $imported 个海阔站，在站点列表「扩展区」里'
             '${report.replacedNames.isEmpty ? '' : '；已替换同名规则 ${report.replacedNames.join('、')}'}',
           ),
         ),
