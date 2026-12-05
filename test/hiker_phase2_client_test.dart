@@ -319,10 +319,12 @@ void main() {
   });
 
   group('HGhubX 格式核查（报告 §12）', () {
-    test('manifest＋code 结构：放宽先收、带标记、探针给专门说明', () {
+    test('manifest＋code 结构：放宽先收、带标记、三期探针放行', () {
       // 「黄果短剧」样本的结构复制件：顶层 {schemaVersion,
       // manifest, code}。放宽定版后导入层先收进来（不再整条
-      // 拒收），带 hghubX 格式标记，壳内打开时给专门说明。
+      // 拒收），带 hghubX 格式标记；三期补齐宿主后，声明了
+      // 影视能力的 HGhubX 探针放行（真运行验证见
+      // hghubx_host_test.dart），不再给「暂不支持」说明。
       final hghubx = jsonEncode({
         'schemaVersion': 1,
         'manifest': {
@@ -342,7 +344,7 @@ void main() {
       expect(programs.single.version, '1.2.1');
       expect(programs.single.ruleType, 'hghubX');
       expect(programs.single.script, contains('module.exports'));
-      expect(haikuoShellBlockReason(programs.single), contains('HGhubX'));
+      expect(haikuoShellBlockReason(programs.single), isNull);
     });
   });
 

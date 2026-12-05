@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
+import '../services/drama_site_content.dart';
 import '../widgets/site_grid_dialog.dart';
 import 'haikuo_clipboard.dart';
 import 'haikuo_codec.dart';
@@ -101,9 +102,10 @@ Future<String?> hikerShareCodeForSite(
 /// 播放时转交影视区播放器，见 haikuo_play_bridge）。
 /// 二期起只作兜底：能壳内一体化的规则站点走当前站路（见
 /// [haikuoShellBlockReasonForSiteId]），映射不了的才来这里。
-/// HGhubX 格式已按「先收进来」进了库，但两套引擎都还跑不了它：
-/// 不推运行页（推了只会白屏报错），直接中文说明（降级不判死，
-/// 条目保留在插件区，见报告 §12）。
+/// HGhubX 三期起能壳内一体化（走当前站路，不经这里）；只有
+/// 探针不过的 HGhubX 条目才会落到这里：不推运行页（WebView
+/// 运行时没有 host 宿主、推了只会白屏报错），按探针原因中文
+/// 说明（降级不判死，条目保留在插件区）。
 Future<void> openHikerSite(
   BuildContext context,
   String siteId, {
@@ -112,9 +114,10 @@ Future<void> openHikerSite(
   final program = await hikerProgramForSiteId(siteId, store: store);
   if (program == null || !context.mounted) return;
   if (program.ruleType == 'hghubX') {
+    final reason = haikuoShellBlockReason(program);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('这是 HGhubX 格式的规则，壳内暂不支持运行，先给你收在插件区里'),
+      SnackBar(
+        content: Text(reason ?? '这是 HGhubX 格式的规则，壳内暂不支持运行，先给你收在插件区里'),
       ),
     );
     return;
@@ -143,7 +146,9 @@ Future<String?> haikuoShellBlockReasonForSiteId(
 
 /// 按站点 id 建壳站点客户端（登记表 `hiker:` 分支与测试共用）：
 /// 规则不存在或能力探针不过 → null（调用方回落运行页/报不可用）。
-Future<HaikuoSiteContentClient?> haikuoClientForSiteId(
+/// 经典规则与 HGhubX 规则回各自的客户端，同为
+/// [DramaSiteContentClient]。
+Future<DramaSiteContentClient?> haikuoClientForSiteId(
   String siteId, {
   HaikuoStore? store,
   HaikuoEvalFn? evalFn,
