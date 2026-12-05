@@ -39,6 +39,25 @@
 // 有女优，如实为空，不编造。提取在读取时按作品（去重
 // 后）算，女优→作品关联、作品卡回挂女优、三面（番号/
 // 标题/女优名）搜索都建在这上面。
+//
+// 第二个适配＝「丽影库族（苹果CMS六列）」：who's 爬的
+// 扶桑丽影/全球丽影/东瀛丽库一族，videos 表恰六列
+// （vod_id, vod_name, vod_pic, vod_remarks, type_name,
+// vod_play_url，实测自扶桑丽影库本体，另有 idx_type /
+// idx_name 两索引）。与成果库相反：一行就是一部作品，
+// 不用去重，行键用 rowid。字段映射：vod_id＝番号、
+// vod_name＝标题、vod_pic＝封面、type_name＝一级分类、
+// vod_remarks＝二级（备注/画质档，如 HD高清）；没有日
+// 期列、没有磁力列，如实为空。播放字段 vod_play_url
+// 本身就是壳子的拆集口径（「高清正片$https://…m3u8」，
+// 多集 # 分隔、多线路 $$$ 分隔），原样透传挂载层既有
+// 拆集，不重新打包、不改域名（库里是老域名 v-proxy.
+// imgcaches.cc，已过期——续命是数据库管理「换域名」
+// 的事，适配层只读原样读出）。女优没有专列：分类是
+// 「XX专辑」时专辑名即女优（分区分词如「综合/素人」
+// 作专辑名时除外），否则从标题尾段「 - 名字」提取；
+// 两路都提不到如实为空，不编造。此规则只限丽影族，
+// 与成果库的双口径规则互不照搬。
 
 import 'dart:convert';
 
@@ -120,6 +139,8 @@ class ForeignWork {
     required this.dateText,
     required this.videoUrls,
     required this.magnetUrls,
+    this.cover = '',
+    this.rawPlayField = '',
   });
 
   /// 作品稳定标识（同库同作品恒同值，挂载层拿它做行键）。
@@ -130,6 +151,17 @@ class ForeignWork {
 
   /// 番号（没有为空）。
   final String code;
+
+  /// 封面地址（格式带封面列才有：丽影族 vod_pic；爬虫成
+  /// 果库没有，留空走详情页按番号补全的既有路）。原样读
+  /// 出，不在适配层改域名。
+  final String cover;
+
+  /// 播放字段原文（格式的播放字段本身就是壳子拆集口径
+  /// 「名$址#名$址$$$…」时才带：丽影族 vod_play_url）。
+  /// 非空时挂载层原样透传给 splitMountedPlayField，不再
+  /// 经 [videoUrls] 重新打包（集名/线路名不会丢）。
+  final String rawPlayField;
 
   /// 一级/二级分类（没有为空）。
   final String mainCategory;
@@ -203,6 +235,7 @@ abstract class ForeignDbAdapter {
 /// 接管。以后新格式往表尾加一条即可。
 const List<ForeignDbAdapter> foreignDbAdapters = <ForeignDbAdapter>[
   CrawlerResultsAdapter(),
+  LiyingVideosAdapter(),
 ];
 
 /// 按指纹找适配器：没有命中回 null（调用方走原有通用探
@@ -710,4 +743,376 @@ class _CrawlerWorkIndexEntry {
     'sub_cate': subCategory,
     'time': timeText,
   };
+}
+
+// —— 丽影库族（苹果CMS六列）——
+
+/// 分区词：这些词做成「XX专辑」时是分区/标签、不是人名，
+/// 不能当女优名挂上去（与鸿蒙影视线同口径）。
+const _liyingNotPersonNames = {
+  '综合',
+  '素人',
+  '国产',
+  '日本',
+  '韩国',
+  '欧美',
+  '无码',
+  '有码',
+  '高清',
+  '中文字幕',
+  '主播',
+  '网红',
+  '明星',
+  '学生',
+  '人妻',
+  '熟女',
+  '巨乳',
+  '合集',
+  '精选',
+  '热门',
+  '最新',
+};
+
+/// 丽影族的人名像样判定：2–24 字、不许纯数字、必须含至
+/// 少一个文字（汉字/拉丁/假名/谚文）。
+bool _liyingLooksLikeName(String text) {
+  final length = text.runes.length;
+  if (length < 2 || length > 24) return false;
+  if (RegExp(r'^\d+$').hasMatch(text)) return false;
+  return RegExp(r'[\p{L}]', unicode: true).hasMatch(text);
+}
+
+/// 从分类名取女优名：who's 系库把女优做成「XX专辑」分
+/// 类（扶桑丽影实测前缀内三万余处），专辑名即女优；分
+/// 区词专辑（见 [_liyingNotPersonNames]）除外。
+String liyingActressFromCategory(String category) {
+  final text = category.trim();
+  if (!text.endsWith('专辑') || text.runes.length <= 2) return '';
+  final name = text.substring(0, text.length - 2).trim();
+  if (_liyingNotPersonNames.contains(name)) return '';
+  return _liyingLooksLikeName(name) ? name : '';
+}
+
+/// 从标题尾段取女优名：标题常以「 - 名字」结尾（如
+/// 「… Vol.8 - Linda」）。只认最后一段带空格的连字符
+/// 分隔，尾段不像人名回空。
+String liyingActressFromTitle(String title) {
+  final text = title.trim();
+  if (text.isEmpty) return '';
+  final dashed = text.lastIndexOf(RegExp(r'\s[-–—]\s'));
+  if (dashed <= 0) return '';
+  final tail = text.substring(dashed).replaceFirst(RegExp(r'^\s[-–—]\s'), '').trim();
+  return _liyingLooksLikeName(tail) ? tail : '';
+}
+
+/// 丽影族女优提取（纯函数）：专辑分类优先（库自己的组
+/// 织口径最硬），标题尾段兜底；都提不到回空，不编造。
+String extractLiyingActress({required String title, required String category}) {
+  final fromCategory = liyingActressFromCategory(category);
+  if (fromCategory.isNotEmpty) return fromCategory;
+  return liyingActressFromTitle(title);
+}
+
+/// 解析丽影播放字段的址清单（保序去重）：字段是 CMS 打
+/// 包形态——多线路 `$$$` 分隔、多集 `#` 分隔、每集
+/// 「集名$地址」或裸地址。只取 http(s) 址；集名不进清
+/// 单（集名在原文透传时由挂载层拆集保留）。
+List<String> parseLiyingPlayUrls(String? raw) {
+  final text = (raw ?? '').trim();
+  if (text.isEmpty) return const [];
+  final out = <String>[];
+  final seen = <String>{};
+  for (final source in text.split(r'$$$')) {
+    for (final segment in source.split('#')) {
+      var url = segment.trim();
+      if (url.isEmpty) continue;
+      final dollar = url.indexOf(r'$');
+      if (dollar >= 0) url = url.substring(dollar + 1).trim();
+      if ((url.startsWith('http://') || url.startsWith('https://')) &&
+          seen.add(url)) {
+        out.add(url);
+      }
+    }
+  }
+  return out;
+}
+
+/// 「丽影库族」适配器：videos 表含 vod_name /
+/// vod_play_url 两列即认。守门：自家女优库的 videos 是
+/// (title, pic_url) 列系——同时含这两列的一律不认（挂
+/// 载层还有 isOwnLibraryFingerprint 优先判定，这里是
+/// 第二道）。
+class LiyingVideosAdapter extends ForeignDbAdapter {
+  const LiyingVideosAdapter();
+
+  @override
+  String get formatName => '丽影库族（苹果CMS六列）';
+
+  @override
+  bool matches(ForeignDbFingerprint fingerprint) {
+    if (!fingerprint.hasColumns('videos', const ['vod_name', 'vod_play_url'])) {
+      return false;
+    }
+    final videosColumns = fingerprint.columnsOf('videos');
+    if (videosColumns.contains('title') && videosColumns.contains('pic_url')) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  ForeignDbWorksSource open(Database db, ForeignDbFingerprint fingerprint) {
+    return LiyingVideosSource(db);
+  }
+}
+
+/// 丽影库族读取面：一行一作品，不去重。**全部走 SQL**，
+/// 不建内存作品索引——百万行量级把轻列全拉进内存既慢
+/// 又可能撑爆手机内存。分类/计数/分页是直查；女优维
+/// 度靠两条聚合：专辑分类走 GROUP BY type_name（库自
+/// 带 idx_type），标题尾段走「首个『 - 』后片段分组」
+/// （片段里再含『 - 』的在 Dart 侧按最后一个分隔归并，
+/// 不像人名/已属他人专辑的行不计）。女优过滤与三面搜
+/// 索拼成与提取规则同口径的 WHERE（专辑优先：他人专
+/// 辑里的作品不算尾段女优的），count 与 page 共用同一
+/// 套 WHERE、结果恒一致。
+class LiyingVideosSource implements ForeignDbWorksSource {
+  LiyingVideosSource(this._db);
+
+  final Database _db;
+
+  @override
+  String get formatName => '丽影库族（苹果CMS六列）';
+
+  static const _rowColumns =
+      'rowid AS wid, vod_id, vod_name, vod_pic, vod_remarks, '
+      'type_name, vod_play_url';
+
+  /// LIKE 参数转义（% _ \ 都按字面），拼模式时带
+  /// ESCAPE '\'。
+  static String _likeEscape(String text) => text
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
+  /// 人名专辑分类名集合（「琴乃专辑」一类，type_name 原
+  /// 值）：查一次后缓存。女优口径里专辑优先——作品在
+  /// 某个人名专辑里，它的女优就是专辑名，标题尾段再
+  /// 写谁都不算。
+  List<String>? _personAlbumCategories;
+
+  Future<List<String>> _personAlbums() async {
+    final cached = _personAlbumCategories;
+    if (cached != null) return cached;
+    final rows = await _db.rawQuery(
+      'SELECT DISTINCT type_name AS name FROM videos '
+      "WHERE type_name LIKE '%专辑'",
+    );
+    final albums = [
+      for (final row in rows)
+        if (liyingActressFromCategory(row['name']?.toString() ?? '').isNotEmpty)
+          row['name']!.toString().trim(),
+    ];
+    _personAlbumCategories = albums;
+    return albums;
+  }
+
+  /// 拼 WHERE：分类（type_name / vod_remarks 等值）＋女
+  /// 优＋搜索词，全部参数化。女优条件与提取规则同口
+  /// 径：本人的专辑整类算她的；标题以「 - 名字」结尾
+  /// 的算她的，但作品若在**别人**的人名专辑里则不算
+  /// （专辑优先）。搜索词四面：番号/标题/分类含词，或
+  /// 标题尾段含词（女优名搜得到）。
+  Future<(String, List<Object?>)> _where({
+    String? mainCategory,
+    String? subCategory,
+    String? actress,
+    String query = '',
+  }) async {
+    final clauses = <String>[];
+    final args = <Object?>[];
+    if (mainCategory != null && mainCategory.isNotEmpty) {
+      clauses.add('type_name = ?');
+      args.add(mainCategory);
+    }
+    if (subCategory != null && subCategory.isNotEmpty) {
+      clauses.add('vod_remarks = ?');
+      args.add(subCategory);
+    }
+    final wantedActress = (actress ?? '').trim();
+    if (wantedActress.isNotEmpty) {
+      final ownAlbum = '$wantedActress专辑';
+      final others = [
+        for (final album in await _personAlbums())
+          if (album != ownAlbum) album,
+      ];
+      final notInOthers = others.isEmpty
+          ? ''
+          : ' AND type_name NOT IN (${[for (final _ in others) '?'].join(', ')})';
+      clauses.add(
+        "(type_name = ? OR (TRIM(vod_name) LIKE ? ESCAPE '\\'$notInOthers))",
+      );
+      args.addAll([ownAlbum, '% - ${_likeEscape(wantedActress)}', ...others]);
+    }
+    final q = query.trim();
+    if (q.isNotEmpty) {
+      final like = '%${_likeEscape(q)}%';
+      clauses.add(
+        "(vod_id LIKE ? ESCAPE '\\' OR vod_name LIKE ? ESCAPE '\\' "
+        "OR type_name LIKE ? ESCAPE '\\' OR vod_name LIKE ? ESCAPE '\\')",
+      );
+      args.addAll([like, like, like, '% - $like']);
+    }
+    return (clauses.isEmpty ? '' : ' WHERE ${clauses.join(' AND ')}', args);
+  }
+
+  @override
+  Future<List<({String name, int count})>> mainCategories() async {
+    final rows = await _db.rawQuery(
+      'SELECT type_name AS name, COUNT(*) AS c FROM videos '
+      'GROUP BY type_name ORDER BY c DESC, name ASC',
+    );
+    return [
+      for (final row in rows)
+        if ((row['name']?.toString() ?? '').trim().isNotEmpty)
+          (
+            name: row['name']!.toString().trim(),
+            count: (row['c'] as num?)?.toInt() ?? 0,
+          ),
+    ];
+  }
+
+  @override
+  Future<List<({String name, int count})>> subCategories(
+    String mainCategory,
+  ) async {
+    if (mainCategory.isEmpty) return const [];
+    final rows = await _db.rawQuery(
+      'SELECT vod_remarks AS name, COUNT(*) AS c FROM videos '
+      'WHERE type_name = ? GROUP BY vod_remarks '
+      'ORDER BY c DESC, name ASC',
+      [mainCategory],
+    );
+    return [
+      for (final row in rows)
+        if ((row['name']?.toString() ?? '').trim().isNotEmpty)
+          (
+            name: row['name']!.toString().trim(),
+            count: (row['c'] as num?)?.toInt() ?? 0,
+          ),
+    ];
+  }
+
+  @override
+  Future<int> count({
+    String? mainCategory,
+    String? subCategory,
+    String? actress,
+    String query = '',
+  }) async {
+    final where = await _where(
+      mainCategory: mainCategory,
+      subCategory: subCategory,
+      actress: actress,
+      query: query,
+    );
+    final rows = await _db.rawQuery(
+      'SELECT COUNT(*) AS c FROM videos${where.$1}',
+      where.$2,
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['c'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<List<ForeignWork>> page({
+    String? mainCategory,
+    String? subCategory,
+    String? actress,
+    String query = '',
+    required int offset,
+    required int limit,
+  }) async {
+    final where = await _where(
+      mainCategory: mainCategory,
+      subCategory: subCategory,
+      actress: actress,
+      query: query,
+    );
+    final rows = await _db.rawQuery(
+      'SELECT $_rowColumns FROM videos${where.$1} '
+      'ORDER BY rowid DESC LIMIT ? OFFSET ?',
+      [...where.$2, limit, offset],
+    );
+    return [for (final row in rows) _workFromRow(row)];
+  }
+
+  @override
+  Future<List<({String name, int count})>> actresses() async {
+    final counts = <String, int>{};
+    // 专辑路：分类分组计数，人名专辑即女优（计数就是该
+    // 分类全部作品，与过滤口径一致）。
+    final categoryRows = await _db.rawQuery(
+      'SELECT type_name AS name, COUNT(*) AS c FROM videos '
+      'GROUP BY type_name',
+    );
+    final personAlbums = <String>[];
+    for (final row in categoryRows) {
+      final category = (row['name']?.toString() ?? '').trim();
+      final name = liyingActressFromCategory(category);
+      if (name.isEmpty) continue;
+      personAlbums.add(category);
+      counts[name] = (counts[name] ?? 0) + ((row['c'] as num?)?.toInt() ?? 0);
+    }
+    _personAlbumCategories = personAlbums;
+    // 尾段路：只统计不在人名专辑里的作品（专辑优先）。
+    // SQL 先按「首个『 - 』之后的片段」分组（绝大多数
+    // 标题只有一个分隔，片段即尾名），Dart 侧再把多分
+    // 隔片段按最后一个分隔归并、验人名。
+    final notIn = personAlbums.isEmpty
+        ? ''
+        : ' AND type_name NOT IN (${[for (final _ in personAlbums) '?'].join(', ')})';
+    final tailRows = await _db.rawQuery(
+      "SELECT substr(vod_name, instr(vod_name, ' - ') + 3) AS sfx, "
+      'COUNT(*) AS c FROM videos '
+      "WHERE vod_name LIKE '% - %'$notIn GROUP BY sfx",
+      personAlbums,
+    );
+    for (final row in tailRows) {
+      final suffix = (row['sfx']?.toString() ?? '').trim();
+      if (suffix.isEmpty) continue;
+      final name = liyingActressFromTitle('x - $suffix');
+      if (name.isEmpty) continue;
+      counts[name] = (counts[name] ?? 0) + ((row['c'] as num?)?.toInt() ?? 0);
+    }
+    final result = [
+      for (final entry in counts.entries) (name: entry.key, count: entry.value),
+    ];
+    result.sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      return byCount != 0 ? byCount : a.name.compareTo(b.name);
+    });
+    return result;
+  }
+
+  ForeignWork _workFromRow(Map<String, Object?> row) {
+    final title = (row['vod_name']?.toString() ?? '').trim();
+    final category = (row['type_name']?.toString() ?? '').trim();
+    final playField = (row['vod_play_url']?.toString() ?? '').trim();
+    return ForeignWork(
+      workId: (row['wid'] as num?)?.toInt() ?? 0,
+      title: title,
+      code: (row['vod_id']?.toString() ?? '').trim(),
+      mainCategory: category,
+      subCategory: (row['vod_remarks']?.toString() ?? '').trim(),
+      actress: extractLiyingActress(title: title, category: category),
+      dateText: '',
+      videoUrls: parseLiyingPlayUrls(playField),
+      magnetUrls: const [],
+      cover: (row['vod_pic']?.toString() ?? '').trim(),
+      // 播放字段带「名$址」打包形态才原样透传；裸地址留
+      // 给挂载层按单线打包，免得拆集把裸址误当集名。
+      rawPlayField: playField.contains(r'$') ? playField : '',
+    );
+  }
 }
