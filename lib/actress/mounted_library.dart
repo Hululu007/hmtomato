@@ -1159,8 +1159,10 @@ class MountedLibraryReader {
 
   /// 外来适配作品 → 挂载条目：行键按作品标识（同库同作
   /// 品恒同键，覆盖层才对得上）；分类展示串＝一级·二级
-  /// （缺哪级省哪级）；封面此格式没有，留空走详情页按番
-  /// 号补全的既有路；线路走 [buildForeignRawPlay] 打包。
+  /// （缺哪级省哪级）；封面适配器带得出就用（丽影族
+  /// vod_pic），带不出留空走详情页按番号补全的既有路；
+  /// 播放字段本身就是拆集口径的（丽影族）原样透传，
+  /// 其余走 [buildForeignRawPlay] 打包。
   MountedLibraryItem _foreignItem(ForeignWork work) {
     final categoryText = [
       work.mainCategory,
@@ -1169,12 +1171,14 @@ class MountedLibraryReader {
     return MountedLibraryItem(
       rowKey: 'fr:${work.workId}',
       title: work.title,
-      cover: '',
+      cover: work.cover,
       category: categoryText,
-      rawPlay: buildForeignRawPlay(
-        videoUrls: work.videoUrls,
-        magnetUrls: work.magnetUrls,
-      ),
+      rawPlay: work.rawPlayField.isNotEmpty
+          ? work.rawPlayField
+          : buildForeignRawPlay(
+              videoUrls: work.videoUrls,
+              magnetUrls: work.magnetUrls,
+            ),
       code: work.code,
       actress: work.actress,
     );
