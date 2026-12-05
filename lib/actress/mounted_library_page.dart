@@ -92,6 +92,22 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
   bool _loading = true;
   List<({String name, int count})> _categories = const [];
   String? _selectedCategory;
+
+  /// 二级分类（只有外来适配格式有）：选中一级后才拉，
+  /// 通用库恒空、第二行分类片不出。
+  List<({String name, int count})> _subCategories = const [];
+  String? _selectedSubCategory;
+
+  /// 女优行（只有外来适配格式按规则提得出）：名字＋作
+  /// 品数，点片按女优筛作品。通用库恒空、整行不出。
+  List<({String name, int count})> _actresses = const [];
+  String? _selectedActress;
+
+  /// 搜索词（番号/标题/女优名，读取面三面搜）：回车提交
+  /// 才换词重查，不逐字打断翻页。
+  String _query = '';
+  final TextEditingController _searchController = TextEditingController();
+
   List<MountedLibraryItem> _items = const [];
   Map<String, MountedRowOverlay> _overlays = const {};
   bool _loadingMore = false;
@@ -117,6 +133,7 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _scrollController.dispose();
     unawaited(_reader?.close() ?? Future<void>.value());
     super.dispose();
@@ -194,6 +211,31 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     } catch (_) {
       // 计数补不上静默：列表已出，分类条缺省不出。
     }
+    // 女优行同口径后补（只有外来适配库有）：算不出/超时
+    // 就不出女优行，不挡列表与分类。
+    try {
+      final actresses = await reader.actresses().timeout(_openTimeout);
+      if (!mounted) return;
+      setState(() => _actresses = actresses);
+    } catch (_) {
+      // 静默：女优行缺省不出。
+    }
+  }
+
+  /// 二级分类后补：选中一级分类后才拉（通用库回空、第
+  /// 二行不出）。拉回时一级已切换就丢弃，不串位。
+  Future<void> _loadSubCategories(String mainCategory) async {
+    final reader = _reader;
+    if (reader == null) return;
+    try {
+      final subs = await reader
+          .subCategories(mainCategory)
+          .timeout(_openTimeout);
+      if (!mounted || _selectedCategory != mainCategory) return;
+      setState(() => _subCategories = subs);
+    } catch (_) {
+      // 静默：二级行缺省不出。
+    }
   }
 
   Future<void> _loadPage({required bool reset}) async {
@@ -205,6 +247,9 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       final rows = await reader
           .items(
             category: _selectedCategory,
+            subCategory: _selectedSubCategory,
+            actress: _selectedActress,
+            query: _query,
             offset: reset ? 0 : _items.length,
             limit: _pageSize,
           )
@@ -249,6 +294,53 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       // 加载态先行（2026-12-04 录屏令）：清单先清而新页未
       // 到的这段窗口，列表区只许出转圈，不许闪「这个分类
       // 下没有作品」。
+      _pageLoading = true;
+      // 换一级分类：二级选择与二级行一并清掉重拉。
+      _selectedSubCategory = null;
+      _subCategories = const [];
+    });
+    await _loadPage(reset: true);
+    if (!mounted) return;
+    setState(() => _pageLoading = false);
+    if (category != null) unawaited(_loadSubCategories(category));
+  }
+
+  Future<void> _selectSubCategory(String? subCategory) async {
+    if (subCategory == _selectedSubCategory) return;
+    setState(() {
+      _selectedSubCategory = subCategory;
+      _items = const [];
+      _hasMore = true;
+      _pageLoading = true;
+    });
+    await _loadPage(reset: true);
+    if (!mounted) return;
+    setState(() => _pageLoading = false);
+  }
+
+  /// 点女优片看她的作品（再点「全部」回全量）：与分类
+  /// 筛选叠加生效（读取面同一套过滤口径）。
+  Future<void> _selectActress(String? actress) async {
+    if (actress == _selectedActress) return;
+    setState(() {
+      _selectedActress = actress;
+      _items = const [];
+      _hasMore = true;
+      _pageLoading = true;
+    });
+    await _loadPage(reset: true);
+    if (!mounted) return;
+    setState(() => _pageLoading = false);
+  }
+
+  /// 搜索提交（回车/点清除）：换词后从头查，筛选条件保留。
+  Future<void> _submitSearch(String value) async {
+    final query = value.trim();
+    if (query == _query) return;
+    setState(() {
+      _query = query;
+      _items = const [];
+      _hasMore = true;
       _pageLoading = true;
     });
     await _loadPage(reset: true);
@@ -310,6 +402,35 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 搜索框（番号/标题/女优名三面，读取面统一口径）：
+        // 回车提交才重查；有词时出清除钮。
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: TextField(
+            key: const ValueKey('mounted-search'),
+            controller: _searchController,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: '搜番号、标题或女优名',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: const OutlineInputBorder(),
+              suffixIcon: _query.isEmpty
+                  ? const Icon(Icons.search, size: 20)
+                  : IconButton(
+                      icon: const Icon(Icons.clear, size: 20),
+                      onPressed: () {
+                        _searchController.clear();
+                        unawaited(_submitSearch(''));
+                      },
+                    ),
+            ),
+            onSubmitted: (value) => unawaited(_submitSearch(value)),
+          ),
+        ),
         if (_categories.isNotEmpty)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -321,6 +442,41 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
                   _categoryChip(
                     '${category.name} ${category.count}',
                     category.name,
+                  ),
+              ],
+            ),
+          ),
+        // 二级分类行（只有外来适配格式有，选中一级后才出）。
+        if (_subCategories.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+            child: Row(
+              children: [
+                _subCategoryChip('全部', null),
+                for (final sub in _subCategories)
+                  _subCategoryChip('${sub.name} ${sub.count}', sub.name),
+              ],
+            ),
+          ),
+        // 女优行（只有外来适配格式提得出）：按作品数排，
+        // 点片看她的作品。片数上限 120 颗（按作品数排序
+        // 的前 120 位），其余女优走搜索找。
+        if (_actresses.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+            child: Row(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Text('女优', style: TextStyle(fontSize: 12)),
+                ),
+                _actressChip('全部', null),
+                for (final actress in _actresses.take(120))
+                  _actressChip(
+                    '${actress.name} ${actress.count}',
+                    actress.name,
                   ),
               ],
             ),
@@ -364,6 +520,30 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       ),
     );
   }
+
+  Widget _subCategoryChip(String label, String? value) {
+    final selected = _selectedSubCategory == value;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        selected: selected,
+        onSelected: (_) => unawaited(_selectSubCategory(value)),
+      ),
+    );
+  }
+
+  Widget _actressChip(String label, String? value) {
+    final selected = _selectedActress == value;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        selected: selected,
+        onSelected: (_) => unawaited(_selectActress(value)),
+      ),
+    );
+  }
 }
 
 class _MountedWorkCard extends StatelessWidget {
@@ -396,9 +576,14 @@ class _MountedWorkCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, height: 1.25),
           ),
-          if (item.category.isNotEmpty)
+          if (item.category.isNotEmpty || item.actress.isNotEmpty)
             Text(
-              item.category,
+              // 分类与关联女优同一行（女优只有外来适配格式
+              // 的条目才带得出，通用条目恒空、显示不变）。
+              [
+                item.category,
+                item.actress,
+              ].where((part) => part.isNotEmpty).join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
