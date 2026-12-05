@@ -402,12 +402,49 @@ bool haikuoIsPlayEntry(String url) {
   return haikuoIsMediaUrl(u);
 }
 
+/// 条目是不是「声明分类的导航项冒充卡片」：规则已在 class_name/
+/// class_url 里声明过这个分类，find_rule 又把同名导航项混进
+/// 列表输出（无 col_type、无封面、地址指向该分类的列表页）。
+/// 分类已有自己的分类条，这一形态只许在那里出现；判定要求
+/// 标题与声明分类同名、且地址里带该分类的 id 段（或就是声明
+/// 的分类地址），不误伤有型卡片与同名真内容。
+bool _haikuoIsDeclaredClassNav(
+  String title,
+  String url,
+  List<DramaSiteCategory> classes,
+) {
+  if (classes.isEmpty || title.isEmpty) return false;
+  var decoded = url;
+  try {
+    decoded = Uri.decodeComponent(url);
+  } catch (_) {
+    // 解不开就按原文比。
+  }
+  final tokens = decoded.split(RegExp(r'[^A-Za-z0-9]+')).toSet();
+  for (final cls in classes) {
+    if (cls.name.trim() != title) continue;
+    final id = cls.id.trim();
+    if (id.isEmpty) continue;
+    if (id.startsWith('http')) {
+      if (url == id || decoded.contains(id)) return true;
+    } else if (tokens.contains(id) ||
+        (id == title && decoded.contains(id))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// 列表条目 → 壳卡片。纯 UI 行（标题行/分割/输入框等）与站内
 /// 导航模板（hiker://empty 分段址）不进网格；@rule= 子页条目
-/// 保留（点开走 detail 的子页脚本路）。
+/// 保留（点开走 detail 的子页脚本路）。已声明分类的同名导航项
+/// （无型无封面、地址指向分类页）不进网格——分类串进视频列表
+/// 的同病自查（2026-12-05）实证：这类条目混进来会被当成视频
+/// 卡片，点开又解析不出详情。
 List<DramaSiteItem> haikuoMapCatalogItems(
   List<dynamic> rawItems, {
   required bool fromSearch,
+  List<DramaSiteCategory> declaredClasses = const [],
 }) {
   const cardCols = {
     '',
@@ -438,6 +475,12 @@ List<DramaSiteItem> haikuoMapCatalogItems(
     final title = haikuoItemTitle(raw);
     final pic = haikuoItemPic(raw);
     if (title.isEmpty && pic.isEmpty) continue;
+    if (col.isEmpty &&
+        pic.isEmpty &&
+        !url.contains('@rule=') &&
+        _haikuoIsDeclaredClassNav(title, url, declaredClasses)) {
+      continue;
+    }
     final id = '${fromSearch ? '\u0002' : ''}$url';
     if (!seen.add(id)) continue;
     items.add(
@@ -730,6 +773,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     final items = haikuoMapCatalogItems(
       _itemsOf(envelope),
       fromSearch: false,
+      declaredClasses: rule.classes,
     );
     return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
   }
@@ -746,7 +790,11 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       cls: '',
       keyword: query,
     );
-    return haikuoMapCatalogItems(_itemsOf(envelope), fromSearch: true);
+    return haikuoMapCatalogItems(
+      _itemsOf(envelope),
+      fromSearch: true,
+      declaredClasses: rule.classes,
+    );
   }
 
   @override
