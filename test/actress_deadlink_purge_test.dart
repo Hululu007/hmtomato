@@ -10,7 +10,6 @@
 // 吃这份假件；探活判定走本地 HttpServer 假源（本机出
 // 口不通，真链接探活属未验，见报告）。
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
