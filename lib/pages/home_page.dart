@@ -1367,6 +1367,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 影视站点的分类条：放在分类条下方、内容上方，只在影视分类下出现。
   /// 分类随站点变化（客户端分类优先，取不到退回站点登记的分类）；
   /// 点一项切分类，网格即换内容。分类还在取时先占 36 高防版式跳动。
+  ///
+  /// 分类多时不再让你一路横滑（海阔规则站的 class_name 动辄几十上百
+  /// 个，横向滑着找等于找不着）：前 [inlineMax] 个照旧排成一行，末尾
+  /// 一颗「全部分类 N」弹出四列网格一次摊开——与演员库一级分类弹窗
+  /// 同一套口径（用户 2026-12-06 令）。分类少的站维持原样，不硬塞
+  /// 一颗多余的按钮。
   Widget _filmCategoryStrip() {
     final siteId = _filmSiteId;
     if (siteId == null) return const SliverToBoxAdapter();
@@ -1378,6 +1384,20 @@ class _HomePageState extends ConsumerState<HomePage> {
       return const SliverToBoxAdapter(child: SizedBox(height: 36));
     }
     if (categories.isEmpty) return const SliverToBoxAdapter();
+    const inlineMax = 9;
+    final overflow = categories.length > inlineMax + 2;
+    var inline = categories;
+    if (overflow) {
+      inline = categories.take(inlineMax).toList();
+      // 当前选中的分类必须留在这一行里，否则高亮项被折进弹窗，
+      // 用户看不出自己在哪个分类（横排看不出状态＝版式说谎）。
+      if (!inline.any((category) => category.id == _filmCategoryId)) {
+        final selected = categories
+            .where((category) => category.id == _filmCategoryId)
+            .firstOrNull;
+        if (selected != null) inline = [...inline, selected];
+      }
+    }
     return SliverToBoxAdapter(
       child: SizedBox(
         height: 36,
@@ -1385,37 +1405,156 @@ class _HomePageState extends ConsumerState<HomePage> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           children: [
-            for (final category in categories)
+            for (final category in inline) _filmCategoryChip(category),
+            if (overflow)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: GestureDetector(
-                  onTap: () => setState(() => _filmCategoryId = category.id),
+                  key: const ValueKey('film-category-all-button'),
+                  onTap: () => _openFilmCategoryPicker(categories),
                   child: Container(
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      gradient: category.id == _filmCategoryId
-                          ? moyiSelectedGradient
-                          : null,
-                      color: category.id == _filmCategoryId
-                          ? null
-                          : moyiDarkCardFill,
+                      border: Border.all(color: moyiBodyOnDark.withValues(alpha: 0.35)),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      category.displayName,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: category.id == _filmCategoryId
-                            ? Colors.white
-                            : moyiBodyOnDark,
-                      ),
+                      '全部分类 ${categories.length}',
+                      style: const TextStyle(fontSize: 12, color: moyiBodyOnDark),
                     ),
                   ),
                 ),
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 分类条上的一颗：选中态走品红渐变，与短剧条同款。
+  Widget _filmCategoryChip(DramaSiteCategory category) {
+    final selected = category.id == _filmCategoryId;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        key: ValueKey('film-category-${category.id}'),
+        onTap: () => setState(() => _filmCategoryId = category.id),
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            gradient: selected ? moyiSelectedGradient : null,
+            color: selected ? null : moyiDarkCardFill,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            category.displayName,
+            style: TextStyle(
+              fontSize: 12,
+              color: selected ? Colors.white : moyiBodyOnDark,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 全部分类弹窗：四列网格一次摊开，点一格直接切分类并收起。
+  Future<void> _openFilmCategoryPicker(
+    List<DramaSiteCategory> categories,
+  ) async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final media = MediaQuery.of(dialogContext);
+        return Dialog(
+          backgroundColor: Theme.of(dialogContext).colorScheme.surface,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 460,
+              maxHeight: media.size.height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '选择分类',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('film-category-close'),
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: GridView.count(
+                      key: const ValueKey('film-category-grid'),
+                      crossAxisCount: 4,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 2.1,
+                      children: [
+                        for (final category in categories)
+                          _filmCategoryCell(dialogContext, category),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || picked == null || picked == _filmCategoryId) return;
+    setState(() => _filmCategoryId = picked);
+  }
+
+  /// 弹窗里一格：当前分类高亮，点了带分类 id 关窗。
+  Widget _filmCategoryCell(
+    BuildContext dialogContext,
+    DramaSiteCategory category,
+  ) {
+    final scheme = Theme.of(dialogContext).colorScheme;
+    final selected = category.id == _filmCategoryId;
+    return OutlinedButton(
+      key: ValueKey('film-category-cell-${category.id}'),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        backgroundColor: selected
+            ? scheme.primary.withValues(alpha: 0.16)
+            : null,
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+        ),
+      ),
+      onPressed: () => Navigator.of(dialogContext).pop(category.id),
+      child: Text(
+        category.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 12),
       ),
     );
   }

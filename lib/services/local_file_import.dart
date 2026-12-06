@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../hiker/haikuo_store.dart';
 import 'file_text_picker.dart';
 import 'source_registry.dart';
 
@@ -74,10 +75,40 @@ String describeImportedEntries(List<SourceEntry> entries) {
 }
 
 /// JSON 内容嗅探出的种类：三种 JSON 长得不一样，不能只按扩展名分流。
-enum LocalJsonKind { legado, tvbox, xbpq }
+enum LocalJsonKind { legado, tvbox, xbpq, hiker }
+
+/// 海阔小程序规则的特征字段（2026-12-06 加）：这批规则是海阔视界
+/// 导出的原生格式，靠 find_rule/col_type/class_name/detail_find_rule
+/// 这类字段与 TVBox、XBPQ 区分；url 写成 hiker:// 也算铁证。
+/// 只认特征、不认单个键：XBPQ 规则里也偶尔出现 class_name，
+/// 单看它会把海阔规则错判进 XBPQ 链（跑出来是空站）。
+bool _looksLikeHikerRule(Map map) {
+  final url = '${map['url'] ?? ''}'.trim().toLowerCase();
+  if (url.startsWith('hiker://')) return true;
+  for (final key in const [
+    'find_rule',
+    'findRule',
+    'detail_find_rule',
+    'sdetail_find_rule',
+    'searchFind',
+    'searchfind',
+    'col_type',
+    'last_chapter_rule',
+    'preRule',
+    'pre_rule',
+  ]) {
+    if (map.containsKey(key)) return true;
+  }
+  // 有名称且分类声明成海阔口径（class_name + class_url 成对）也算。
+  final hasName = map.containsKey('title') || map.containsKey('name');
+  return hasName &&
+      map.containsKey('class_name') &&
+      map.containsKey('class_url');
+}
 
 /// 按内容嗅探 JSON 种类：Legado 书源认 bookSourceUrl/bookSourceName；
 /// TVBox 配置认 sites 数组（或直接是带 api/key 的站点数组）；
+/// 海阔小程序规则认 find_rule/col_type/hiker:// 等特征；
 /// XBPQ 规则认 base/cateUrl/主页url/分类url/数组等规则字段。
 /// 认不出返回 null，调用方按“无法识别”报错，不硬猜。
 LocalJsonKind? sniffJsonKind(dynamic decoded) {
@@ -92,7 +123,14 @@ LocalJsonKind? sniffJsonKind(dynamic decoded) {
     if (hasAnyKey(decoded, ['bookSourceUrl', 'bookSourceName'])) {
       return LocalJsonKind.legado;
     }
+    // 包一层的 `{code:200, data:[...]}`：种类由 data 里决定。
+    final wrapped = decoded['data'];
+    if (wrapped is Map || wrapped is List) {
+      final inner = sniffJsonKind(wrapped);
+      if (inner != null) return inner;
+    }
     if (decoded['sites'] is List) return LocalJsonKind.tvbox;
+    if (_looksLikeHikerRule(decoded)) return LocalJsonKind.hiker;
     if (hasAnyKey(decoded, [
       'base',
       'host',
@@ -116,14 +154,23 @@ LocalJsonKind? sniffJsonKind(dynamic decoded) {
   if (decoded is List) {
     var sawLegado = false;
     var sawTvbox = false;
+    var sawHiker = 0;
+    var maps = 0;
     for (final item in decoded) {
       if (item is! Map) continue;
+      maps++;
       if (hasAnyKey(item, ['bookSourceUrl', 'bookSourceName'])) {
         sawLegado = true;
       }
       if (hasAnyKey(item, ['api', 'key'])) sawTvbox = true;
+      if (_looksLikeHikerRule(item)) sawHiker++;
     }
     if (sawLegado) return LocalJsonKind.legado;
+    // 数组里过半是海阔规则就当海阔规则包（单条 TVBox 站点对象
+    // 不会被误认：它没有 find_rule/col_type，也没有 class_name 对）。
+    if (sawHiker > 0 && sawHiker * 2 >= maps) {
+      return LocalJsonKind.hiker;
+    }
     if (sawTvbox) return LocalJsonKind.tvbox;
     return null;
   }
@@ -131,7 +178,17 @@ LocalJsonKind? sniffJsonKind(dynamic decoded) {
 }
 
 /// 本地文件分流到的解析器。
-enum LocalImportKind { py, js, jsonLegado, jsonTvbox, jsonXbpq, html }
+enum LocalImportKind {
+  py,
+  js,
+  jsonLegado,
+  jsonTvbox,
+  jsonXbpq,
+
+  /// 海阔小程序规则（JSON 形态；口令走海阔自己那条导入链）。
+  jsonHiker,
+  html,
+}
 
 /// 扩展名 + 内容嗅探分流：.py 走 py 蜘蛛；.js 走 js 蜘蛛；.json 按
 /// 内容嗅探三种 JSON；.html/.htm 走本地网页；扩展名不在表里或没有
@@ -158,8 +215,9 @@ LocalImportKind classifyLocalImportFile(String name, String text) {
       LocalJsonKind.legado => LocalImportKind.jsonLegado,
       LocalJsonKind.tvbox => LocalImportKind.jsonTvbox,
       LocalJsonKind.xbpq => LocalImportKind.jsonXbpq,
+      LocalJsonKind.hiker => LocalImportKind.jsonHiker,
       null => throw StateError(
-        '$name：JSON 内容无法识别（不是书源、TVBox 配置或 XBPQ 规则）',
+        '$name：JSON 内容无法识别（不是书源、TVBox 配置、XBPQ 规则或海阔规则）',
       ),
     };
   }
@@ -268,6 +326,10 @@ class LocalFileImportService {
         final text = decodePickedText(file.bytes!);
         final kind = classifyLocalImportFile(file.name, text);
         final base = _fileBase(file.name);
+        if (kind == LocalImportKind.jsonHiker) {
+          results.add(await _importHikerRule(file.name, text));
+          continue;
+        }
         final entries = await _importOne(kind, base, file.name, text);
         results.add(
           LocalImportFileResult(
@@ -295,6 +357,31 @@ class LocalFileImportService {
       await markSiteGridOpenImportZoneOnce();
     }
     return batch;
+  }
+
+  /// 海阔小程序规则文件（2026-12-06 加）：走海阔自己的导入链——与
+  /// 站源管理里的「导入海阔规则」同一条（同名默认替换、规则落海阔
+  /// 仓库、影视区插件区出现条目），这里只是把它接进统一的批量导入
+  /// 结果口径：分区一律「影视区」，站 id 带 `hiker:` 前缀（与
+  /// [hikerSiteIdPrefix] 一致），选站弹窗靠它落区定位。
+  Future<LocalImportFileResult> _importHikerRule(
+    String fileName,
+    String text,
+  ) async {
+    final result = await HaikuoStore().importText(text, origin: '文件');
+    final programs = [...result.added, ...result.updated];
+    if (programs.isEmpty) {
+      throw StateError('海阔规则文件里没有识别到可用的小程序');
+    }
+    return LocalImportFileResult(
+      fileName: fileName,
+      ok: true,
+      sites: [
+        for (final program in programs)
+          (name: program.name, zone: '影视区'),
+      ],
+      siteIds: [for (final program in programs) 'hiker:${program.id}'],
+    );
   }
 
   Future<List<SourceEntry>> _importOne(
@@ -327,6 +414,10 @@ class LocalFileImportService {
         return [parent, ...children];
       case LocalImportKind.jsonXbpq:
         return [await registry.addXbpqImport(base, text)];
+      case LocalImportKind.jsonHiker:
+        // 海阔规则不进登记表（它在海阔仓库里，条目 id 带 hiker: 前缀），
+        // 由 importPickedFiles 里的分支直接落账，不走这里。
+        throw StateError('海阔规则文件应走海阔导入链，不进站源登记表');
       case LocalImportKind.html:
         return [
           await registry.addHtmlImport(base, text, fileBaseName: base),
