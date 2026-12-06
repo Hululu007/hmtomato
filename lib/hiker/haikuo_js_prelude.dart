@@ -304,6 +304,29 @@ function __hkSubstituteFetchUrl(url) {
   if (out.indexOf('**') >= 0) out = out.split('**').join(String(ctx.keyword || ''));
   return out;
 }
+// 请求体归一（2026-12-06 修「每一集播出来都是同一个内容」）：
+// 海阔里 `fetch(url, {method:'POST', body:{deviceId:'h5:…'}})`、
+// `post(url, {page:1})` 这种「对象体」写法极常见，原生只收字符串，
+// 老实现 `String(body)` 得到的是 "[object Object]"——接口一律 4xx，
+// 规则 catch 里退回默认/兜底地址，于是不管点哪一集都播同一条。
+// 这里按海阔口径序列化：对象体走 JSON，并补 Content-Type。
+function __hkBodyOf(options, headers) {
+  var body = options.body;
+  if (body === undefined || body === null) return '';
+  if (typeof body === 'string') return body;
+  if (typeof body === 'object') {
+    var hasCt = false;
+    for (var k in headers) {
+      if (Object.prototype.hasOwnProperty.call(headers, k) &&
+          k.toLowerCase() === 'content-type') { hasCt = true; break; }
+    }
+    if (!hasCt && headers && typeof headers === 'object') {
+      headers['Content-Type'] = 'application/json';
+    }
+    try { return JSON.stringify(body); } catch (e) { return String(body); }
+  }
+  return String(body);
+}
 function __hkRequest(url, options) {
   options = options || {};
   var target = typeof url === 'object' && url !== null ? String(url.url || '') : String(url || '');
@@ -312,11 +335,12 @@ function __hkRequest(url, options) {
     if (options.url) target = String(options.url);
   }
   target = __hkSubstituteFetchUrl(target);
+  var __hkHeaders = __hkMergeHeaders(options.headers || {});
   var body = __HK_NATIVE.request({
     url: target,
     method: String(options.method || 'GET').toUpperCase(),
-    headers: __hkMergeHeaders(options.headers || {}),
-    body: options.body == null ? '' : String(options.body)
+    headers: __hkHeaders,
+    body: __hkBodyOf(options, __hkHeaders)
   });
   if (options.withHeaders) {
     // 原生请求层不回响应头：如实给空头表，只带正文（与 idj 运行时
@@ -347,7 +371,7 @@ post = function (url, body, options) {
   if (options && typeof options === 'object') {
     headers = options.headers || options;
   }
-  return __hkRequest(url, { method: 'POST', headers: headers, body: body == null ? '' : String(body) });
+  return __hkRequest(url, { method: 'POST', headers: headers, body: body });
 };
 
 // ---------- 变量存储（会话级，信封回传 Dart 持久化） ----------
