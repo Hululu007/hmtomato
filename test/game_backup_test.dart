@@ -21,8 +21,7 @@ void main() {
     await CultivationService.instance.resetForTest();
     await GameService.instance.resetForTest();
     await GameService.instance.ensureInitialized();
-    // 停掉挂机定时器，避免 tick 在测试中途改落盘值。
-    GameService.instance.stopTimerForTest();
+    // 挂机已改懒结算、无定时器，测试中途不会有 tick 改落盘值。
   });
 
   tearDown(() async {

@@ -193,12 +193,14 @@ int? adultViewTierForSite(String unifiedRowId) {
 ///
 /// 后台挂机说明（鸿蒙 NEXT 杀后台严，卓易通容器里的常驻服务也
 /// 会被杀，所以不依赖后台常驻保活）：
-/// - App 活着时（哪怕切到影视区看视频、切到别的 tab），服务里的
-///   5 秒定时器一直在跑，修为与元宝照涨——游戏状态挂在服务上，
-///   不挂在游戏页面上，切 tab 不停。
-/// - App 切后台 / 被杀时，定时器停了，但每次 tick 与切后台时
-///   都落盘记下 lastSeen；下次回来（包括彻底关掉重开）按离开
-///   时长结算离线收益（封顶 8 小时），挂机进度不断。
+/// - App 活着时挂机收益**懒结算**（2026-12-06 按需化批，取代
+///   此前的 5 秒常驻定时器）：没有周期心跳，进游戏页 / 切后台
+///   前 / 回前台时按距上次结算点的真实时间差一次性补算
+///   （[settleIdle]，速率与零头规则与旧定时器等价）。游戏状态
+///   挂在服务上、不挂在游戏页面上，切 tab 不影响补算结果。
+/// - App 切后台 / 被杀时，切后台那一刻落盘记下 lastSeen；下次
+///   回来（包括彻底关掉重开）按离开时长结算离线收益（封顶
+///   8 小时），挂机进度不断。
 class GameService extends ChangeNotifier with WidgetsBindingObserver {
   GameService._();
 
@@ -330,11 +332,21 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Timer? _timer;
-  bool _ticking = false;
   bool _observerAdded = false;
   double _yuanbaoAccum = 0;
-  int _lastPersistMillis = 0;
+
+  /// 懒结算锚点（毫秒）：挂机收益按「现在 − 锚点」的时间差补算，
+  /// 每次结算后锚点对齐到现在。0 = 尚未对齐（启动结算离线收益
+  /// 后才对齐，对齐前不补算）。
+  int _idleAnchorMillis = 0;
+
+  /// 测试时钟接缝：懒结算读时间只走 [_nowMillis]，测试覆写它
+  /// 就能定格/快进时间验等价性，不必真等。
+  @visibleForTesting
+  DateTime Function()? nowOverride;
+
+  int _nowMillis() =>
+      (nowOverride?.call() ?? DateTime.now()).millisecondsSinceEpoch;
 
   Future<void>? _loadFuture;
   Future<void> _persistChain = Future<void>.value();
@@ -381,7 +393,7 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
     return gameEquipmentById(id);
   }
 
-  /// 启动时调用：读盘、结算离线收益、起挂机定时器、注册
+  /// 启动时调用：读盘、结算离线收益、对齐懒结算锚点、注册
   /// 前后台监听。多次调用只跑一次。
   Future<void> ensureInitialized() =>
       _loadFuture ??= _load();
@@ -396,7 +408,7 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
       final lastSeen = sp.getInt(_lastSeenKey) ?? 0;
       await _settleOffline(lastSeen);
       _touchSeen();
-      _startTimer();
+      _idleAnchorMillis = _nowMillis();
       if (!_observerAdded) {
         WidgetsBinding.instance.addObserver(this);
         _observerAdded = true;
@@ -404,7 +416,7 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     } catch (_) {
       // 读盘失败退化为空存档，不拖住启动。
-      _startTimer();
+      _idleAnchorMillis = _nowMillis();
     }
   }
 
@@ -439,13 +451,15 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 恢复备份后调用：落盘已被备份服务整体写回，这里只重读
-  /// 字段并通知界面，不重复结算离线收益、不重起定时器——
-  /// 离线收益留下次正常启动时按恢复的 game_last_seen 结算。
+  /// 字段并通知界面，不重复结算离线收益——离线收益留下次正常
+  /// 启动时按恢复的 game_last_seen 结算。懒结算锚点对齐到现在：
+  /// 恢复前的离开时长不由懒结算补（归离线结算那条路）。
   Future<void> reloadAfterRestore() async {
     await CultivationService.instance.reloadAfterRestore();
     final sp = await SharedPreferences.getInstance();
     _readFields(sp);
     lastOfflineReward = null;
+    _idleAnchorMillis = _nowMillis();
     notifyListeners();
   }
 
@@ -527,7 +541,9 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _onPause() async {
-    await _flushAccum();
+    // 切后台前把活着这段的挂机收益先结掉（懒结算落账＋落盘），
+    // 之后 lastSeen 起算的离线段与它不重叠、不双算。
+    await settleIdle();
     _touchSeen();
     await _persist();
   }
@@ -537,11 +553,11 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
     final lastSeen = sp.getInt(_lastSeenKey) ?? 0;
     await _settleOffline(lastSeen);
     _touchSeen();
+    _idleAnchorMillis = _nowMillis();
     notifyListeners();
   }
 
   void _touchSeen() {
-    _lastPersistMillis = DateTime.now().millisecondsSinceEpoch;
     unawaited(_persistSeenOnly());
   }
 
@@ -555,44 +571,30 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _startTimer() {
-    _timer ??= Timer.periodic(const Duration(seconds: 5), (_) {
-      unawaited(_tick());
-    });
-  }
-
-  /// 挂机 tick（App 活着时一直跑，切 tab、切影视区都不停）：
-  /// 每分钟 +1 元宝（零头先攒着，满 1 再落账）。挂机修为
-  /// （打坐速率）已随 2026-11-29 燃料更换退场——修为只来自
-  /// 战场击杀爆女优入库，tick 不再入账修为。
-  Future<void> _tick() async {
-    if (_ticking) return;
-    _ticking = true;
-    try {
-      _yuanbaoAccum += 5 / 60 * gameIdleYuanbaoPerMinute;
-      if (_yuanbaoAccum >= 1) {
-        final whole = _yuanbaoAccum.floor();
-        _yuanbaoAccum -= whole;
-        yuanbao += whole;
-      }
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - _lastPersistMillis >= 60000) {
-        _touchSeen();
-        await _persist();
-      }
-      notifyListeners();
-    } catch (_) {
-    } finally {
-      _ticking = false;
-    }
-  }
-
-  /// 把零头收益结掉（切后台前调）。
-  Future<void> _flushAccum() async {
-    if (_yuanbaoAccum >= 1) {
-      yuanbao += _yuanbaoAccum.floor();
-      _yuanbaoAccum = 0;
-    }
+  /// 挂机懒结算：按距上次结算点的真实时间差补算挂机元宝
+  /// （每分钟 [gameIdleYuanbaoPerMinute] 个；零头先攒在
+  /// [_yuanbaoAccum]，满 1 才落账——与旧 5 秒定时器「每 tick
+  /// 攒 5/60、满 1 落账」的口径等价：同一速率、同一零头规则，
+  /// 差别只是不再有周期心跳）。挂机修为（打坐速率）已随
+  /// 2026-11-29 燃料更换退场，懒结算同样不入账修为。
+  ///
+  /// 结算点：进游戏页、切后台前（[_onPause] 先结它再记
+  /// lastSeen，离线段不双算）、以及任何想读到最新余额的调用方。
+  /// 落账时顺手落盘（落盘同时刷新 lastSeen，进程被杀后离线
+  /// 结算从结算点起算、不重复补这段）。返回本次落账的元宝数。
+  Future<int> settleIdle() async {
+    final now = _nowMillis();
+    final anchor = _idleAnchorMillis;
+    _idleAnchorMillis = now;
+    if (anchor <= 0 || now <= anchor) return 0;
+    _yuanbaoAccum += (now - anchor) / 60000.0 * gameIdleYuanbaoPerMinute;
+    if (_yuanbaoAccum < 1) return 0;
+    final whole = _yuanbaoAccum.floor();
+    _yuanbaoAccum -= whole;
+    yuanbao += whole;
+    notifyListeners();
+    await _persist();
+    return whole;
   }
 
   /// 击杀一只妖兽：元宝 + 12% 几率掉一件装备
@@ -1343,24 +1345,15 @@ class GameService extends ChangeNotifier with WidgetsBindingObserver {
     return run;
   }
 
-  /// 测试用：只停掉 5 秒挂机计时器，不动 _loadFuture 与存档。
-  /// widget 测试里 RootShell 一挂就起表，测试结束时表还挂着会报
-  /// “A Timer is still pending”；pumpAndSettle 前不停表也永远等不到
-  /// 安静。resetForTest 也会停表，但它还会清存档、把 _loadFuture 置
-  /// 空（下次 ensureInitialized 会重载、重起表），不适合只停表。
-  @visibleForTesting
-  void stopTimerForTest() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  /// 测试用：清掉内存与落盘的游戏数据。
+  /// 测试用：清掉内存与落盘的游戏数据。挂机已改懒结算、无
+  /// 常驻定时器，旧 stopTimerForTest 随定时器一并退场——widget
+  /// 测试不再需要停表，时间由 [nowOverride] 定格。
   @visibleForTesting
   Future<void> resetForTest() async {
     _loadFuture = null;
     _persistChain = Future<void>.value();
-    _timer?.cancel();
-    _timer = null;
+    _idleAnchorMillis = 0;
+    nowOverride = null;
     yuanbao = 0;
     towerFloor = 0;
     mapChapterIndex = -1;

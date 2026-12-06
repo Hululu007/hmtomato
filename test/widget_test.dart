@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/main.dart';
 import 'package:fqapp/services/cultivation.dart';
-import 'package:fqapp/services/game_service.dart';
 
 /// 硬门槛：RootShell 未建档时只显示全屏创建人物界面。壳层用例要看到
 /// 主界面/后端启动屏，得先建一个道友档案（直接调服务，不走创建页）。
@@ -33,10 +32,8 @@ Future<void> _createTestProfile(WidgetTester tester) async {
 }
 
 void main() {
-  // RootShell 一挂就起 GameService 的 5 秒挂机计时器：测试结束时表还
-  // 挂着会报 “A Timer is still pending”；long-startup 用例的
-  // pumpAndSettle 也会被它拖住永远等不到安静，收尾统一停表。
-  tearDown(() => GameService.instance.stopTimerForTest());
+  // 挂机已改懒结算（2026-12-06），GameService 无常驻定时器，
+  // widget 测试不再需要停表收尾。
 
   testWidgets('long startup failures stay scrollable and retryable', (
     tester,
@@ -55,8 +52,8 @@ void main() {
         ),
       ),
     );
-    // 有界 pump，不用 pumpAndSettle：GameService 的 5 秒计时器一起表，
-    // pumpAndSettle 会被它拖住永远等不到安静；启动失败屏本身没有无限
+    // 有界 pump，不用 pumpAndSettle：启动链里别的常驻动画/定时器
+    // 会让 pumpAndSettle 永远等不到安静；启动失败屏本身没有无限
     // 动画，几帧 pump 足够让异步的 backendStarter 抛错并画出错屏。
     // 另：RootShell 的 _checkProfile 在 FakeAsync 区里等不到
     // ensureInitialized 的 continuation，pump 刷不掉加载屏，须先从
@@ -67,7 +64,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
-    GameService.instance.stopTimerForTest();
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('重试'));

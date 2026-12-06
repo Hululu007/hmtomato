@@ -24,8 +24,8 @@ import 'package:fqapp/widgets/xp/xp_dialog.dart';
 /// 静音 / 离开 / 金色“观影”切换钮，第二排是菱形金色功能图标，
 /// 其余功能（商城、背包、任务、爬塔、人物、装备、领取、
 /// 影视、设置、公告）全是浮在画面上的按钮，点开弹出来用，
-/// 不单独占一页、不切走主画面；游戏切走后挂机照常跑
-/// （[GameService] 的 5 秒定时器在服务层，不挂页面）。
+/// 不单独占一页、不切走主画面；游戏切走后挂机照常累计
+/// （[GameService] 懒结算：进游戏页时按时间差补算，无常驻定时器）。
 ///
 /// 名字：直接用创建人物时起的名字（快照里的 username，原样
 /// 显示，不加数字后缀）；ID（HY + 8 位数字）另外单独存、
@@ -96,6 +96,9 @@ class _GamePageState extends State<GamePage> {
     super.initState();
     _game.addListener(_onGameChanged);
     unawaited(_game.ensureInitialized());
+    // 挂机懒结算的进页结算点：离开游戏这段时间攒的元宝进页
+    // 时按时间差补算落账（服务无常驻定时器，靠结算点驱动）。
+    unawaited(_game.settleIdle());
     unawaited(GameSoundService.instance.ensureInitialized());
     if (widget.active) {
       unawaited(GameSoundService.instance.startBgm());
@@ -107,6 +110,8 @@ class _GamePageState extends State<GamePage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
       if (widget.active) {
+        // 切回游戏 tab 同样是进页结算点：补算离开期间的挂机收益。
+        unawaited(_game.settleIdle());
         unawaited(GameSoundService.instance.startBgm());
       } else {
         unawaited(GameSoundService.instance.stopBgm());

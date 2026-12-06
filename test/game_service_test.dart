@@ -269,4 +269,45 @@ void main() {
       expect(service.totalKills, 0);
     });
   });
+
+  group('挂机懒结算（2026-12-06 取代 5 秒常驻定时器）', () {
+    test('按时间差补算：速率与零头规则与旧定时器等价', () async {
+      var fakeNow = DateTime(2026, 12, 6, 12, 0);
+      await GameService.instance.resetForTest();
+      service.nowOverride = () => fakeNow;
+      // 锚点未对齐（未初始化）时结算回 0、不送钱。
+      expect(await service.settleIdle(), 0);
+      await service.ensureInitialized();
+      expect(service.yuanbao, 0);
+      // 30 分钟后结算：每分钟 gameIdleYuanbaoPerMinute 个。
+      fakeNow = fakeNow.add(const Duration(minutes: 30));
+      expect(await service.settleIdle(), 30 * gameIdleYuanbaoPerMinute);
+      expect(service.yuanbao, 30 * gameIdleYuanbaoPerMinute);
+      // 落账即落盘（被杀后离线结算从这个点起算、不双算）。
+      final sp = await SharedPreferences.getInstance();
+      expect(sp.getInt('game_yuanbao'), 30 * gameIdleYuanbaoPerMinute);
+      // 无时间流逝再结：不重复给。
+      expect(await service.settleIdle(), 0);
+      // 零头规则：半分钟只攒零头不落账，再半分钟满 1 才落账。
+      fakeNow = fakeNow.add(const Duration(seconds: 30));
+      expect(await service.settleIdle(), 0);
+      expect(service.yuanbao, 30 * gameIdleYuanbaoPerMinute);
+      fakeNow = fakeNow.add(const Duration(seconds: 30));
+      expect(await service.settleIdle(), gameIdleYuanbaoPerMinute);
+      expect(service.yuanbao, 31 * gameIdleYuanbaoPerMinute);
+    });
+
+    test('时钟回拨不倒扣：回 0 且锚点跟上', () async {
+      var fakeNow = DateTime(2026, 12, 6, 12, 0);
+      await GameService.instance.resetForTest();
+      service.nowOverride = () => fakeNow;
+      await service.ensureInitialized();
+      fakeNow = fakeNow.subtract(const Duration(minutes: 10));
+      expect(await service.settleIdle(), 0);
+      expect(service.yuanbao, 0);
+      // 锚点已跟到回拨后的时刻：其后再过 10 分钟照常补 10 分钟。
+      fakeNow = fakeNow.add(const Duration(minutes: 10));
+      expect(await service.settleIdle(), 10 * gameIdleYuanbaoPerMinute);
+    });
+  });
 }
