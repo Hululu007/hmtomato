@@ -1081,6 +1081,178 @@ $.hiker = window;
 require = $.require;
 requirejs = $.require;
 
+// ---------- 本地文件族（原生路补齐，2026-12-06 文件批） ----------
+// 官方 saveFile/getPath/readFile/deleteFile/fileExist：WebView 运行页
+// 路早有（页内 map＋本地服务出文件），QuickJS 原生路此前整族缺失、
+// 一调即 ReferenceError。鉴黄师 v17 的取流正死在这里：它把补好
+// 分片令牌的清单 saveFile 本地化再 getPath 交播放器，原生路
+// saveFile 抛错被它自己的 try/catch 吞成回落远程清单——远程清单
+// 的分片行没补令牌，播放器拉不动（真机「详情全好、独播放死」，
+// 同一规则在原版海阔可播）。原生路没有页内服务，改走信封：
+// saveFile 的内容随求值信封回 Dart 落盘（与运行页同一个落点
+// HaikuoSavedFiles），getPath 回 hiker://files/<名> 规范址、由
+// 壳在取址判定里换成本地代理地址交给播放器；readFile 先查本次
+// 求值的内存表，再查组装时注入的落盘快照 __HK_FILES_SEED
+// （小文件带内容、大文件只有名字：fileExist 照样准、readFile
+// 读不到大文件内容时回空，与运行页读不到时同口径）。
+// 键空间（承接面补齐批改）：逐项对他家 worker 源码 filePath
+// 规范化——带 hiker://files/ 前缀的剥前缀保留子路径、含 / 的无
+// 前缀串判违规、无斜杠裸名补 data/ 前缀，键＝规范化后的相对
+// 路径，不再 basename 扁平化。与已发布 WebView 路（页内扁平键）
+// 就此分叉：两路各自自洽（同一路内 save/getPath/read 互指同
+// 一份），跨路同名文件不再互通，差异登记在报告。
+var __HK_FILES = {};
+var __HK_FILE_NAMES = {};
+var __HK_FILE_OPS = [];
+(function () {
+  var seed = (typeof __HK_FILES_SEED === 'object' && __HK_FILES_SEED) || {};
+  for (var k in seed) { __HK_FILES[k] = String(seed[k]); __HK_FILE_NAMES[k] = 1; }
+  var names = (typeof __HK_FILE_NAMES_SEED === 'object' && __HK_FILE_NAMES_SEED) || [];
+  for (var i = 0; i < names.length; i++) __HK_FILE_NAMES[String(names[i])] = 1;
+})();
+// 路径规范化（他家 filePath 全逻辑）：违规回 null。违禁字符＝
+// 反斜杠/冒号/?/#/% 与 Unicode 控制（Cc）、格式（Cf）字符；任一
+// 段为空/./.. 违规；拼好的虚拟地址 ≤512 字节（UTF-8 计）。
+// 违规语义逐项同他家：getPath/saveFile 抛错（规则可感知失败——
+// v17 式 try/catch 规则在他家正是靠抛错走回落分支，静默吞会让
+// 两边行为分叉）、readFile 回空串、deleteFile/fileExist 回
+// false。saveFile 内容必须是字符串且不含 NUL 字节（他家同口径）。
+// UTF-8 编码（__hkFilePath 的 512 字节校验用）。
+function __hkUtf8Encode(s) {
+  var out = [];
+  s = String(s);
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 128) out.push(c);
+    else if (c < 2048) out.push(192 | (c >> 6), 128 | (c & 63));
+    else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      var cp = 0x10000 + ((c - 0xD800) << 10) + (s.charCodeAt(++i) - 0xDC00);
+      out.push(240 | (cp >> 18), 128 | ((cp >> 12) & 63),
+          128 | ((cp >> 6) & 63), 128 | (cp & 63));
+    } else {
+      out.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63));
+    }
+  }
+  return out;
+}
+function __hkWaFromBytes(bytes) {
+  return CryptoJS.enc.Hex.parse(__hkBytesToHex(bytes));
+}
+function __hkFilePath(value) {
+  if (typeof value !== 'string' || !value) return null;
+  var path;
+  if (value.indexOf('hiker://files/') === 0) {
+    path = value.substring('hiker://files/'.length);
+  } else if (value.indexOf('/') >= 0) {
+    return null;
+  } else {
+    path = 'data/' + value;
+  }
+  if (!path || /[\\:?#%]/.test(path)) return null;
+  if (/[\u0000-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF0-\uFFFB]/.test(path)) return null;
+  // Cf 的星光面标签字符（U+E0001、U+E0020–U+E007F 的 UTF-16 形）。
+  if (/\uDB40[\uDC01\uDC20-\uDC7F]/.test(path)) return null;
+  var parts = path.split('/');
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i] || parts[i] === '.' || parts[i] === '..') return null;
+  }
+  if (__hkUtf8Encode('hiker://files/' + path).length > 512) return null;
+  return path;
+}
+function saveFile(name, content, flag) {
+  var key = __hkFilePath(name);
+  if (key === null) throw new Error('saveFile 路径不合法：' + String(name));
+  if (typeof content !== 'string') {
+    throw new Error('saveFile 内容必须是字符串');
+  }
+  if (content.indexOf('\0') >= 0) {
+    throw new Error('saveFile 内容含 NUL 字节');
+  }
+  __HK_FILES[key] = content;
+  __HK_FILE_NAMES[key] = 1;
+  __HK_FILE_OPS.push({ op: 'save', name: key, content: content });
+  return true;
+}
+function writeFile(name, content) { return saveFile(name, content, 0); }
+function getPath(path) {
+  var key = __hkFilePath(path);
+  if (key === null) throw new Error('getPath 路径不合法：' + String(path));
+  return 'hiker://files/' + key;
+}
+function readFile(name, flag) {
+  var key = __hkFilePath(name);
+  if (key === null) return '';
+  return __HK_FILES[key] !== undefined ? __HK_FILES[key] : '';
+}
+function deleteFile(name) {
+  var key = __hkFilePath(name);
+  if (key === null) return false;
+  var had = !!__HK_FILE_NAMES[key];
+  if (!had) return false;
+  delete __HK_FILES[key];
+  delete __HK_FILE_NAMES[key];
+  __HK_FILE_OPS.push({ op: 'delete', name: key });
+  return true;
+}
+function fileExist(path) {
+  var key = __hkFilePath(path);
+  if (key === null) return false;
+  return !!__HK_FILE_NAMES[key];
+}
+var fileExists = fileExist;
+var exist = fileExist;
+// fixM3u8/cacheM3u8/batchCacheM3u8：与运行页同实现口径（相对
+// 地址按清单地址补全、落盘后回 getPath 址＋##原址）。fetch 带
+// options 的形态走垫片 __hkRequest，失败回原址不拦播放。
+function __hkHashString(s) {
+  var h = 0;
+  var text = String(s || '');
+  for (var i = 0; i < text.length; i++) { h = (h * 31 + text.charCodeAt(i)) | 0; }
+  return h;
+}
+function fixM3u8(url, content) {
+  var base = String(url || '');
+  var lines = String(content || '').split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line.indexOf('#EXT-X-KEY') === 0 || line.indexOf('#EXT-X-MAP') === 0) {
+      lines[i] = line.replace(/URI="([^"]+)"/, function (m, uri) {
+        return 'URI="' + __hkResolveUrl(base, uri) + '"';
+      });
+    } else if (line && line.charAt(0) !== '#') {
+      lines[i] = __hkResolveUrl(base, line.replace(/^\s+|\s+$/g, ''));
+    }
+  }
+  return lines.join('\n');
+}
+function cacheM3u8(url, options, fileName) {
+  var target = String(url || '');
+  var opt = {};
+  if (options && typeof options === 'object') opt = options;
+  else if (typeof options === 'string' && !fileName) fileName = options;
+  var content = '';
+  try { content = fetch(target, opt); } catch (e) { content = ''; }
+  if (!content) return target;
+  content = fixM3u8(target, content);
+  var name = fileName || ('cache_' + Math.abs(__hkHashString(target)) + '.m3u8');
+  // 存取同址：带前缀存（键＝name 本身），与下面 getPath 同键——
+  // 裸名存会落到 data/ 前缀键、与回址对不上（规范化后口径）。
+  saveFile('hiker://files/' + name, content);
+  return getPath('hiker://files/' + name) + '##' + target;
+}
+function batchCacheM3u8(urls, options) {
+  var list = Array.isArray(urls) ? urls : [];
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    try { out.push(cacheM3u8(list[i], options)); }
+    catch (e) { out.push(String(list[i])); }
+  }
+  return out;
+}
+var bcm = batchCacheM3u8;
+
+
+
 // ---------- 宿主杂项（三期补面） ----------
 // getParam：从 MY_URL 的查询串取参数（pages 小程序与详情代码常用）。
 function getParam(key, fallback) {
