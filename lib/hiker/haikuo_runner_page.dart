@@ -248,6 +248,15 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
   // 备份导入的规则私有文件缓存（规则标题 + 文件名 → 字节），
   // 与 _presetModuleCache 同一生：当次运行页会话内有效。
   final Map<String, Uint8List> _ruleFileCache = {};
+
+  /// 逆向 LeeHikeView 的规则兼容脚本（Acorn + LegacyDeclarations），
+  /// 由运行时页面按需同步取（/__rt/<名字>）。只放行清单内的名字，
+  /// 白名单外的请求一律 404，不做任意路径读。
+  static const Set<String> _runtimeScriptNames = {
+    'Acorn.js',
+    'LegacyDeclarations.js',
+  };
+  final Map<String, Uint8List?> _runtimeScriptCache = {};
   // fetchCodeByWebView 用的隐藏 WebView：独立槽位，请求结束卸载。
   WebViewController? _webviewFetchController;
   // G11 原生 x5 行：独立槽位（同 _sniffSession/_webviewFetchController
@@ -2873,6 +2882,25 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
     }
   }
 
+  /// /__rt/ 的兼容脚本读取：只认白名单里的两份，读一次常驻内存。
+  /// 取不到回 null（页面侧会安静退回原行为，不影响本来能跑的规则）。
+  Future<Uint8List?> _runtimeScriptBytes(String name) async {
+    if (!_runtimeScriptNames.contains(name)) return null;
+    if (_runtimeScriptCache.containsKey(name)) return _runtimeScriptCache[name];
+    try {
+      final data = await rootBundle.load('assets/hiker_runtime/$name');
+      final bytes = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      _runtimeScriptCache[name] = bytes;
+      return bytes;
+    } catch (_) {
+      _runtimeScriptCache[name] = null;
+      return null;
+    }
+  }
+
   Future<Map<String, List<String>>> _loadPresetManifest() async {
     try {
       final text = await rootBundle.loadString(
@@ -2987,6 +3015,24 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
       }
       if (request.uri.path == '/__downloads') {
         await _handleDownloads(request);
+        return;
+      }
+      if (request.uri.path.startsWith('/__rt/')) {
+        final name = Uri.decodeComponent(
+          request.uri.path.substring('/__rt/'.length),
+        );
+        final bytes = await _runtimeScriptBytes(name);
+        if (bytes == null) {
+          request.response.statusCode = HttpStatus.notFound;
+        } else {
+          request.response.headers.contentType = ContentType(
+            'application',
+            'javascript',
+            charset: 'utf-8',
+          );
+          request.response.add(bytes);
+        }
+        await request.response.close();
         return;
       }
       if (request.uri.path.startsWith('/__files/')) {

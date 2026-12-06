@@ -945,7 +945,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
       if (trimmed.indexOf('js:') === 0 || isBareJsRule(text)) {
         var code = trimmed.indexOf('js:') === 0 ? trimmed.slice(3) : trimmed;
         try {
-          var fn = new Function(code);
+          var fn = hkCompile([], code);
           var out = fn();
           return out === undefined || out === null ? '' : String(out);
         } catch (error) {
@@ -1204,12 +1204,12 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   function evalJsTransform(code, inputValue) {
     var src = String(code || '');
     try {
-      var expr = new Function('input', 'return (' + src + ')');
+      var expr = hkCompile(['input'], 'return (' + src + ')');
       var out = expr(inputValue);
       return out === undefined || out === null ? '' : String(out);
     } catch (e1) {
       try {
-        var stmt = new Function('input', src + '\n;return input;');
+        var stmt = hkCompile(['input'], src + '\n;return input;');
         var out2 = stmt(inputValue);
         return out2 === undefined || out2 === null ? '' : String(out2);
       } catch (e2) {
@@ -1223,11 +1223,11 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   function evalJsValue(code, inputValue) {
     var src = String(code || '');
     try {
-      var expr = new Function('input', 'return (' + src + ')');
+      var expr = hkCompile(['input'], 'return (' + src + ')');
       return expr(inputValue);
     } catch (e1) {
       try {
-        var stmt = new Function('input', src + '\n;return input;');
+        var stmt = hkCompile(['input'], src + '\n;return input;');
         return stmt(inputValue);
       } catch (e2) {
         say('JS 求值失败：' + (e2 && e2.message ? e2.message : e2));
@@ -3885,7 +3885,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
           setCurrentInput(inputEl.value);
           // 输入行 JS 按语句执行（常直接调 setResult/toast）；只有
           // 它显式返回字符串时才走结果出口，避免误报“解析失败”。
-          var fn = new Function('input', code);
+          var fn = hkCompile(['input'], code);
           var out = fn(inputEl.value);
           if (typeof out === 'string' && out) handleLazyResult(out, it, pageIsDetail);
         } catch (e) { say('执行失败：' + e); }
@@ -4555,7 +4555,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
         if (!code) return;
         try {
           setCurrentInput(inputEl.value);
-          var fn = new Function('input', code);
+          var fn = hkCompile(['input'], code);
           var out = fn(inputEl.value);
           if (typeof out === 'string' && out) handleLazyResult(out, it, true);
         } catch (e) { say('执行失败：' + e); }
@@ -5616,8 +5616,8 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
       var returnParts = names.map(function (n) {
         return n + ': typeof ' + n + ' !== "undefined" ? ' + n + ' : null';
       });
-      var factory = new Function(
-        'require', 'module', 'exports', 'console', 'input',
+      var factory = hkCompile(
+        ['require', 'module', 'exports', 'console', 'input'],
         code + '\n;return {' + returnParts.join(',') + '};'
       );
       collected = factory(
@@ -6072,8 +6072,8 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
       // window.input（setCurrentInput 随时同步）。设成形参时，懒规则
       // 闭包捕获的是建工厂那一刻的旧值，点卡时 input 永远是空串
       // （AnySex 点卡取空地址根因）。官方里 input 本来就是全局。
-      var factory = new Function(
-        'require', 'module', 'exports', 'console',
+      var factory = hkCompile(
+        ['require', 'module', 'exports', 'console'],
         text + '\n;return {' +
         'home: typeof home === "function" ? home : null,' +
         'detail: typeof detail === "function" ? detail : null,' +
@@ -6159,8 +6159,8 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     if (code.indexOf('js:') === 0) code = code.slice(3);
     try {
       // 与 runSource 同理：不设 input 形参，裸 input 读动态全局。
-      var fn = new Function(
-        'require', 'module', 'exports', 'console', code
+      var fn = hkCompile(
+        ['require', 'module', 'exports', 'console'], code
       );
       setCurrentInput(currentInput);
       fn(
@@ -6271,7 +6271,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
         window.setResult = function (v) {
           captured = v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v));
         };
-        var fn = new Function('input', code);
+        var fn = hkCompile(['input'], code);
         var out = fn(currentInput);
         if (!captured && out !== undefined && out !== null) captured = String(out);
       } catch (e) { captured = ''; }
@@ -8360,6 +8360,204 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   try { window.JavaImporter = JavaImporter; } catch (e) {}
   try { window.Packages = Packages; } catch (e) {}
 
+  // ------------------------------------------------------------------
+  // 逆向 LeeHikeView（iOS 海阔壳 0.3.2）RuleRuntime 的吸收层
+  // ------------------------------------------------------------------
+  // 只做加法：下面每一样都只在「原本就会失败」的路径上生效，
+  // 本来能跑的规则一行都不经过这里。
+  //
+  //   1) LegacyDeclarations.js + Acorn.js：安卓 Rhino 认、V8/WebKit
+  //      直接 SyntaxError 的老写法（同作用域重复声明、if/else 后
+  //      直接 let、依赖里残留的 script 级词法声明）。只在 new
+  //      Function 抛 SyntaxError 时改写重试一次。
+  //   2) JavaCompat.js 的语义缺口：HashMap / AtomicBoolean /
+  //      compareAndSet / Java.type()。
+  // 两份 JS 按需从本地服务 /__rt/ 取（同源、同步、进程内缓存），
+  // 取不到就静默退回原行为。
+  var __hkRtCache = {};
+  function loadRuntimeScript(name) {
+    if (Object.prototype.hasOwnProperty.call(__hkRtCache, name)) {
+      return __hkRtCache[name];
+    }
+    var text = null;
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open(
+        'GET',
+        window.location.origin + '/__rt/' + encodeURIComponent(name),
+        false
+      );
+      xhr.send(null);
+      if (xhr.status === 200) text = xhr.responseText;
+    } catch (e) {
+      text = null;
+    }
+    __hkRtCache[name] = text;
+    if (text) {
+      // 垫片自身出错不外溢：坏掉的兼容层等于没有兼容层。
+      try { (0, eval)(text); } catch (e2) {}
+    }
+    return text;
+  }
+  // 兼容层改写：返回改写后的源码；改不动回 null（调用方抛原错）。
+  function repairRuleSource(source) {
+    try {
+      if (typeof window.repairRuleDeclarations !== 'function') {
+        loadRuntimeScript('Acorn.js');
+        loadRuntimeScript('LegacyDeclarations.js');
+      }
+      var acorn = window.acorn;
+      if (!acorn || typeof window.repairRuleDeclarations !== 'function') {
+        return null;
+      }
+      var out = String(source);
+      var steps = [
+        window.repairRuleDeclarations,
+        window.repairRuleSingleStatements
+      ];
+      for (var i = 0; i < steps.length; i++) {
+        if (typeof steps[i] !== 'function') continue;
+        var next = null;
+        try { next = steps[i](out, acorn); } catch (e) { next = null; }
+        if (typeof next === 'string' && next !== out) out = next;
+      }
+      return out === String(source) ? null : out;
+    } catch (e) {
+      return null;
+    }
+  }
+  // 规则代码编译入口：先原样编（与吸收前逐字一致）；只有语法错才
+  // 走兼容层改写再编一次，改写也编不过就抛最初那个错。
+  function hkCompile(argNames, body) {
+    var names = argNames || [];
+    var code = String(body == null ? '' : body);
+    try {
+      return Function.apply(null, names.concat([code]));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      var repaired = repairRuleSource(code);
+      if (repaired == null) throw error;
+      try {
+        return Function.apply(null, names.concat([repaired]));
+      } catch (e2) {
+        throw error;
+      }
+    }
+  }
+
+  // HashMap：JavaCompat.js 的 put/get/containsKey/entrySet 语义。
+  function JavaHashMap() {
+    this.__m = new Map();
+  }
+  JavaHashMap.prototype.put = function (key, value) {
+    var prev = this.__m.has(key) ? this.__m.get(key) : null;
+    this.__m.set(key, value);
+    return prev;
+  };
+  JavaHashMap.prototype.get = function (key) {
+    return this.__m.has(key) ? this.__m.get(key) : null;
+  };
+  JavaHashMap.prototype.containsKey = function (key) {
+    return this.__m.has(key);
+  };
+  JavaHashMap.prototype.remove = function (key) {
+    var prev = this.__m.has(key) ? this.__m.get(key) : null;
+    this.__m.delete(key);
+    return prev;
+  };
+  JavaHashMap.prototype.size = function () { return this.__m.size; };
+  JavaHashMap.prototype.isEmpty = function () { return this.__m.size === 0; };
+  JavaHashMap.prototype.clear = function () { this.__m.clear(); };
+  JavaHashMap.prototype.keySet = function () {
+    var out = Array.from(this.__m.keys());
+    out.iterator = function () {
+      var i = 0;
+      return { hasNext: function () { return i < out.length; }, next: function () { return out[i++]; } };
+    };
+    return out;
+  };
+  JavaHashMap.prototype.values = function () { return Array.from(this.__m.values()); };
+  JavaHashMap.prototype.forEach = function (cb) {
+    this.__m.forEach(function (v, k) { cb(k, v); });
+  };
+  JavaHashMap.prototype.entrySet = function () {
+    var entries = Array.from(this.__m, function (pair) {
+      return {
+        getKey: function () { return pair[0]; },
+        getValue: function () { return pair[1]; }
+      };
+    });
+    entries.iterator = function () {
+      var i = 0;
+      return { hasNext: function () { return i < entries.length; }, next: function () { return entries[i++]; } };
+    };
+    return entries;
+  };
+
+  // AtomicBoolean / compareAndSet：只补缺，不动已有方法。
+  function JavaAtomicBoolean(initial) {
+    if (!(this instanceof JavaAtomicBoolean)) return new JavaAtomicBoolean(initial);
+    this.__v = !!initial;
+  }
+  JavaAtomicBoolean.prototype.get = function () { return this.__v; };
+  JavaAtomicBoolean.prototype.set = function (v) { this.__v = !!v; };
+  JavaAtomicBoolean.prototype.getAndSet = function (v) {
+    var old = this.__v;
+    this.__v = !!v;
+    return old;
+  };
+  JavaAtomicBoolean.prototype.compareAndSet = function (expect, update) {
+    if (this.__v !== !!expect) return false;
+    this.__v = !!update;
+    return true;
+  };
+  if (typeof JavaAtomicInteger.prototype.compareAndSet !== 'function') {
+    JavaAtomicInteger.prototype.compareAndSet = function (expect, update) {
+      if ((this.__v | 0) !== (expect | 0)) return false;
+      this.__v = update | 0;
+      return true;
+    };
+  }
+
+  // 命名空间补缺：已存在的键一律不动（吸收前能用的照旧）。
+  if (java.util.HashMap === undefined) java.util.HashMap = JavaHashMap;
+  if (java.util.concurrent === undefined) java.util.concurrent = {};
+  if (java.util.concurrent.atomic === undefined) java.util.concurrent.atomic = {};
+  if (java.util.concurrent.atomic.AtomicBoolean === undefined) {
+    java.util.concurrent.atomic.AtomicBoolean = JavaAtomicBoolean;
+  }
+  if (java.lang.Double === undefined) java.lang.Double = Number;
+  if (java.lang.Boolean === undefined) java.lang.Boolean = Boolean;
+
+  // Java.type()：Nashorn 形态的按全名取类。表里没有的抛错，
+  // 不编造——与「未实现类保持原错」的口径一致。
+  function __javaFindClass(name) {
+    var text = String(name == null ? '' : name);
+    var parts = text.split('.');
+    var node = { java: java, javax: javax, android: android };
+    for (var i = 0; i < parts.length; i++) {
+      if (node == null) return null;
+      node = node[parts[i]];
+    }
+    return node == null ? null : node;
+  }
+  if (typeof window.Java !== 'object' || window.Java === null ||
+      typeof window.Java.type !== 'function') {
+    var JavaNamespace = {
+      type: function (name) {
+        var found = __javaFindClass(name);
+        if (found == null) throw new Error('Java.type 找不到类：' + name);
+        return found;
+      },
+      extend: undefined,
+      java: java,
+      javax: javax,
+      android: android,
+      Packages: Packages
+    };
+    try { window.Java = JavaNamespace; } catch (e) {}
+  }
+
   // 同步存文件（POST /__savefile，base64 正文）：图片解密与
   // writeHexFile 用，避开 saveFile 的异步通道竞态。
   function saveFileSync(name, base64Text) {
@@ -8931,11 +9129,11 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   function x5EvalSilent(code, inputValue) {
     var src = String(code || '');
     try {
-      var expr = new Function('input', 'return (' + src + ')');
+      var expr = hkCompile(['input'], 'return (' + src + ')');
       return { ok: true, value: expr(inputValue) };
     } catch (e1) {
       try {
-        var stmt = new Function('input', src);
+        var stmt = hkCompile(['input'], src);
         return { ok: true, value: stmt(inputValue) };
       } catch (e2) {
         return { ok: false, value: undefined };

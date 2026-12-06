@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2026.12.31+20261231
+version: 2026.12.32+20261232
 
 environment:
   sdk: ^3.12.2
@@ -149,6 +149,10 @@ flutter:
     - assets/actress_library.html
     - assets/site_library/
     - assets/config/filter.json
+    # 逆向 LeeHikeView 的规则兼容脚本（只增不改）：Acorn + LegacyDeclarations。
+    # 运行时页面按需从本地服务 /__rt/ 取，用来把老规则里 V8 会报语法错的
+    # 写法（重复声明、if 后直接 let）改写成能编的形态。
+    - assets/hiker_runtime/
     - assets/config/device_pool.example.json
     - assets/filters/
     - assets/plugins/

@@ -42,6 +42,7 @@ import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
+import '../widgets/watch_together_entry.dart';
 import 'audio_page.dart';
 import 'author_page.dart';
 import 'cached_book_reader.dart';
@@ -557,6 +558,21 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                   titleSpacing: 0,
                   actions: [
+                    if (_isVideo && _allChapters.isNotEmpty)
+                      IconButton(
+                        key: const Key('detail_watch_together_button'),
+                        tooltip: '一起看',
+                        onPressed: () => openWatchTogether(
+                          context,
+                          title: widget.item.title,
+                          eps: _allChapters,
+                          startIndex: (_resumeIndex ?? 0).clamp(
+                            0,
+                            _allChapters.length - 1,
+                          ),
+                        ),
+                        icon: const Icon(LucideIcons.users, size: 20),
+                      ),
                     Padding(
                       padding: const EdgeInsets.only(right: 10),
                       child: ValueListenableBuilder<int>(
