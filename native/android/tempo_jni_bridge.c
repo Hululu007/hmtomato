@@ -82,7 +82,7 @@ static int ensure_capacity(int16_t **buf, size_t *capacity, size_t frames,
     return 0;
 }
 
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeCreateChain(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeCreateChain(
     JNIEnv *env, jclass clazz, jint sample_rate, jint channels, jdouble tempo,
     jint target_rate) {
     (void)env;
@@ -115,7 +115,7 @@ fail:
     return 0;
 }
 
-JNIEXPORT void JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeDestroy(
+JNIEXPORT void JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeDestroy(
     JNIEnv *env, jclass clazz, jint handle) {
     (void)env;
     (void)clazz;
@@ -127,7 +127,7 @@ JNIEXPORT void JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeDes
     destroy_chain(chain);
 }
 
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeSetTempo(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeSetTempo(
     JNIEnv *env, jclass clazz, jint handle, jdouble tempo) {
     (void)env;
     (void)clazz;
@@ -136,7 +136,7 @@ JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeSet
     return sp_atempo_set_tempo(chain->atempo, tempo);
 }
 
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeWindow(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeWindow(
     JNIEnv *env, jclass clazz, jint handle) {
     (void)env;
     (void)clazz;
@@ -145,7 +145,7 @@ JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeWin
     return sp_atempo_window(chain->atempo);
 }
 
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeOutputBound(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeOutputBound(
     JNIEnv *env, jclass clazz, jint handle, jint input_bytes) {
     (void)env;
     (void)clazz;
@@ -199,7 +199,7 @@ static int drain_pending(Chain *chain, jbyte *dst, size_t capacity, size_t *writ
 }
 
 /* Packed unsigned16 byte counts; exactly -1 is the error sentinel. */
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeProcess(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeProcess(
     JNIEnv *env, jclass clazz, jint handle, jbyteArray src, jbyteArray dst) {
     (void)clazz;
     Chain *chain = get_handle(handle);
@@ -244,7 +244,7 @@ JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativePro
     return (jint)(uint32_t)(((uint32_t)written << 16) | (uint32_t)consumed);
 }
 
-JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeFlush(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeFlush(
     JNIEnv *env, jclass clazz, jint handle, jbyteArray dst) {
     (void)clazz;
     Chain *chain = get_handle(handle);
@@ -298,4 +298,53 @@ JNIEXPORT jint JNICALL Java_com_fanrenxiuxianguanyingchuan_SpeechTempo_nativeFlu
         return -1;
     }
     return (jint)written;
+}
+
+/* ---- 按类注册（2026-12-29 修：包名耦合）----
+   同病：桥类早在 com.hongmeng.fanqie.SpeechTempo，导出符号却一直
+   停在 com.fanrenxiuxianguanyingchuan，JNI 按名字查不到就
+   UnsatisfiedLinkError —— 听书倍速一开就整条链建不起来（用户侧
+   就是「倍速/音质一变就没声」）。由 JNI_OnLoad 按类注册后与符号
+   名无关；只注册 Kotlin 侧真实声明的方法（nativeOutputBound 在
+   Kotlin 侧没有，注册它会让整批 RegisterNatives 因 NoSuchMethod
+   全盘失败，故只在下面留符号）。 */
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env) {
+        return JNI_VERSION_1_6;
+    }
+    static const JNINativeMethod methods[] = {
+        {"nativeCreateChain", "(IIDI)I",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeCreateChain},
+        {"nativeDestroy", "(I)V",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeDestroy},
+        {"nativeSetTempo", "(ID)I",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeSetTempo},
+        {"nativeWindow", "(I)I",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeWindow},
+        {"nativeProcess", "(I[B[B)I",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeProcess},
+        {"nativeFlush", "(I[B)I",
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeFlush},
+    };
+    static const char *const k_names[] = {
+        "com/hongmeng/fanqie/SpeechTempo",
+        "com/fanren/yingshi/SpeechTempo",
+        "com/fanrenxiuxianguanyingchuan/SpeechTempo",
+        NULL,
+    };
+    for (int i = 0; k_names[i] != NULL; i++) {
+        jclass local = (*env)->FindClass(env, k_names[i]);
+        if (!local) {
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            continue;
+        }
+        const jint rc = (*env)->RegisterNatives(
+            env, local, methods, (jint)(sizeof(methods) / sizeof(methods[0])));
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, local);
+        if (rc == JNI_OK) break;
+    }
+    return JNI_VERSION_1_6;
 }

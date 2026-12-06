@@ -32,6 +32,14 @@ class QuickJSBridge {
         @Volatile
         private var nativeLoaded: Boolean? = null
 
+        // 库能加载 ≠ 方法能调（2026-12-29）：包名迁移后 .so 里的
+        // JNI 符号还停在旧包名，loadLibrary 照旧成功、status 照旧
+        // 报可用，一调 nativeEval 就 UnsatisfiedLinkError —— 海阔
+        // 规则 JS 全灭还查不出来。第一次真调失败就把这个旗子立起来，
+        // 之后 status 如实报不可用，别再拿「能加载」冒充「能用」。
+        @Volatile
+        private var nativeBroken = false
+
         private fun ensureNativeLoaded(): Boolean {
             nativeLoaded?.let { return it }
             val loaded = try {
@@ -199,6 +207,7 @@ class QuickJSBridge {
                                     mainHandler.post { result.success(value) }
                                 }
                             } catch (error: Throwable) {
+                                if (error is UnsatisfiedLinkError) nativeBroken = true
                                 val message = error.message ?: error.toString()
                                 mainHandler.post { result.error("quickjs_error", message, null) }
                             }
@@ -206,7 +215,7 @@ class QuickJSBridge {
                     }
                 }
                 "status" -> result.success(
-                    if (ensureNativeLoaded()) {
+                    if (ensureNativeLoaded() && !nativeBroken) {
                         "{\"available\":true,\"engine\":\"QuickJS 2024-01-13\"}"
                     } else {
                         "{\"available\":false,\"engine\":\"\"}"

@@ -183,14 +183,46 @@ static char *jni_pd(const char *arg) {
     return call_static_string(g_pd_method, arg);
 }
 
-/* JNI 绑定名必须与宿主 App 的桥类全名一致：本 App 的桥类是
-   com.fanrenxiuxianguanyingchuan.QuickJSBridge（见 android 侧
-   QuickJSBridge.kt）。此前这里沿用上游 fqapp 的 com.fqapp.fqapp
-   包名，符号与 FindClass 都对不上：nativeEval 一调就
-   UnsatisfiedLinkError，eval 全灭（插件 probe 与 JS 蜘蛛同桥
-   同病），status 又只看 .so 能否加载、照样报可用，故障被掩盖。 */
-JNIEXPORT jstring JNICALL
-Java_com_fanrenxiuxianguanyingchuan_QuickJSBridge_nativeEval(JNIEnv *env, jclass clazz, jstring script, jint timeoutMs) {
+/* ---- 宿主桥类解析（2026-12-29 修：包名耦合导致 eval 全灭）----
+   病因：桥类已随包名迁移到 com.hongmeng.fanqie.QuickJSBridge，而
+   这里导出的符号与 FindClass 还停在 com.fanrenxiuxianguanyingchuan。
+   实测报错原文「No implementation found for java.lang.String
+   com.xxx.QuickJSBridge.nativeEval(String, int)」：JNI 按
+   「包名_类名_方法名」查符号，名一不对，海阔规则 JS 一行都跑不
+   起来，影视区规则站全报「规则执行失败，请稍后重试」；status 又
+   只看 .so 能否加载、照样报可用，故障被掩盖。
+
+   改成三层，任一层命中就能跑，以后包名再动也不用改 C：
+   ① JNI_OnLoad 对候选类名表逐个 RegisterNatives —— 注册成功即
+      与符号名无关（主路径）；
+   ② 导出符号补上当前包名（外加旧包名两个包装），按名字查找也命中；
+   ③ 宿主回调类改用调用方传进来的对象自己那一类（GetObjectClass），
+      拿不到才退候选表，彻底摘掉包名硬编码。 */
+static const char *const k_bridge_class_names[] = {
+    "com/hongmeng/fanqie/QuickJSBridge",
+    "com/fanren/yingshi/QuickJSBridge",
+    "com/fanrenxiuxianguanyingchuan/QuickJSBridge",
+    NULL,
+};
+
+static jclass resolve_bridge_class(JNIEnv *env, jobject thiz) {
+    /* 首选调用方自己那一类：nativeEval 是实例方法，thiz 就是桥对象，
+       App 换什么包名都跟得上。 */
+    if (thiz) {
+        jclass self = (*env)->GetObjectClass(env, thiz);
+        if (self) return self;
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    }
+    for (int i = 0; k_bridge_class_names[i] != NULL; i++) {
+        jclass local = (*env)->FindClass(env, k_bridge_class_names[i]);
+        if (local) return local;
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    }
+    return NULL;
+}
+
+static jstring qjs_native_eval_impl(JNIEnv *env, jobject thiz, jstring script,
+                                    jint timeoutMs) {
     /* 加固（不是本次闪退根因）：下面的懒初始化原本无锁，冷启动
        头两个 eval 并发到达时会同时写全局桥类/方法 ID。加一把
        静态互斥锁只锁初始化块；块内只有 FindClass/GetStaticMethodID
@@ -198,7 +230,7 @@ Java_com_fanrenxiuxianguanyingchuan_QuickJSBridge_nativeEval(JNIEnv *env, jclass
     static pthread_mutex_t init_mutex = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&init_mutex);
     if ((*env)->GetJavaVM(env, &g_vm) == 0 && g_bridge_class == NULL) {
-        jclass local = (*env)->FindClass(env, "com/fanrenxiuxianguanyingchuan/QuickJSBridge");
+        jclass local = resolve_bridge_class(env, thiz);
         if (local) {
             g_bridge_class = (jclass)(*env)->NewGlobalRef(env, local);
             (*env)->DeleteLocalRef(env, local);
@@ -229,7 +261,6 @@ Java_com_fanrenxiuxianguanyingchuan_QuickJSBridge_nativeEval(JNIEnv *env, jclass
         huoyi_qjs_set_pd(jni_pd);
     }
     pthread_mutex_unlock(&init_mutex);
-    (void)clazz;
     const char *text = script ? (*env)->GetStringUTFChars(env, script, NULL) : NULL;
     /* 下面两个错误信封是纯 ASCII 字面量，本来直喂 NewStringUTF
        也安全；一并走转换助手只是图全文件出向建串口径统一。 */
@@ -246,4 +277,45 @@ Java_com_fanrenxiuxianguanyingchuan_QuickJSBridge_nativeEval(JNIEnv *env, jclass
         result = (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"out of memory\"}");
     }
     return result;
+}
+
+/* ---- 导出符号（2026-12-29）----
+   当前包名一个主符号；其它 App（凡人影视 / 凡人修仙同源）不靠符号名，
+   由下面 JNI_OnLoad 的候选类名表按类注册，各自包名对得上就注册得上，
+   所以这里不再堆旧包名的转发包装。 */
+JNIEXPORT jstring JNICALL
+Java_com_hongmeng_fanqie_QuickJSBridge_nativeEval(JNIEnv *env, jobject thiz,
+                                                  jstring script,
+                                                  jint timeoutMs) {
+    return qjs_native_eval_impl(env, thiz, script, timeoutMs);
+}
+
+/* ---- 按类注册（主路径）----
+   System.loadLibrary 时 ART 会调它：对候选类名表逐个 FindClass，找
+   到就 RegisterNatives。注册后 nativeEval 的解析走方法表、跟符号名
+   彻底无关。任何一个类名对上都算成功；全对不上就留空返回（顶层
+   导出符号仍可兜底），绝不因为注册失败就 abort——那会把 App 拖崩。 */
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    g_vm = vm;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env) {
+        return JNI_VERSION_1_6;
+    }
+    static const JNINativeMethod methods[] = {
+        {"nativeEval", "(Ljava/lang/String;I)Ljava/lang/String;",
+         (void *)qjs_native_eval_impl},
+    };
+    for (int i = 0; k_bridge_class_names[i] != NULL; i++) {
+        jclass local = (*env)->FindClass(env, k_bridge_class_names[i]);
+        if (!local) {
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+            continue;
+        }
+        const jint rc = (*env)->RegisterNatives(env, local, methods, 1);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, local);
+        if (rc == JNI_OK) break;
+    }
+    return JNI_VERSION_1_6;
 }

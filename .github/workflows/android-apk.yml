@@ -23,6 +23,7 @@ on:
       - 'test/**'
       - 'flutter_rust_bridge.yaml'
       - 'scripts/build_rust_backend.sh'
+      - 'scripts/check_jni_bindings.py'
       - 'third_party/bytevc2/**'
       - 'scripts/build_rust_backend.ps1'
       - 'scripts/run_rust_host_tests.sh'
@@ -740,6 +741,14 @@ jobs:
       # keeps errors and warnings fatal while letting infos through.
       - name: Analyze
         run: flutter analyze --no-pub --no-fatal-infos
+
+      # 2026-12-29: App 包名迁到 com.hongmeng.fanqie 之后，native/ 里的
+      # JNI 导出符号还停在旧包名 com.fanrenxiuxianguanyingchuan，JNI 按
+      # 「包名_类名_方法名」查不到就 UnsatisfiedLinkError——海阔规则站全部
+      # 「规则执行失败，请稍后重试」，听书倍速链也建不起来。C 侧编译不报错、
+      # Dart 侧测试也预不出来，只能静态核对，所以留住这道闸。
+      - name: Check JNI bindings
+        run: python3 scripts/check_jni_bindings.py .
 
       # Size is review context, not a quality gate. Even a reporting error
       # must not block the build; analysis and functional checks stay enforced.

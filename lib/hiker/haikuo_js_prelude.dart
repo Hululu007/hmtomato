@@ -458,6 +458,51 @@ function __hkB64Decode(text) {
   return out;
 }
 
+// ---------- btoa / atob（WebView 自带，QuickJS 壳里没有） ----------
+// CryptoJS 工厂的 Base64.stringify 走 btoa、Base64.parse 走 atob。
+// 这两个的语义是「二进制字符串 ⇄ base64」：每个字符码就是一个字节，
+// 超过 0xFF 的截断，跟上面按 UTF-8 编的 $.base64Encode 不是一回事，
+// 所以不能复用那对帮手，只能按字节单独实现。缺了它们，规则里所有
+// 走 CryptoJS.enc.Base64 的签名/令牌一步都算不出来（壳里表现成
+// 「规则执行失败」），而 WebView 时代这是浏览器白送的全局。
+if (typeof window.btoa !== 'function') {
+  window.btoa = function (input) {
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var s = String(input == null ? '' : input);
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i) & 0xFF);
+    var out = '';
+    for (var j = 0; j < bytes.length; j += 3) {
+      var b0 = bytes[j];
+      var b1 = j + 1 < bytes.length ? bytes[j + 1] : 0;
+      var b2 = j + 2 < bytes.length ? bytes[j + 2] : 0;
+      out += chars.charAt(b0 >> 2);
+      out += chars.charAt(((b0 & 3) << 4) | (b1 >> 4));
+      out += j + 1 < bytes.length ? chars.charAt(((b1 & 15) << 2) | (b2 >> 6)) : '=';
+      out += j + 2 < bytes.length ? chars.charAt(b2 & 63) : '=';
+    }
+    return out;
+  };
+}
+if (typeof window.atob !== 'function') {
+  window.atob = function (input) {
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var clean = String(input == null ? '' : input).replace(/[^A-Za-z0-9+/=]/g, '');
+    var out = '';
+    for (var i = 0; i < clean.length; i += 4) {
+      var e0 = chars.indexOf(clean.charAt(i));
+      var e1 = chars.indexOf(clean.charAt(i + 1));
+      var e2 = clean.charAt(i + 2) === '=' ? 0 : chars.indexOf(clean.charAt(i + 2));
+      var e3 = clean.charAt(i + 3) === '=' ? 0 : chars.indexOf(clean.charAt(i + 3));
+      if (e0 < 0 || e1 < 0) break;
+      out += String.fromCharCode((e0 << 2) | (e1 >> 4));
+      if (clean.charAt(i + 2) !== '=') out += String.fromCharCode(((e1 & 15) << 4) | (e2 >> 2));
+      if (clean.charAt(i + 3) !== '=') out += String.fromCharCode(((e2 & 3) << 6) | e3);
+    }
+    return out;
+  };
+}
+
 // ---------- $ 工具箱（常用子集） ----------
 var $ = function (selector, headers) {
   var base = typeof selector === 'string' ? selector : '';
