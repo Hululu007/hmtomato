@@ -49,6 +49,8 @@ class HaikuoRuleData {
     required this.preRule,
     required this.ua,
     required this.colType,
+    required this.detailColType,
+    required this.sdetailColType,
     required this.ruleType,
     required this.classes,
     required this.areas,
@@ -69,6 +71,12 @@ class HaikuoRuleData {
   final String preRule;
   final String ua;
   final String colType;
+
+  /// 详情页条目默认版式（规则 detail_col_type / sdetail_col_type）：
+  /// 详情条目自己没带 col_type 时按它继承（官方文档口径：这两个
+  /// 字段是详情面条目的默认 col_type）。未声明时为空串。
+  final String detailColType;
+  final String sdetailColType;
   final String ruleType;
 
   /// 分类（class_name/class_url 配对）；为空表示规则没声明分类。
@@ -200,6 +208,8 @@ class HaikuoRuleData {
       preRule: text('preRule', text('pre_rule')),
       ua: text('ua'),
       colType: text('col_type'),
+      detailColType: text('detail_col_type'),
+      sdetailColType: text('sdetail_col_type'),
       ruleType: text('type', program.ruleType),
       classes: classes,
       areas: filterPairs('area_name', 'area_url'),
@@ -745,20 +755,38 @@ List<DramaSiteItem> haikuoMapCatalogItems(
   List<dynamic> rawItems, {
   required bool fromSearch,
   List<DramaSiteCategory> declaredClasses = const [],
+  String defaultColType = '',
 }) {
   const cardCols = {
     '',
     'movie_3',
+    'movie_3_marquee',
     'movie_2',
     'movie_1',
     'movie_1_left_pic',
     'movie_1_vertical_pic',
     'movie_1_vertical_pic_blur',
+    'card_pic_1',
+    'card_pic_2',
+    'card_pic_2_2',
+    'card_pic_2_2_left',
+    'card_pic_3',
     'pic_1',
     'pic_1_full',
     'pic_1_center',
     'pic_2',
+    'pic_2_card',
     'pic_3',
+    'pic_3_square',
+    'icon_4',
+    'icon_4_card',
+    'icon_small_4',
+    'icon_small_3',
+    'icon_round_4',
+    'icon_round_small_4',
+    'icon_2',
+    'icon_2_round',
+    'text_icon',
     'card',
     'film',
   };
@@ -766,7 +794,8 @@ List<DramaSiteItem> haikuoMapCatalogItems(
   final seen = <String>{};
   for (final raw in rawItems) {
     if (raw is! Map) continue;
-    final col = haikuoItemColType(raw);
+    final rawCol = haikuoItemColType(raw);
+    final col = rawCol.isEmpty ? defaultColType : rawCol;
     if (!cardCols.contains(col)) continue;
     final url = haikuoItemUrl(raw);
     if (url.isEmpty) continue;
@@ -775,7 +804,7 @@ List<DramaSiteItem> haikuoMapCatalogItems(
     final title = haikuoItemTitle(raw);
     final pic = haikuoItemPic(raw);
     if (title.isEmpty && pic.isEmpty) continue;
-    if (col.isEmpty &&
+    if (rawCol.isEmpty &&
         pic.isEmpty &&
         !url.contains('@rule=') &&
         _haikuoIsDeclaredClassNav(title, url, declaredClasses)) {
@@ -803,6 +832,7 @@ DramaSiteDetail haikuoMapDetailItems(
   required String fallbackId,
   required String fallbackTitle,
   required String fallbackCover,
+  String defaultColType = '',
 }) {
   final maps = [
     for (final raw in rawItems)
@@ -812,9 +842,11 @@ DramaSiteDetail haikuoMapDetailItems(
   var headIndex = -1;
   if (maps.length > 1) {
     final first = maps.first;
-    final col = haikuoItemColType(first);
+    final rawCol = haikuoItemColType(first);
+    final col = rawCol.isEmpty ? defaultColType : rawCol;
     if (haikuoItemPic(first).isNotEmpty &&
         !RegExp(r'^text_[2-9]$').hasMatch(col) &&
+        col != 'text_center_1' &&
         col != 'rich_text') {
       head = first;
       headIndex = 0;
@@ -841,7 +873,8 @@ DramaSiteDetail haikuoMapDetailItems(
   for (var i = 0; i < maps.length; i++) {
     if (i == headIndex) continue;
     final item = maps[i];
-    final col = haikuoItemColType(item);
+    final rawCol = haikuoItemColType(item);
+    final col = rawCol.isEmpty ? defaultColType : rawCol;
     final url = haikuoItemUrl(item);
     final title = haikuoItemTitle(item);
     if (col == 'rich_text') {
@@ -862,7 +895,7 @@ DramaSiteDetail haikuoMapDetailItems(
     if (RegExp(r'(^|\s)playlist(\s|$)').hasMatch(cls)) {
       noteLine(cls.replaceAll('playlist', '').trim());
     }
-    final isEpisodeCol = RegExp(r'^text_[2-9]$').hasMatch(col);
+    final isEpisodeCol = RegExp(r'^text_(?:[2-9]|center_1)$').hasMatch(col);
     if (col == 'text_1' && !haikuoIsPlayEntry(url)) {
       noteLine(title);
       continue;
@@ -1521,6 +1554,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       _itemsOf(envelope),
       fromSearch: false,
       declaredClasses: rule.classes,
+      defaultColType: rule.colType,
     );
     return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
   }
@@ -1580,6 +1614,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       _itemsOf(envelope),
       fromSearch: true,
       declaredClasses: rule.classes,
+      defaultColType: rule.colType,
     );
 
   }
@@ -1628,6 +1663,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         fallbackId: seriesId,
         fallbackTitle: program.name,
         fallbackCover: '',
+        defaultColType: rule.detailColType,
       );
       _detailCache[seriesId] = detail;
       return detail;
@@ -1666,6 +1702,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           fallbackId: seriesId,
           fallbackTitle: program.name,
           fallbackCover: '',
+          defaultColType: rule.detailColType,
         );
         detail = mapped.episodes.isNotEmpty
             ? mapped
@@ -1724,6 +1761,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       fallbackId: seriesId,
       fallbackTitle: program.name,
       fallbackCover: '',
+      defaultColType: fromSearch && rule.sdetailColType.isNotEmpty
+          ? rule.sdetailColType
+          : rule.detailColType,
     );
     if (detail.episodes.isEmpty && detail.title == program.name) {
       // 详情脚本跑通但没产出任何详情形态：如实报空，不冒充。
