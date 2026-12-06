@@ -427,3 +427,33 @@ manifest 注册。前后台交接，不在后台硬 kill。
 - 影视区分类条：分类 >11 时只排前 9 个，末尾「全部分类 N」弹四列网格；当前选中项必留在横排。
 - test/hiker_rule_json_import_test.dart：7 份真规则逐条验解析/分类数/MY_URL/分流，22 条全过。
 - 已排除的方向：`sdetail_find_rule: "*"` 是海阔「沿用详情规则」约定，代码里已跳过，不是 bug。
+
+## 2026-12-06 · 一起看 + 逆向 LeeHikeView 运行时吸收
+
+版本：2026.12.32 / versionCode 20261232（本地包证书 b32c4f7a，可覆盖 12.29/12.31 本地包）
+
+### 这轮做了什么
+1. 一起看（按 星辰1.4.1 提取出的 MQTT 协议原样复刻，Java → Dart）
+   - lib/watch_together/mqtt_ws_client.dart：手写 MQTT 3.1.1 over WebSocket（CONNECT+遗嘱 / SUBSCRIBE QoS1 / PUBLISH QoS1+retain / PUBACK / PINGREQ），WebSocket 带 `mqtt` 子协议。
+   - lib/watch_together/watch_room_session.dart：3 个公共 broker 依次重连、clientId=xc+hex、三个主题（msg / p/{client} / state）、在线表 retain、房主 3 秒 sync、客人 1500ms 才校正。
+   - lib/pages/watch_room_page.dart：房间页（video_player 播放、房主可拖/客人只读、选集、聊天、弹幕、成员条）。
+   - 入口：lib/widgets/watch_together_entry.dart（昵称 / 建房可选密码 / 6 位房号进房）；挂两处：详情页 appbar（核心内容）、影视区站点详情页「加入追剧」下面（用同一 contentLoader 取流）。
+   - 未做：实时合唱/K 歌（上游是运行时下载 voice.dex + WebRTC，源码不在提取范围内）。
+2. 逆向 LeeHikeView RuleRuntime 吸收（只增不改）
+   - assets/hiker_runtime/{Acorn.js,LegacyDeclarations.js} + /__rt/ 白名单路由。
+   - 规则代码编译统一走 hkCompile：只有 SyntaxError 才用兼容层改写重试（重复声明 / if 后直接 let / 依赖里 script 级词法声明）。
+   - Java 语义补缺：Java.type()、java.util.HashMap、AtomicBoolean、AtomicInteger.compareAndSet、java.lang.Double/Boolean。
+   - 没吸收：DOM.js / HTMLParser.js（WebView 自带 DOMParser，pdfa 已走原生 querySelectorAll）、DrpyHiker（Skulpt 跑 python 规则，尚未接）。
+3. 影视区分类只出「全部」的修复
+   - 根因方向：`categories()` 见到 class_name 非空就直接返回；规则把 class_name 留成一颗「全部」占位时（杏色吧型），真实分类在子页模块首页输出里，永远收不到 → 分类条只剩一颗「全部」。
+   - 现在：只有存在真实分类才直接用；只有占位时照旧走模块内分类收割，收不到再退回声明值。
+   - 回归：test/hiker_categories_placeholder_test.dart（2 条）。
+
+### 验证
+- flutter analyze：新增文件 0 error / 0 warning（余下是仓库既有的 material 弃用 info）。
+- flutter test：watch_together_and_runtime_absorb_test（8 条）、hiker_categories_placeholder_test（2 条）全过。
+- 包级：com.hongmeng.fanqie · 2026.12.32 / 20261232 · arm64 · 82.59MB · CN=Hmtomato b32c4f7a · V2 有效；assets/hiker_runtime 两份脚本在包内；libapp.so 里 `xc/room/` 在。
+
+### 未验/待办
+- 没真机：房间互联、跟播校正、分类收割的真实规则表现都要装上看。
+- 分类若仍只有「全部」：需要那条规则的 JSON（站源管理导出）才能定位是收割失败还是规则本身没分类。
