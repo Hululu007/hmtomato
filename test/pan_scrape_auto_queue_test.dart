@@ -1001,4 +1001,59 @@ void main() {
       expect(rig.stateStore.savedPending.single.attempts, 1);
     });
   });
+
+  group('唤醒排程（2026-12-06 事件驱动、排空停表）', () {
+    test('空队列无排程；退避任务给出剩余量；排空后回 null 停表', () async {
+      var calls = 0;
+      final rig = Rig(
+        handler: (_) async {
+          calls++;
+          if (calls == 1) throw StateError('接口炸了');
+          return metaOk;
+        },
+        pages: {
+          'pan115|root': {
+            1: (files: [file('v1', 'IPX-777.mp4')], hasMore: false),
+          },
+        },
+      );
+      final emissions = <Duration?>[];
+      rig.queue.onWakeScheduleChanged = emissions.add;
+      // 还没起轮：队列空，无排程。
+      expect(rig.queue.nextWakeDelay, isNull);
+      await rig.queue.restore();
+      rig.queue.onLoggedInProviders({'pan115'});
+      await settle();
+      // 首跑抛错 → 退避 10ms（Rig 退避表第一档）：排程给出剩余量。
+      expect(calls, 1);
+      expect(rig.queue.nextWakeDelay, const Duration(milliseconds: 10));
+      expect(emissions.last, const Duration(milliseconds: 10));
+      // 到点催泵、二跑成功：队列排空，排程回 null（装配据此停表）。
+      await rig.tick(100);
+      expect(calls, 2);
+      expect(rig.queue.nextWakeDelay, isNull);
+      expect(emissions.last, isNull);
+    });
+
+    test('登出清队把退避任务清掉：排程跟着回 null', () async {
+      final rig = Rig(
+        handler: (_) async => throw StateError('接口炸了'),
+        pages: {
+          'pan115|root': {
+            1: (files: [file('v1', 'IPX-777.mp4')], hasMore: false),
+          },
+        },
+      );
+      final emissions = <Duration?>[];
+      rig.queue.onWakeScheduleChanged = emissions.add;
+      await rig.queue.restore();
+      rig.queue.onLoggedInProviders({'pan115'});
+      await settle();
+      expect(rig.queue.nextWakeDelay, isNotNull);
+      rig.queue.onLoggedInProviders({});
+      await settle();
+      expect(rig.queue.nextWakeDelay, isNull);
+      expect(emissions.last, isNull);
+    });
+  });
 }

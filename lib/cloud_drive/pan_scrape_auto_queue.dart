@@ -879,6 +879,8 @@ class PanScrapeAutoQueue {
       }
     }
     unawaited(_persist());
+    // 清队可能把唯一的退避任务清掉：唤醒排程跟着重排（空了停表）。
+    onWakeScheduleChanged?.call(nextWakeDelay);
   }
 
   // -------------------------------------------------------------------------
@@ -962,9 +964,31 @@ class PanScrapeAutoQueue {
     }
   }
 
-  /// 退避到点的任务靠它催泵（生产装配挂了 30 秒定时器；
-  /// 测试直接调）。
+  /// 退避到点的任务靠它催泵（生产装配由 [onWakeScheduleChanged]
+  /// 排的一次性唤醒表驱动；测试直接调）。
   void pumpNow() => _pump();
+
+  /// 唤醒排程变更回调（生产装配挂一次性 Timer）：每次泵算完
+  /// （入队/办完/清队都会走到 [_pump]）按 [nextWakeDelay] 回
+  /// 一次——有未来到点的退避任务给时长、无待刮任务给 null
+  /// （装配据此停表）。2026-12-06 按需化：取代此前 30 秒常驻
+  /// 轮询催泵，队列排空即无表可挂、不空转。
+  void Function(Duration? delay)? onWakeScheduleChanged;
+
+  /// 距下一条退避任务到点还有多久：没有待刮任务回 null；
+  /// 已有到期任务回 [Duration.zero]；否则回最早一条的剩余量。
+  Duration? get nextWakeDelay {
+    if (_pending.isEmpty) return null;
+    final now = _nowMs();
+    var earliest = _pending.first.nextAtMs;
+    for (final job in _pending) {
+      if (job.nextAtMs < earliest) earliest = job.nextAtMs;
+    }
+    final delayMs = earliest - now;
+    return delayMs <= 0
+        ? Duration.zero
+        : Duration(milliseconds: delayMs);
+  }
 
   // -------------------------------------------------------------------------
   // 发现（翻页＋递归）
@@ -1306,6 +1330,9 @@ class PanScrapeAutoQueue {
     // 整理排在处置之后：处置非空时本调用会被其守卫挡下，
     // 处置排空后由其 finally 再链过来。
     unawaited(_maybeRunOrganizes());
+    // 唤醒排程跟着每次泵算重排：退避任务在队就报剩余量，
+    // 队列排空报 null 让装配停表。
+    onWakeScheduleChanged?.call(nextWakeDelay);
   }
 
   PanAutoJob? _takeDueJob() {
@@ -1767,9 +1794,23 @@ class PanScrapeAutoBootstrap {
 
   static Future<PanScrapeAutoQueue>? _starting;
   static PanScrapeAutoQueue? _queue;
-  static Timer? _tickTimer;
+  static Timer? _wakeTimer;
 
   static PanScrapeAutoQueue? get queueOrNull => _queue;
+
+  /// 按队列的唤醒排程重排一次性唤醒表：有退避任务在未来到点
+  /// 就排一程（到点催泵、泵完再按新排程重排）；排程为 null
+  /// （队列排空）即停表——2026-12-06 按需化，取代 30 秒常驻
+  /// 轮询催泵，队列空时不再有任何定时器空转。
+  static void _armWake(PanScrapeAutoQueue queue, Duration? delay) {
+    _wakeTimer?.cancel();
+    _wakeTimer = null;
+    if (delay == null) return;
+    _wakeTimer = Timer(delay, () {
+      _wakeTimer = null;
+      queue.pumpNow();
+    });
+  }
 
   static Future<PanScrapeAutoQueue> start() => _starting ??= _start();
 
@@ -1841,13 +1882,12 @@ class PanScrapeAutoBootstrap {
       queue.offerRefreshedFiles(providerId, folderId, newFiles);
     };
     _queue = queue;
+    // 唤醒排程先挂上再 restore：restore 末尾的泵算会给出第一份
+    // 排程（落盘续跑的退避任务靠它到点续跑）。
+    queue.onWakeScheduleChanged = (delay) => _armWake(queue, delay);
     await queue.restore();
     queue.onLoggedInProviders(engine.loggedInDriveIds().toSet());
-    // 退避到点的任务靠定时器催泵（30 秒一档，队列空转无开销）。
-    _tickTimer ??= Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => queue.pumpNow(),
-    );
+    _armWake(queue, queue.nextWakeDelay);
     return queue;
   }
 
