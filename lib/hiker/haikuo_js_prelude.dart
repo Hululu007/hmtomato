@@ -202,7 +202,59 @@ function __hkSha512(bytes) {
   }
   return out;
 }
+var __hkMd5K = [
+  0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+  0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+  0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+  0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+  0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+  0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+  0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+  0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391
+];
+var __hkMd5S = [
+  7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+  5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+  4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+  6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+];
+function __hkMd5(bytes) {
+  function rl(x, c) { return ((x << c) | (x >>> (32 - c))) | 0; }
+  var ml = bytes.length;
+  var data = bytes.slice();
+  data.push(0x80);
+  while (data.length % 64 !== 56) data.push(0);
+  var bitLen = ml * 8;
+  for (var i = 0; i < 8; i++) { data.push(bitLen & 255); bitLen = Math.floor(bitLen / 256); }
+  var a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  for (var off = 0; off < data.length; off += 64) {
+    var M = new Array(16);
+    for (var t = 0; t < 16; t++) {
+      M[t] = (data[off + t * 4] | (data[off + t * 4 + 1] << 8) |
+              (data[off + t * 4 + 2] << 16) | (data[off + t * 4 + 3] << 24)) | 0;
+    }
+    var A = a0, B = b0, C = c0, D = d0;
+    for (var j = 0; j < 64; j++) {
+      var F, g;
+      if (j < 16) { F = (B & C) | (~B & D); g = j; }
+      else if (j < 32) { F = (D & B) | (~D & C); g = (5 * j + 1) % 16; }
+      else if (j < 48) { F = B ^ C ^ D; g = (3 * j + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * j) % 16; }
+      F = (F + A + __hkMd5K[j] + M[g]) | 0;
+      A = D; D = C; C = B;
+      B = (B + rl(F, __hkMd5S[j])) | 0;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  var out = [];
+  var words = [a0, b0, c0, d0];
+  for (var w = 0; w < 4; w++) {
+    out.push(words[w] & 255, (words[w] >>> 8) & 255, (words[w] >>> 16) & 255, (words[w] >>> 24) & 255);
+  }
+  return out;
+}
 function __hkHashBytes(op, bytes) {
+  if (op === 'md5') return __hkMd5(bytes);
   if (op === 'sha1') return __hkSha1(bytes);
   if (op === 'sha256') return __hkSha256(bytes);
   if (op === 'sha512') return __hkSha512(bytes);
@@ -220,16 +272,13 @@ function __hkHmacBytes(op, keyBytes, msgBytes) {
 }
 globalThis.__haikuoHash = function (op, hexText, isHex) {
   var bytes = isHex ? __hkHexToBytes(hexText) : __hkHexToBytes(__hkBytesToHex(String(hexText || '').split('').map(function (c) { return c.charCodeAt(0) & 255; })));
-  if (op === 'md5') return '';
   return __hkBytesToHex(__hkHashBytes(op, bytes));
 };
 globalThis.__haikuoHmac = function (op, keyHex, msgHex) {
-  if (op === 'md5') return '';
   return __hkBytesToHex(__hkHmacBytes(op, __hkHexToBytes(keyHex), __hkHexToBytes(msgHex)));
 };
 globalThis.__haikuoPbkdf2 = function (pwHex, saltHex, iterations, keyBytes, hash) {
   var op = hash || 'sha1';
-  if (op === 'md5') return '';
   var pw = __hkHexToBytes(pwHex), salt = __hkHexToBytes(saltHex);
   var out = [];
   var block = 1;
@@ -523,6 +572,49 @@ getResCode = function () {
 // 与 post 同体。
 getCode = getResCode;
 postRequest = post;
+// rc4 全局对象（官方 help_js 的 {encode, decode} 形态）：纯 JS
+// 实现，encode 出十六进制、decode 入十六进制回原文（RFC 6229
+// 向量在 harness 里验过）。
+function __hkRc4Bytes(dataBytes, keyBytes) {
+  var S = [];
+  for (var i = 0; i < 256; i++) S.push(i);
+  var j = 0;
+  for (var i2 = 0; i2 < 256; i2++) {
+    j = (j + S[i2] + keyBytes[i2 % keyBytes.length]) & 255;
+    var t = S[i2]; S[i2] = S[j]; S[j] = t;
+  }
+  var out = [];
+  var a = 0, b = 0;
+  for (var n = 0; n < dataBytes.length; n++) {
+    a = (a + 1) & 255;
+    b = (b + S[a]) & 255;
+    var t2 = S[a]; S[a] = S[b]; S[b] = t2;
+    out.push(dataBytes[n] ^ S[(S[a] + S[b]) & 255]);
+  }
+  return out;
+}
+function __hkStrToBytes(text) {
+  var un = unescape(encodeURIComponent(String(text == null ? '' : text)));
+  var out = [];
+  for (var i = 0; i < un.length; i++) out.push(un.charCodeAt(i) & 255);
+  return out;
+}
+function __hkBytesToStr(bytes) {
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; }
+}
+rc4 = {
+  encode: function (data, key) {
+    return __hkBytesToHex(__hkRc4Bytes(
+        __hkStrToBytes(data), __hkStrToBytes(key)));
+  },
+  decode: function (hex, key) {
+    return __hkBytesToStr(__hkRc4Bytes(
+        __hkHexToBytes(String(hex || '')), __hkStrToBytes(key)));
+  }
+};
+
 
 // ---------- btoa / atob（WebView 自带，QuickJS 壳里没有） ----------
 // CryptoJS 工厂的 Base64.stringify 走 btoa、Base64.parse 走 atob。
