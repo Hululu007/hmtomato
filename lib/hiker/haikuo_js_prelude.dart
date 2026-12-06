@@ -1969,6 +1969,9 @@ String buildHaikuoEvalScript({
   String area = '',
   String year = '',
   String sort = '',
+  // 文档对齐批：页面类型与 hiker://page 参数（MY_TYPE/MY_PARAMS）。
+  String type = '',
+  Map<String, dynamic> params = const {},
   // 文件批：落盘文件的注入快照（saveFile 家族的跨求值读面）：
   // 小文件带内容进 __HK_FILES_SEED、大文件只有名字进
   // __HK_FILE_NAMES_SEED（fileExist 准、readFile 回空）。
@@ -2002,6 +2005,21 @@ String buildHaikuoEvalScript({
     ..writeln('var MY_PAGE = $page;')
     ..writeln('var MY_KEYWORD = ${jsonEncode(keyword)};')
     ..writeln('var MY_RULE = ${jsonEncode(rule)};')
+    // 域内变量补齐（文档对齐批）：MY_HOME 由 MY_URL 取源、MY_TYPE
+    // 是本次求值的页面类型、MY_PARAMS 是 hiker://page 参数（原生
+    // 路暂无来源时给空对象，先免 ReferenceError）、MY_NAME 与
+    // UA 常量与一期运行时同值。MY_NAME 取壳品牌名「鸿蒙番茄」
+    // （AndroidManifest android:label），不是合并树的 '魔蚁box'。
+    ..writeln('var MY_HOME = (function () { '
+        'var m = /^https?:\/\/[^/?#]+/.exec(MY_URL); '
+        'return m ? m[0] : MY_URL; })();')
+    ..writeln('var MY_TYPE = ${jsonEncode(type)};')
+    ..writeln('var MY_PARAMS = ${jsonEncode(params)};')
+    ..writeln("var MY_NAME = '鸿蒙番茄';")
+    ..writeln("var MOBILE_UA = 'Mozilla/5.0 (Linux; Android 13; Mobile) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';")
+    ..writeln("var PC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';")
     ..writeln('var fyclass = ${jsonEncode(cls)};')
     ..writeln('var fyarea = ${jsonEncode(area)};')
     ..writeln('var fyyear = ${jsonEncode(year)};')

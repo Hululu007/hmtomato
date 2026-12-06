@@ -1179,6 +1179,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     String area = '',
     String year = '',
     String sort = '',
+    String type = '',
+    Map<String, dynamic> params = const {},
     int timeoutMs = 30000,
   }) async {
     final vars = await _varsStore.read();
@@ -1200,6 +1202,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       area: area,
       year: year,
       sort: sort,
+      type: type,
+      params: params,
       savedFiles: seed.contents,
       savedFileNames: seed.names,
     );
@@ -1300,6 +1304,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           myUrl: myUrl,
           page: 1,
           cls: '',
+          type: 'home',
         );
       } else if (rule.findRuleIsSelector) {
         envelope = await _runScript(
@@ -1308,6 +1313,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           myUrl: myUrl,
           page: 1,
           cls: '',
+          type: 'home',
         );
       } else {
         envelope = await _runScript(
@@ -1315,6 +1321,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           myUrl: myUrl,
           page: 1,
           cls: '',
+          type: 'home',
         );
       }
       final cats = <DramaSiteCategory>[];
@@ -1534,6 +1541,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         area: area,
         year: year,
         sort: sort,
+        type: 'home',
       );
     } else if (rule.isPagesForm) {
       envelope = await _runScript(
@@ -1544,6 +1552,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         area: area,
         year: year,
         sort: sort,
+        type: 'home',
       );
     } else if (rule.findRuleIsSelector) {
       envelope = await _runScript(
@@ -1555,6 +1564,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         area: area,
         year: year,
         sort: sort,
+        type: 'home',
       );
     } else {
       envelope = await _runScript(
@@ -1565,6 +1575,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         area: area,
         year: year,
         sort: sort,
+        type: 'home',
       );
     }
     final items = haikuoMapCatalogItems(
@@ -1590,6 +1601,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         page: 1,
         cls: '',
         keyword: query,
+        type: 'search',
       );
     } else if (haikuoIsJsScript(rule.searchFind)) {
       envelope = await _runScript(
@@ -1598,6 +1610,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         page: 1,
         cls: '',
         keyword: query,
+        type: 'search',
       );
     } else if (rule.searchFind.isNotEmpty && rule.searchFind.trim() != '*') {
       // searchFind 为 '*' 的官方语义是「搜索同列表」：不走声明式
@@ -1609,6 +1622,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         page: 1,
         cls: '',
         keyword: query,
+        type: 'search',
       );
     } else if (rule.findRuleIsSelector) {
       envelope = await _runScript(
@@ -1618,6 +1632,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         page: 1,
         cls: '',
         keyword: query,
+        type: 'search',
       );
     } else {
       envelope = await _runScript(
@@ -1626,6 +1641,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         page: 1,
         cls: '',
         keyword: query,
+        type: 'search',
       );
     }
     final items = haikuoMapCatalogItems(
@@ -1675,6 +1691,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         myUrl: base,
         page: 1,
         cls: '',
+        type: 'detail',
         timeoutMs: 45000,
       );
       final detail = haikuoMapDetailItems(
@@ -1714,6 +1731,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           myUrl: detailUrl,
           page: 1,
           cls: '',
+          type: 'detail',
           timeoutMs: 45000,
         );
         final mapped = haikuoMapDetailItems(
@@ -1774,6 +1792,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       myUrl: detailUrl,
       page: 1,
       cls: '',
+      type: 'detail',
       timeoutMs: 45000,
     );
     final detail = haikuoMapDetailItems(
