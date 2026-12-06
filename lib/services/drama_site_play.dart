@@ -550,6 +550,24 @@ Future<void> _openDramaSitePlayback(
     adultSiteIdForUnifiedId(siteId),
     playSiteName,
   );
+  // 先确认来源站还在（客户端能不能建）。
+  // 2026-12-06 用户实报「书架收藏了也不能播放 / 该站源当前不可用」：
+  // 收藏里存的站被下架、规则被删、或者旧版本存下来的站 id 已经不认了，
+  // 这条链以前只弹一句「该站源当前不可用」就结束——收藏还在，点开什么都
+  // 播不了。现在按标题去还能用的影视站里找同名，找到就在那边播。
+  // 放在扣费之前：换站播是另一个 siteId/seriesId，先扣一次会重复收元宝。
+  final client = await SourceRegistry.instance.clientFor(siteId);
+  if (!context.mounted) return;
+  if (client == null) {
+    if (isFilmSite && await _playSameTitleOnOtherSite(context, title)) {
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('这条收藏的来源站已经不可用了，按标题也没在别的站找到同名片子')),
+    );
+    return;
+  }
   if (isFilmSite) {
     final playOutcome = await GameService.instance.tryChargeAdultFilm(
       siteId,
@@ -562,14 +580,6 @@ Future<void> _openDramaSitePlayback(
       await showAdultFilmBlockedDialog(context, playOutcome);
       return;
     }
-  }
-  final client = await SourceRegistry.instance.clientFor(siteId);
-  if (!context.mounted) return;
-  if (client == null) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('该站源当前不可用')));
-    return;
   }
   final entry = SourceRegistry.instance.customById(siteId);
   // 播放页收藏与详情页收藏同规则：按站点登记的内容类型定架子，
@@ -1379,6 +1389,60 @@ Future<void> _openDramaSiteItem(
 /// - 其它形态不管，交回原来的书籍链。
 ///
 /// 返回 true 表示已经接管（用户看到了影视播放页或明确的提示）。
+/// 判两条标题是不是同一部片：番号一致，或者标题一方包含另一方（≥6 字）。
+bool _looksLikeSameWork(String a, String b) {
+  final na = a.toLowerCase().trim();
+  final nb = b.toLowerCase().trim();
+  if (na.isEmpty || nb.isEmpty) return false;
+  if (na == nb) return true;
+  final codeRe = RegExp(r'[a-z]{2,10}[-_ ]?\d{2,6}');
+  final ca = codeRe.firstMatch(na)?.group(0)?.replaceAll(RegExp(r'[-_ ]'), '');
+  final cb = codeRe.firstMatch(nb)?.group(0)?.replaceAll(RegExp(r'[-_ ]'), '');
+  if (ca != null && cb != null && ca == cb) return true;
+  if (na.length >= 6 && nb.length >= 6 && (na.contains(nb) || nb.contains(na))) {
+    return true;
+  }
+  return false;
+}
+
+/// 来源站不可用（下架 / 规则被删 / 旧版本存的站 id 不认）时的兜底：
+/// 按标题在还能用的影视站里搜同名，找到就在那个站直接播。
+/// 返回 true 表示已接管（不管最后播没播起来），false 表示一个都没匹配上。
+Future<bool> _playSameTitleOnOtherSite(
+  BuildContext context,
+  String title,
+) async {
+  final name = title.trim();
+  if (name.isEmpty) return false;
+  final candidates = SourceRegistry.instance.custom
+      .where((entry) => entry.enabled && entry.contentType == ContentType.video)
+      .toList();
+  for (final entry in candidates) {
+    if (!context.mounted) return true;
+    try {
+      final client = await SourceRegistry.instance.clientFor(entry.id);
+      if (client == null) continue;
+      final results = await client
+          .search(name)
+          .timeout(const Duration(seconds: 10));
+      DramaSiteItem? hit;
+      for (final result in results) {
+        if (_looksLikeSameWork(name, result.title)) {
+          hit = result;
+          break;
+        }
+      }
+      if (hit == null) continue;
+      if (!context.mounted) return true;
+      await openDramaSiteItem(context, entry.id, hit);
+      return true;
+    } catch (_) {
+      continue;
+    }
+  }
+  return false;
+}
+
 Future<bool> openOrphanedVideoShelfItem(
   BuildContext context,
   MediaItem item,

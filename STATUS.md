@@ -1,3 +1,44 @@
+
+## 2026.12.41（鉴黄师一播就失败：过盾通道在真机上根本是空的 + 书架换站播）
+
+### 根因（这版最重要的发现）
+12.40 给带请求头的取页补的「伪装指纹」通道 = `PyBridge.cfFetchSync` →
+`py_spider_host.cf_fetch` → `_do_http` → `_do_http_curl` → **`from curl_cffi.requests`**。
+但 `android/app/build.gradle.kts` 的 chaquopy pip 清单里**从来没有 curl_cffi**
+（Android 也没有 curl_cffi 的 abi 轮子），所以那句 import 每次 ImportError →
+静默 return None → 兜底拿回的还是 urllib 那页挑战页。真机上这条通道**一直空转**，
+12.40 的改动等于没生效。这就是「改了还是播不了」的原因。
+
+### 实测（沙箱真网络）
+- javrate：requests 普通 TLS → 403 + "Just a moment"（5168B）
+- curl_cffi（1.2 各种 fingerprints）→ 依然 403（managed challenge，不是纯 TLS 指纹）
+- **cloudscraper → 200 / 299211B 真页面**，且它 1.2.71 的 native interpreter 是纯
+  python（包里已有 cloudscraper + requests_toolbelt + pyparsing，chaquopy 早装上了）
+- 整链实测：首页 200(296KB) → 详情 200(230KB) → 播放页 200(13.6KB) →
+  `initialSignedUrl` m3u8 → 新鲜 token 立刻取 200（330B master playlist）
+  （m3u8 token 有时效，隔几分钟再拿同一个 token 就是 403 —— 这是过期不是防盗链）
+
+### 改动
+1. `py_spider_host.py`：新增 `_do_http_cloudscraper` + `_cs_session`（按 UA 复用会话，
+   挑战只解一次，cf_clearance 留着）；`_do_http_disguised` 定为
+   **cloudscraper → curl_cffi** 顺序（cloudscraper 才真跑挑战脚本），
+   `_do_http` 的降级一律走它。带请求头的 `cf_fetch` 自动受益。
+2. `lib/hiker/haikuo_js_prelude.dart`：**无头 `fetch(url)` 原来直连原生
+   `__HK_NATIVE.fetch`，一个头都不带** —— 规则的 UA（`__HK_UA`）这条路上丢了，
+   且只有它走得到过盾兜底。改成统一走 `__hkRequest`（合上规则 UA，走原生
+   requestJson 的「直连 → 过盾」升级链）；`request/get/post` 也补 `__hkGuardBlocked`，
+   被盾时抛明确原因而不是把挑战页当内容解析成零条；`$.require` 远程子页同改。
+3. `lib/services/drama_site_play.dart`：书架/历史点开时来源站不可用
+   （站被下架、规则被删、旧版本存的站 id 不认）不再只弹「该站源当前不可用」，
+   改为按标题在还能用的影视站里搜同名（番号一致或标题互相包含才算），
+   找到就在那个站播。这段挪到扣费之前，避免换站播重复扣元宝。
+
+### 验证
+- `flutter analyze`：0 error / 0 warning（841 全是既有 info）
+- `py_spider_host.py`：py_compile 通过；沙箱里用壳内同一份代码跑 cf_fetch 两页均 200、blocked=false
+- 包：arm64 82.7MB，签名 CN=Hmtomato `b32c4f7a…a290`（12.29 以来同一把，可覆盖装）
+- 包内核过：app.imy 里 pyc 含 `_do_http_cloudscraper`；tdjson/mihomo/tdtg 残留 0
+- **真机未验**：Chaquopy 里 cloudscraper 首次解挑战耗时、以及盾站首页/详情是否还在走缓存
 # STATUS — 鸿蒙番茄（hmtomato-src）
 
 ## 2026-12-06 · 12.39：tdtg（TG短剧）整套删除

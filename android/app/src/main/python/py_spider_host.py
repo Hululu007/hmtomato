@@ -259,6 +259,82 @@ def _do_http_urllib(method, url, hdrs, data, timeout):
         return _FetchResult(body, err.code, dict(err.headers), url)
 
 
+# Cloudflare 托管挑战（managed challenge）在手机上只有一条真能过的路：
+# cloudscraper 自己跑挑战脚本、拿 cf_clearance。原来这里只有 curl_cffi，
+# 而 Android 上 chaquopy 装不了 curl_cffi（PyPI 没有 android_aarch64 轮子），
+# 于是「伪装指纹」这条降级通道在真机上一直是空的 —— 表现就是鉴黄师这类
+# 站首页零条、播放页 403、最后落到「加载失败，请稍后重试」。
+# 2026-12-06：cloudscraper 本来就随包（chaquopy pip install），接上来。
+_cs_sessions = {}
+_cs_lock = None
+
+
+def _cs_session(ua):
+    """按 UA 复用 cloudscraper 会话：挑战解一次，cf_clearance cookie 留在
+    会话里，后续请求就不再重跑挑战（否则每页多等 2-6 秒）。"""
+    global _cs_lock
+    if _cs_lock is None:
+        import threading
+        _cs_lock = threading.Lock()
+    key = (ua or "")[:160]
+    with _cs_lock:
+        session = _cs_sessions.get(key)
+        if session is not None:
+            return session
+        try:
+            import cloudscraper
+        except Exception:
+            return None
+        session = None
+        # 桌面 UA 走 chrome/windows 档；移动 UA 走 android 档，挑战脚本
+        # 才会按对应浏览器算。
+        mobile = "Mobile" in (ua or "") or "Android" in (ua or "") or "iPhone" in (ua or "")
+        try:
+            session = cloudscraper.create_scraper(
+                browser={
+                    "browser": "chrome",
+                    "platform": "android" if mobile else "windows",
+                    "mobile": mobile,
+                },
+                delay=0,
+            )
+        except Exception:
+            try:
+                session = cloudscraper.create_scraper()
+            except Exception:
+                return None
+        if session is not None:
+            _cs_sessions[key] = session
+        return session
+
+
+def _do_http_cloudscraper(method, url, hdrs, data, timeout):
+    if not _cf_disguise_enabled:
+        return None
+    ua = ""
+    for key, value in (hdrs or {}).items():
+        if str(key).lower() == "user-agent":
+            ua = str(value)
+            break
+    session = _cs_session(ua)
+    if session is None:
+        return None
+    try:
+        resp = session.request(
+            (method or "GET").upper(),
+            url,
+            headers=hdrs or {},
+            data=data,
+            timeout=_norm_timeout(timeout),
+            allow_redirects=True,
+        )
+        body = resp.text
+        headers = dict(resp.headers) if resp.headers is not None else {}
+        return _FetchResult(body, resp.status_code, headers, resp.url)
+    except Exception:
+        return None
+
+
 def _do_http_curl(method, url, hdrs, data, timeout):
     if not _cf_disguise_enabled:
         return None
@@ -288,6 +364,22 @@ def _do_http_curl(method, url, hdrs, data, timeout):
         return None
 
 
+def _do_http_disguised(method, url, hdrs, data, timeout):
+    """被盾后的降级取页：cloudscraper（能解托管挑战）→ curl_cffi（有则用）。
+
+    顺序不能反：curl_cffi 只改 TLS 指纹、不跑挑战脚本，对 managed
+    challenge 一定拿回挑战页；cloudscraper 才真过。curl_cffi 留在后面
+    是给纯 TLS 指纹站（不跑 JS）当第二选择，Android 上它通常不存在。
+    """
+    disguised = _do_http_cloudscraper(method, url, hdrs, data, timeout)
+    if disguised is not None and not _is_cf_challenge(disguised):
+        return disguised
+    fallback = _do_http_curl(method, url, hdrs, data, timeout)
+    if fallback is not None:
+        return fallback
+    return disguised
+
+
 def _do_http(method, url, headers=None, cookies=None, data=None, payload=None, timeout=None):
     hdrs = dict(headers or {})
     if payload is not None:
@@ -304,12 +396,12 @@ def _do_http(method, url, headers=None, cookies=None, data=None, payload=None, t
     try:
         result = _do_http_urllib(method, url, hdrs, data, timeout)
     except Exception as first_error:
-        disguised = _do_http_curl(method, url, hdrs, data, timeout)
+        disguised = _do_http_disguised(method, url, hdrs, data, timeout)
         if disguised is not None:
             return disguised
         raise first_error
     if _is_cf_challenge(result):
-        disguised = _do_http_curl(method, url, hdrs, data, timeout)
+        disguised = _do_http_disguised(method, url, hdrs, data, timeout)
         if disguised is not None:
             return disguised
     return result

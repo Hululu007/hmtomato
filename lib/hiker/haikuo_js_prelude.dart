@@ -361,17 +361,25 @@ function __hkGuardBlocked(out) {
 }
 fetch = function (url, options) {
   if (options && typeof options === 'object') return __hkGuardBlocked(__hkRequest(url, options));
-  return __hkGuardBlocked(__HK_NATIVE.fetch(__hkSubstituteFetchUrl(String(url || ''))));
+  // 2026-12-06 修「鉴黄师这类站首页零条 / 播放页取不到」：无头
+  // fetch(url) 原来直接走 __HK_NATIVE.fetch(url)，一个请求头都不带
+  // —— 规则里写的 UA（__HK_UA）在这条路上丢了，站点按空 UA 或非浏览器
+  // UA 直接回挑战页/403；而且原生那条 fetch 的过盾兜底只认无头请求，
+  // 伪装通道在 Android 上又装不起来。统一改走 __hkRequest：合上规则 UA，
+  // 走原生 requestJson 的「直连 → 过盾通道」完整升级链。
+  return __hkGuardBlocked(__hkRequest(url, { headers: {} }));
 };
 fetchPC = fetch;
-request = function (url, options) { return __hkRequest(url, options || {}); };
-get = function (url, headers) { return __hkRequest(url, { method: 'GET', headers: headers || {} }); };
+request = function (url, options) { return __hkGuardBlocked(__hkRequest(url, options || {})); };
+get = function (url, headers) {
+  return __hkGuardBlocked(__hkRequest(url, { method: 'GET', headers: headers || {} }));
+};
 post = function (url, body, options) {
   var headers = {};
   if (options && typeof options === 'object') {
     headers = options.headers || options;
   }
-  return __hkRequest(url, { method: 'POST', headers: headers, body: body });
+  return __hkGuardBlocked(__hkRequest(url, { method: 'POST', headers: headers, body: body }));
 };
 
 // ---------- 变量存储（会话级，信封回传 Dart 持久化） ----------
@@ -599,7 +607,7 @@ $.require = function (path) {
       if (code.indexOf('js:') === 0) code = code.substring(3);
       (0, eval)(code);
     } else {
-      var remote = __HK_NATIVE.fetch(__hkSubstituteFetchUrl(p));
+      var remote = fetch(p);
       (0, eval)(String(remote || ''));
     }
   } finally { var out = $.exports; $.exports = prev; }
