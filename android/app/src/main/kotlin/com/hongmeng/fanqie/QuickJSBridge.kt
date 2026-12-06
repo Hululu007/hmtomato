@@ -62,6 +62,10 @@ class QuickJSBridge {
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
 
+        /// Cloudflare 挑战页标记：fetch 把「确认被盾挡住」的正文加这个前缀
+        /// 回给 JS，垫片据此抛中文错误。不再静默回空串冒充「暂无内容」。
+        private const val CF_BLOCKED_MARKER = "\u0001CF"
+
         /// 按响应头/meta 声明的字符集解码：不少老站（尤其国产影视站）
         /// 还是 GBK/GB2312，硬按 UTF-8 解出来全是乱码，正则一个都
         /// 匹配不到 —— 外观同样是「解析成功但零条」。这里先看响应头，
@@ -112,14 +116,28 @@ class QuickJSBridge {
             }
         }
 
-        @JvmStatic
-        fun fetch(url: String): String? {
+        /** Cloudflare 托管挑战的响应特征（2026-12-06 用户实报 Jable
+         *  「有分类、视频列表暂无内容」的根因）：拿到这种页子再去跑
+         *  find_rule 必然是零条，外观就是空列表。 */
+        private fun looksLikeCfChallenge(body: String, status: Int): Boolean {
+            if (body.isEmpty()) return false
+            val head = body.take(4000)
+            return head.contains("Just a moment", ignoreCase = true) ||
+                head.contains("cf-chl", ignoreCase = true) ||
+                head.contains("__cf_chl", ignoreCase = true) ||
+                head.contains("challenge-platform", ignoreCase = true) ||
+                head.contains("Attention Required", ignoreCase = true) ||
+                ((status == 403 || status == 429 || status == 503) &&
+                    head.contains("cloudflare", ignoreCase = true))
+        }
+
+        /** 原生取页：正文 + 状态码，连不上回 null。 */
+        private fun fetchDirect(url: String): Pair<String, Int>? {
             return try {
                 val request = Request.Builder().url(url)
                     .header("User-Agent", USER_AGENT)
                     .build()
                 httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
                     // 与 requestJson 同口径设体积上限：原来用
                     // body.string() 整页无上限读入，插件 init 里
                     // fetch 一个大页面就能把内存顶爆（鸿蒙容器
@@ -127,13 +145,42 @@ class QuickJSBridge {
                     // bytes、上限 8MB、按 UTF-8 解码；超限按失败
                     // 回 null（JS 侧 fetch failed），不截半页
                     // 假装成功。
-                    val bytes = response.body?.bytes() ?: return@use null
-                    if (bytes.size > 8 * 1024 * 1024) return@use null
-                    decodeBody(bytes, response.header("Content-Type"))
+                    val bytes = response.body?.bytes() ?: return null
+                    if (bytes.size > 8 * 1024 * 1024) return null
+                    decodeBody(bytes, response.header("Content-Type")) to response.code
                 }
             } catch (error: Throwable) {
                 null
             }
+        }
+
+        @JvmStatic
+        fun fetch(url: String): String? {
+            val direct = fetchDirect(url)
+            val directBlocked = direct != null && looksLikeCfChallenge(direct.first, direct.second)
+            if (direct != null && direct.second in 200..299 && !directBlocked) {
+                return direct.first
+            }
+            // 非成功态或吃到挑战页：换 Python 那条（curl_cffi 伪装浏览器
+            // TLS 指纹）再要一次。伪装后还是挑战页就回带标记的原文，让 JS
+            // 侧如实报「被盾挡住」，不再静静返回空串冒充「暂无内容」。
+            val viaPython = PyBridge.cfFetchSync(url, "{}", "GET", "")
+            if (!viaPython.isNullOrEmpty()) {
+                val parsed = try {
+                    JSONObject(viaPython)
+                } catch (error: Throwable) {
+                    null
+                }
+                if (parsed != null && parsed.optBoolean("ok", false)) {
+                    val body = parsed.optString("body", "")
+                    val status = parsed.optInt("status", 0)
+                    val blocked = parsed.optBoolean("blocked", false)
+                    if (body.isNotEmpty() && status in 200..299 && !blocked) return body
+                    if (blocked) return CF_BLOCKED_MARKER + body
+                }
+            }
+            if (directBlocked) return CF_BLOCKED_MARKER + (direct?.first ?: "")
+            return if (direct != null && direct.second in 200..299) direct.first else null
         }
 
         @JvmStatic

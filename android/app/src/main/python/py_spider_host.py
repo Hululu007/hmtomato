@@ -128,6 +128,54 @@ def _jsonable(value):
     return str(value)
 
 
+def cf_fetch(url, headers_json="{}", method="GET", body=""):
+    """规则取页的 Cloudflare 兜底通道（2026-12-06）。
+
+    原生层（OkHttp）的 TLS 指纹不是浏览器，碰到 Cloudflare 托管挑战
+    一律被挡回来，外观就是「规则明明对、列表却零条」。这里复用 py 蜘蛛
+    已有的晋升链（urllib → curl_cffi 伪装浏览器指纹）重取一次。
+
+    返回 JSON：{ok, status, body, blocked, url}。blocked 为真表示换了
+    伪装指纹仍然是挑战页 —— 那就不是壳能解的了，得靠中转。
+    """
+    headers = {}
+    try:
+        decoded = json.loads(headers_json or "{}")
+        if isinstance(decoded, dict):
+            headers = {str(key): str(value) for key, value in decoded.items()}
+    except Exception:
+        headers = {}
+    data = body if body else None
+    try:
+        result = _do_http(
+            (method or "GET").upper(),
+            url,
+            headers,
+            data=data,
+            timeout=15,
+        )
+    except Exception as error:
+        return json.dumps(
+            {"ok": False, "status": 0, "body": "", "blocked": False, "error": str(error)},
+            ensure_ascii=False,
+        )
+    if result is None:
+        return json.dumps(
+            {"ok": False, "status": 0, "body": "", "blocked": False, "error": "fetch failed"},
+            ensure_ascii=False,
+        )
+    return json.dumps(
+        {
+            "ok": True,
+            "status": int(getattr(result, "status_code", 0) or 0),
+            "body": str(result),
+            "blocked": bool(_is_cf_challenge(result)),
+            "url": str(getattr(result, "url", "") or ""),
+        },
+        ensure_ascii=False,
+    )
+
+
 class _FetchResult(str):
     def __new__(cls, body, status=200, headers=None, url=""):
         obj = super().__new__(cls, body)

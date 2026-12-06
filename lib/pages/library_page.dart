@@ -41,6 +41,11 @@ import 'detail_page.dart';
 import 'reader_page.dart';
 import 'search_page.dart';
 
+import '../actress/actress_adapter_repository.dart'
+    show XiuxianAppRepository;
+import '../actress/actress_library_db.dart' show ActressLibraryDbFallback;
+import '../actress/actress_work_detail_page.dart' show ActressWorkDetailPage;
+
 part 'library_page_actions.dart';
 part 'library_shelf_chrome.dart';
 part 'library_shelf_entry.dart';
@@ -55,7 +60,7 @@ const _bookshelfLayoutPreference = 'bookshelf_layout';
 /// 按 kind 分流；音乐与听书同是音频 kind，靠条目来源站的内容分型
 /// （ContentType.music）再分一刀。视频类（短剧 / 漫剧）不进书架，追剧仍走
 /// 短剧页收藏频道（同一批 [ShelfStore] 数据）；浏览历史不在书架页设 tab。
-const _tabTitles = ['小说', '漫画', '听书', '音乐'];
+const _tabTitles = ['小说', '漫画', '听书', '音乐', '影视'];
 
 /// 音乐条目判据：音频 kind 里，来源站登记的内容分型是音乐的。
 /// 站内条目的 source 形如 `engine:<条目id>`，拿 id 回登记表查分型；
@@ -146,6 +151,9 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   List<_ShelfEntry> _comics = const [];
   List<_ShelfEntry> _audios = const [];
   List<_ShelfEntry> _musics = const [];
+
+  /// 影视类（演员库追剧 / 影视区追剧）：kind 为 film 或 video。
+  List<_ShelfEntry> _films = const [];
   bool _visible = false;
   final Map<String, int> _latestChapterCounts = {};
   final _updateChecks = UpdateCheckGate();
@@ -275,6 +283,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
         for (final record in records)
           if (record.item.kind == 'audio' && _isMusicItem(record.item)) record,
       ], history);
+      _films = _shelfEntries([
+        for (final record in records)
+          if (record.item.kind == 'film' || record.item.kind == 'video') record,
+      ], history);
       // 选中集合随数据回真：条目在别处被移出 / 删除后，它的键不该继续占着
       // 「已选择 N 本」，也不该把全选判定带偏。
       final available = {
@@ -282,6 +294,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
           1 => _comics,
           2 => _audios,
           3 => _musics,
+          4 => _films,
           _ => _novels,
         })
           entry.selectionKey,

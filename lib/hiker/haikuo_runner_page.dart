@@ -255,6 +255,13 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
   static const Set<String> _runtimeScriptNames = {
     'Acorn.js',
     'LegacyDeclarations.js',
+    // 2026-12-06：逆向 LeeHikeView 拿到的另外两份运行时——DOM.js 补
+    // DOMParser 外壳、HTMLParser.js 是真解析器。有的规则直接
+    // new DOMParser().parseFromString(...) 再 querySelector，壳里原来
+    // 没有这层就直接报未定义；两份都按白名单按需加载，没规则用到
+    // 就不注入，不给正常求值加负担。
+    'DOM.js',
+    'HTMLParser.js',
   };
   final Map<String, Uint8List?> _runtimeScriptCache = {};
   // fetchCodeByWebView 用的隐藏 WebView：独立槽位，请求结束卸载。

@@ -142,7 +142,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
             leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
             title: const Text('选文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
-              '规则 JSON / 口令文本 / zip 包，可多选',
+              '规则 JSON / 口令文本 / zip 备份包 / hiker_*.db 数据库',
               style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'file'),
@@ -213,7 +213,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
       case 'file':
         final files = await pickTextFiles(
           label: '海阔规则文件',
-          extensions: const ['json', 'txt', 'zip'],
+          extensions: const ['json', 'txt', 'zip', 'db'],
         );
         for (final file in files) {
           final bytes = file.bytes;

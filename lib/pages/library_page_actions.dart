@@ -89,6 +89,32 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
   Future<void> _open(MediaItem item, {bool importedResume = false}) async {
     // 站内条目（任何内置源加进来的书/漫画/听书）统一走这条：站 id 与书目
     // id 由 engineItemRef 兜底解析，老条目丢了 seriesId 也照样能开。
+    // 演员库追剧条目（source = actress:local:<vodId> / actress:code:<番号>）：
+    // 点开回演员库那一页，续播走页内同一套播放历史——书架不另起一套
+    // 播放器，两个面的进度才不会各记各的。
+    if (item.source.startsWith('actress:')) {
+      final ref = item.source.substring('actress:'.length);
+      final page = ref.startsWith('local:')
+          ? ActressWorkDetailPage.local(
+              vodId: ref.substring('local:'.length),
+              fallback: ActressLibraryDbFallback.shared,
+              repository: XiuxianAppRepository.shared,
+            )
+          : ActressWorkDetailPage.byCode(
+              code: ref.startsWith('code:')
+                  ? ref.substring('code:'.length)
+                  : ref,
+              title: item.title,
+              poster: item.cover,
+              fallback: ActressLibraryDbFallback.shared,
+              repository: XiuxianAppRepository.shared,
+            );
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+      return;
+    }
     final engineRef = engineItemRef(item);
     if (engineRef != null) {
       await openEngineShelfItem(context, item, ref: engineRef);
@@ -199,6 +225,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     1 => _sortShelf(_comics),
     2 => _sortShelf(_audios),
     3 => _sortShelf(_musics),
+    4 => _sortShelf(_films),
     _ => _sortShelf(_novels),
   };
 
@@ -259,6 +286,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       1 => _comics,
       2 => _audios,
       3 => _musics,
+      4 => _films,
       _ => _novels,
     };
     final selected = [
@@ -295,6 +323,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           _audios = kept;
         case 3:
           _musics = kept;
+        case 4:
+          _films = kept;
         default:
           _novels = kept;
       }

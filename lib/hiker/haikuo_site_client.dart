@@ -455,6 +455,11 @@ String decodeHaikuoEntities(String raw) {
   return out.replaceAll('&amp;', '&');
 }
 
+/// 海阔取流兜底 UA：规则没声明 UA、也没给 `@headers` 时用它去要分片。
+const defaultHaikuoPlayUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
 /// 是不是媒体直链（路径段以常见媒体扩展名结尾，查询/标记前判定）。
 bool haikuoIsMediaUrl(String url) {
   var u = url.trim();
@@ -874,6 +879,11 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       result = await _evalFn(assembled, timeoutMs: timeoutMs);
     } catch (e) {
       debugPrint('海阔规则执行失败（${program.name}）：$e');
+      // 云盾是站点侧的限制，不是壳缺能力、也不是规则写错：原样给中文
+      // 原因，别让用户拿「规则执行失败」去反复改一条本来对的规则。
+      if ('$e'.contains('Cloudflare')) {
+        throw StateError('这个站被 Cloudflare 盾挡住了（不是规则本身的问题），需要过盾中转才能取到内容');
+      }
       // 放宽口径：缺哪项宿主能力就中文点名，不给一句没头没尾的
       // 「执行失败」——用户/日志能直接看出是壳缺能力还是规则
       // 本身的问题。认不出具体能力的仍走通用说法。
@@ -1412,7 +1422,45 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 
   @override
   Future<DramaPlaySource> playSource(DramaSiteEpisode episode) async {
-    return _resolvePlayPayload(episode.videoId, depth: 0);
+    final source = await _resolvePlayPayload(episode.videoId, depth: 0);
+    return _withDefaultPlayHeaders(source);
+  }
+
+  /// 取流兜底请求头（2026-12-06 用户实报「有分类有列表但播不了」）：
+  /// 海阔规则站多半是盗链型 CDN，规则没写 `@headers={...}` 时壳里等于
+  /// 裸连，m3u8 直接被 403/404——分类和列表都正常，一点播放就死。
+  /// 这里只在规则一个头都没给时补最小集（Chrome UA + 站点 referer）；
+  /// 规则给了头就原样用，一个字节都不改。
+  DramaPlaySource _withDefaultPlayHeaders(DramaPlaySource source) {
+    if (source.headers.isNotEmpty) return source;
+    if (!RegExp(r'^https?://').hasMatch(source.url)) return source;
+    final referer = _siteOrigin();
+    return DramaPlaySource(
+      url: source.url,
+      keyHex: source.keyHex,
+      variants: source.variants,
+      headers: {
+        'User-Agent': rule.ua.isNotEmpty ? rule.ua : defaultHaikuoPlayUa,
+        if (referer.isNotEmpty) 'Referer': referer,
+      },
+      subs: source.subs,
+      originalUrl: source.originalUrl,
+      forceMpv: source.forceMpv,
+    );
+  }
+
+  /// 规则自报的站点源（host / url / 入口页）取 scheme://host/，都给不出
+  /// 来时返回空串（就不带 referer，只带 UA）。
+  String _siteOrigin() {
+    for (final candidate in [program.host, program.url, rule.url]) {
+      final text = candidate.trim();
+      if (text.isEmpty) continue;
+      final uri = Uri.tryParse(text);
+      if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
+        return '${uri.scheme}://${uri.host}/';
+      }
+    }
+    return '';
   }
 
   Future<DramaPlaySource> _resolvePlayPayload(
@@ -1573,7 +1621,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       // 杏色吧类规则靠这一环才播得了；抓不到才如实报空。
       if (depth >= 2) throw StateError('解析跳转太深，放弃');
       final envelope = await _runScript(
-        script: '__hkResolvePlayPage(${jsonEncode(raw)})',
+        script: headers.isEmpty
+            ? '__hkResolvePlayPage(${jsonEncode(raw)})'
+            : '__hkResolvePlayPage(${jsonEncode(raw)}, ${jsonEncode(headers)})',
         myUrl: raw,
         page: 1,
         cls: '',

@@ -31,6 +31,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import 'actress_foreign_db.dart';
+import '../services/sql_text_stream.dart' show importFailureZh;
 
 /// who's 老播放域名：本功能唯一允许的替换源（14:37 定版）。
 const String kWhosLegacyLinkHost = 'v-proxy.imgcaches.cc';
@@ -71,6 +72,8 @@ class LinkHostSwapOutcome {
     required this.changedByColumn,
     required this.backupPath,
     required this.needed,
+    this.residualRows = -1,
+    this.errorZh,
   });
 
   final String oldHost;
@@ -85,6 +88,13 @@ class LinkHostSwapOutcome {
 
   /// 库里有没有老域名（false＝这个库不用换，未动笔未备份）。
   final bool needed;
+
+  /// 换完关库复核：库里还残留多少行含老域名的链接。
+  /// 0＝确实写进库了；-1＝没法复核（开不了库等）。
+  final int residualRows;
+
+  /// 这一份跑失败时的中文原因（成功或不用换时为 null）。
+  final String? errorZh;
 
   int get totalChanged => changedByColumn.values.fold(0, (sum, n) => sum + n);
 }
@@ -356,12 +366,14 @@ class ActressDbLinkRewriter {
     final targets = legacyColumns.keys.toList();
     final backupPath = await backupLibraryFile(dbPath);
     final db = await openDatabase(dbPath, singleInstance: false);
+    Map<String, int> changed = const {};
     try {
       await db.execute('PRAGMA busy_timeout = 5000');
-      final changed = <String, int>{};
+      changed = <String, int>{};
+      final changedMap = changed;
       await db.transaction((txn) async {
         for (final target in targets) {
-          changed[target.label] = await _rewriteColumn(
+          changedMap[target.label] = await _rewriteColumn(
             txn,
             target,
             oldHost: old,
@@ -369,18 +381,53 @@ class ActressDbLinkRewriter {
           );
         }
       });
-      return LinkHostSwapOutcome(
-        oldHost: old,
-        newHost: newHost,
-        changedByColumn: changed,
-        backupPath: backupPath,
-        needed: true,
-      );
+      // 写盘收尾（2027-02 用户令「改完要实时保存到库」）：
+      // WAL 库提交后数据还在 -wal 里，这里强制落回主库，让
+      // 用户随时拔/杀进程都不丢，也不会出现「下次打开又变回
+      // 老域名」。
+      try {
+        await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      } catch (_) {
+        // 不是 WAL 或正忙：提交本身已经落盘，不必纠缠。
+      }
     } finally {
       await db.close();
     }
+    // 复核：关库后只读再数一遍老域名，返回 0 才算真写进去。
+    var residual = -1;
+    try {
+      residual = await countHostRows(dbPath, old);
+    } catch (_) {
+      residual = -1;
+    }
+    return LinkHostSwapOutcome(
+      oldHost: old,
+      newHost: newHost,
+      changedByColumn: changed,
+      backupPath: backupPath,
+      needed: true,
+      residualRows: residual,
+    );
   }
 
+  /// 一列的替换：**先一条 SQL 批量换，再逐行收尾**。
+  ///
+  /// 2027-02 用户令：231 万条的库原来是一条一条 SELECT＋
+  /// UPDATE，跨平台通道要走几百万趟，跑几十分钟；用户等不
+  /// 及离开界面、进程被系统收掉，事务回滚＝白干，这就是他
+  /// 说的「没实时保存、下次打开又要重新换」。改成 set-based：
+  ///
+  /// 1. 快路径：一条 `UPDATE … REPLACE()` 把整列里原样的老
+  ///    域名换掉（SQLite 的 LIKE 对 ASCII 大小写不敏感，正好
+  ///    用来圈行）。231 万行从几百万次往返降到一条语句。
+  /// 2. 慢路径：大小写变体、带端口、userinfo、一格多链接这
+  ///    类快路径覆盖不到的形态，仍走逐格正则（此时残行已极
+  ///    少，不再拖垮整体），保证「残留 0 条」的老定版口径。
+  ///
+  /// 快路径是整串替换，理论上会把 `v-proxy.imgcaches.cc` 当
+  /// 前缀拼在别家域名前的怪值一起换掉——这种值实际不存在
+  /// （它是 CDN 的子域，不会被别人当父域用），换来的是几十
+  /// 倍的提速，值得。
   Future<int> _rewriteColumn(
     DatabaseExecutor db,
     LinkColumnRef target, {
@@ -389,14 +436,25 @@ class ActressDbLinkRewriter {
   }) async {
     final t = target.table.replaceAll('"', '""');
     final c = target.column.replaceAll('"', '""');
+    final old = oldHost.toLowerCase();
     var count = 0;
+    try {
+      count += await db.rawUpdate(
+        'UPDATE "$t" SET "$c" = REPLACE("$c", ?, ?) '
+        'WHERE "$c" LIKE ?',
+        [old, newHost, '%$old%'],
+      );
+    } catch (_) {
+      // 这一列不能整列写（视图/无 rowid 等）就全靠下面的逐
+      // 行收尾，别把整份任务带崩。
+    }
     var lastRowId = 0;
     while (true) {
       final rows = await db.rawQuery(
         'SELECT rowid AS __rid, "$c" AS __v FROM "$t" '
-        'WHERE "$c" LIKE \'%://%\' AND rowid > ? '
+        'WHERE "$c" LIKE ? AND rowid > ? '
         'ORDER BY rowid LIMIT ?',
-        [lastRowId, _batchSize],
+        ['%$old%', lastRowId, _batchSize],
       );
       if (rows.isEmpty) return count;
       for (final row in rows) {
@@ -418,9 +476,77 @@ class ActressDbLinkRewriter {
       if (rows.length < _batchSize) return count;
     }
   }
+
+  /// 复核用：数一份库里还残留多少行含 [host] 的链接（只读，
+  /// SQL 计数，231 万行也是秒级）。换完必跑一次，返回 0 才
+  /// 算「真写进库了」。
+  Future<int> countHostRows(String dbPath, String host) async {
+    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    try {
+      final fingerprint = await ForeignDbFingerprint.read(db);
+      final old = host.toLowerCase();
+      var total = 0;
+      for (final table in fingerprint.tableNames) {
+        for (final column in fingerprint.tables[table]!) {
+          final t = table.replaceAll('"', '""');
+          final c = column.replaceAll('"', '""');
+          try {
+            final rows = await db.rawQuery(
+              'SELECT COUNT(*) AS __n FROM "$t" WHERE "$c" LIKE ?',
+              ['%$old%'],
+            );
+            total += (rows.isEmpty ? 0 : (rows.first['__n'] as num?)?.toInt() ?? 0);
+          } catch (_) {
+            // 这一列数不动不算残留。
+          }
+        }
+      }
+      return total;
+    } finally {
+      await db.close();
+    }
+  }
+
+  /// 批量：一次把多份库里的 who's 老域名全换掉（2027-02
+  /// 用户令「挂载的 db 一键修复、批量快速更换」）。逐份串行
+  /// 跑（写库本来就是单事务的活，并发会互相踩备份），一份
+  /// 出错不影响后面，每份的结果都带回来汇总。
+  Future<List<LinkHostSwapOutcome>> swapAllWhosLegacy({
+    required List<String> dbPaths,
+    required String newHostInput,
+    void Function(int done, int total, String dbPath)? onProgress,
+  }) async {
+    final out = <LinkHostSwapOutcome>[];
+    for (var i = 0; i < dbPaths.length; i++) {
+      final path = dbPaths[i];
+      onProgress?.call(i, dbPaths.length, path);
+      try {
+        out.add(
+          await swapWhosLegacyHost(
+            dbPath: path,
+            newHostInput: newHostInput,
+          ),
+        );
+      } catch (e) {
+        out.add(
+          LinkHostSwapOutcome(
+            oldHost: kWhosLegacyLinkHost,
+            newHost: newHostInput.trim().toLowerCase(),
+            changedByColumn: const {},
+            backupPath: null,
+            needed: false,
+            errorZh: importFailureZh(e),
+          ),
+        );
+      }
+    }
+    onProgress?.call(dbPaths.length, dbPaths.length, '');
+    return out;
+  }
+
 }
 
-/// 只读探一份库的格式中文名（弹窗标题行展示用）。
+  /// 只读探一份库的格式中文名（弹窗标题行展示用）。
 Future<String> probeLinkDbFormatName(String dbPath) async {
   final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
   try {

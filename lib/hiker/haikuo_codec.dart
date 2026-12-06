@@ -174,6 +174,9 @@ abstract final class HaikuoCodec {
         if (content == null || content.isEmpty) continue;
         final name = entry.name.toLowerCase();
         if (name.endsWith('.db')) {
+          // 备份包里可能裹着别人的大库（几百 MB），整份读进内存会
+          // 直接 OOM：单条超过 400MB 的跳过，优先要 hiker 自己的库。
+          if (content.length > 400 * 1024 * 1024) continue;
           out.add((name: entry.name, bytes: content));
         } else if (name.endsWith('.zip')) {
           out.addAll(zipDbEntries(content, depth: depth + 1));
@@ -182,6 +185,16 @@ abstract final class HaikuoCodec {
     } catch (_) {
       // zip 损坏时当没有数据库条目，交给正常解析路径报错。
     }
+    // 备份包（hiker_54.db + rules.zip + data.zip）里 .db 不止一个：
+    // 先挑 hiker 自己的规则库，别把运行时库当规则库读。
+    int rank(String name) {
+      final lower = name.toLowerCase();
+      if (lower.contains('hiker')) return 0;
+      if (lower.contains('rule')) return 1;
+      return 2;
+    }
+
+    out.sort((a, b) => rank(a.name).compareTo(rank(b.name)));
     return out;
   }
 

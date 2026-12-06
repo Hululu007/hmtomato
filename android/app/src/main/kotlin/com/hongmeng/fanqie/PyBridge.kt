@@ -13,6 +13,10 @@ class PyBridge(context: Context) {
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    init {
+        rememberContext(appContext)
+    }
+
     fun register(messenger: io.flutter.plugin.common.BinaryMessenger): MethodChannel {
         val channel = MethodChannel(messenger, "juhe/pybridge")
         channel.setMethodCallHandler { call, result ->
@@ -100,5 +104,34 @@ class PyBridge(context: Context) {
 
     fun shutdown() {
         executor.shutdownNow()
+    }
+
+    companion object {
+        /// 云盾兜底通道给 QuickJS 的 fetch 用（同步调用，见 QuickJSBridge.fetch）。
+        /// QuickJSBridge 没有 Context，这里由 PyBridge 构造时记一份全局。
+        @Volatile
+        private var globalContext: Context? = null
+
+        fun rememberContext(context: Context) {
+            globalContext = context.applicationContext
+        }
+
+        /// 同步调 Python 的 cf_fetch：urllib → curl_cffi 伪装浏览器 TLS
+        /// 指纹重取一次。返回 Python 侧原样 JSON 串，失败回 null（调用方
+        /// 按「没有这条通道」处理，不抛错）。
+        fun cfFetchSync(url: String, headersJson: String, method: String, body: String): String? {
+            val context = globalContext ?: return null
+            return try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(context))
+                }
+                Python.getInstance()
+                    .getModule("py_spider_host")
+                    .callAttr("cf_fetch", url, headersJson, method, body)
+                    .toString()
+            } catch (error: Throwable) {
+                null
+            }
+        }
     }
 }

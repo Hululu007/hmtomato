@@ -325,9 +325,19 @@ function __hkRequest(url, options) {
   }
   return body;
 }
+// 云盾标记守卫：原生 fetch 确认被 Cloudflare 挡住时，正文前加 \u0001CF
+// 前缀回传（2026-12-06）。这里翻成中文错误抛出去，用户在站点页看到的是
+// 「被盾挡住」而不是「暂无内容」——两者壳里能做的事完全不同。
+function __hkGuardBlocked(out) {
+  var text = typeof out === 'string' ? out : String(out == null ? '' : out);
+  if (text.length > 2 && text.charCodeAt(0) === 1 && text.slice(1, 3) === 'CF') {
+    throw new Error('这个站被 Cloudflare 盾挡住了（不是规则本身的问题），需要过盾中转才能取到内容');
+  }
+  return out;
+}
 fetch = function (url, options) {
-  if (options && typeof options === 'object') return __hkRequest(url, options);
-  return __HK_NATIVE.fetch(__hkSubstituteFetchUrl(String(url || '')));
+  if (options && typeof options === 'object') return __hkGuardBlocked(__hkRequest(url, options));
+  return __hkGuardBlocked(__HK_NATIVE.fetch(__hkSubstituteFetchUrl(String(url || ''))));
 };
 fetchPC = fetch;
 request = function (url, options) { return __hkRequest(url, options || {}); };
@@ -827,23 +837,29 @@ function __hkRunLinkDetail(url) {
   }
   setResult(found);
 }
-// 播放页二次解析（同病自查批移交）：MacCMS 型规则的选集给的
-// 是播放页网址，真地址藏在播放页的 player_aaaa 配置里
-// （encrypt 0 明文、1 地址编码、2 base64）；没有 player_aaaa
-// 时退回页内媒体直链扫描。找到的地址回 setResult 一条，壳
-// 客户端再走一轮取址判定（直链/lazy/JSON 都认）。
-function __hkResolvePlayPage(url) {
-  var html = '';
-  try { html = String(fetch(url) || ''); } catch (e) { html = ''; }
+// 播放页取真地址（2026-12-06 增强，原口径只认 player_aaaa 与裸直链，
+// 一批站因此「有分类有列表但点开播不了」）：
+//   1. MacCMS 的 player_aaaa（encrypt 0 明文 / 1 地址编码 / 2 base64），
+//      相对地址按播放页 URL 补全；
+//   2. 内联播放器变量：url / file / source / video / videoUrl / m3u8 等
+//      字段，值像媒体地址才收；
+//   3. 页内媒体直链扫描（含 https:\/\/ 转义形态）；
+//   4. 以上都没有时，进一层 iframe（播放页套播放页），在 iframe 页里
+//      按 1—3 再找一次。
+// 找到的地址回 setResult 一条，壳客户端再走一轮取址判定（直链/lazy/
+// JSON 都认）。
+function __hkPlayUrlFromHtml(html, base) {
+  var text = String(html || '');
+  if (!text) return '';
   var found = '';
-  var at = html.indexOf('player_aaaa');
+  var at = text.indexOf('player_aaaa');
   if (at >= 0) {
-    var open = html.indexOf('{', at);
+    var open = text.indexOf('{', at);
     if (open >= 0) {
       var depth = 0;
       var end = -1;
-      for (var i = open; i < html.length; i++) {
-        var ch = html.charAt(i);
+      for (var i = open; i < text.length; i++) {
+        var ch = text.charAt(i);
         if (ch === '{') depth++;
         else if (ch === '}') {
           depth--;
@@ -852,7 +868,7 @@ function __hkResolvePlayPage(url) {
       }
       if (end > open) {
         try {
-          var cfg = JSON.parse(html.substring(open, end + 1));
+          var cfg = JSON.parse(text.substring(open, end + 1));
           var u = String(cfg.url || '');
           if (u) {
             if (cfg.encrypt === 1 || cfg.encrypt === '1') {
@@ -860,15 +876,58 @@ function __hkResolvePlayPage(url) {
             } else if (cfg.encrypt === 2 || cfg.encrypt === '2') {
               u = __hkB64Decode(u);
             }
-            found = u;
+            found = __hkResolveUrl(base, u);
           }
         } catch (e) {}
       }
     }
   }
   if (!found) {
-    var m = /https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/i.exec(html);
+    var re = /["']?(?:url|file|src|source|video|videoUrl|video_url|m3u8|mp4|playUrl|play_url)["']?\s*[:=]\s*["']([^"']{8,})["']/gi;
+    var mm;
+    while ((mm = re.exec(text)) !== null) {
+      var cand = String(mm[1] || '').trim();
+      if (!cand) continue;
+      if (/\.(?:m3u8|mp4|mkv|flv|ts)(?:\?|#|$)/i.test(cand) ||
+          /\/(?:index\.m3u8|playlist\.m3u8|hls\/)/i.test(cand)) {
+        found = __hkResolveUrl(base, cand);
+        break;
+      }
+    }
+  }
+  if (!found) {
+    var m = /https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/i.exec(text);
     if (m) found = m[0];
+  }
+  if (!found) {
+    var esc = /https?:\\\/\\\/[^\s"'<>]+?\.(?:m3u8|mp4)[^\s"'<>]*/i.exec(text);
+    if (esc) found = esc[0].split('\\/').join('/');
+  }
+  return found || '';
+}
+function __hkResolvePlayPage(url, headers) {
+  var target = String(url || '');
+  var opts;
+  if (headers && typeof headers === 'object') opts = { headers: headers };
+  var html = '';
+  try {
+    var raw = opts ? fetch(target, opts) : fetch(target);
+    html = String(raw == null ? '' : raw);
+  } catch (e) { html = ''; }
+  var found = __hkPlayUrlFromHtml(html, target);
+  if (!found) {
+    var fm = /<iframe[^>]+src\s*=\s*["']([^"']+)["']/i.exec(html || '');
+    if (fm) {
+      var inner = __hkResolveUrl(target, fm[1]);
+      if (inner && inner !== target) {
+        var html2 = '';
+        try {
+          var raw2 = opts ? fetch(inner, opts) : fetch(inner);
+          html2 = String(raw2 == null ? '' : raw2);
+        } catch (e) { html2 = ''; }
+        found = __hkPlayUrlFromHtml(html2, inner);
+      }
+    }
   }
   setResult(found ? [{ title: '正片', url: found, col_type: 'text_2' }] : []);
 }
@@ -1176,6 +1235,9 @@ String buildHaikuoEvalScript({
   String area = '',
   String year = '',
   String sort = '',
+  // 逆向 LeeHikeView 那套运行时里的 DOM 层（DOM.js + HTMLParser.js）：
+  // 只有规则自己 new DOMParser() 时才由调用方传进来，没用到就是空串。
+  String runtimeSource = '',
 }) {
   final buffer = StringBuffer()
     ..writeln('var __HK_NATIVE = { setResult: setResult, fetch: fetch, '
@@ -1189,6 +1251,9 @@ String buildHaikuoEvalScript({
     ..writeln('var __HK_PAGES = ${jsonEncode(pages)};');
   if (cryptoFactorySource.isNotEmpty) {
     buffer.writeln(cryptoFactorySource);
+  }
+  if (runtimeSource.isNotEmpty) {
+    buffer.writeln(runtimeSource);
   }
   buffer
     ..writeln(haikuoJsPrelude)

@@ -15,11 +15,13 @@ import '../cloud_drive/cloud_providers.dart'
 import '../cloud_drive/drive_code_play.dart';
 import '../cloud_drive/magnet_offline.dart';
 import '../cloud_drive/magnet_play.dart';
-import '../models/media_item.dart' show Chapter;
+import '../models/media_item.dart' show Chapter, MediaItem;
 import '../pages/hongguo_login_page.dart';
 import '../pages/kernel_player_page.dart' show KernelPlayerPage;
 import '../services/cultivation.dart' show CultivationCategory;
+import '../services/episode_source_cache.dart' show EpisodeSource;
 import '../services/library_store.dart' show LibraryStore;
+import '../services/shelf_store.dart' show ShelfStore;
 import '../services/local_media_proxy.dart' show LocalMediaProxy;
 import '../services/native_player.dart' show NativePlayer;
 import '../services/player_history.dart' show PlayerHistory;
@@ -56,6 +58,8 @@ import 'actress_online_sources.dart';
 import 'actress_py_lines.dart';
 import 'code_meta_section.dart' show loadCodeMetaForDrama;
 import 'whos_fallback.dart' show whosSourceId;
+import '../widgets/series_detail/moyi_detail_theme.dart' show MoyiGradientButton;
+import '../widgets/watch_together_entry.dart' show openWatchTogether;
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 // whosSourceId 只用于本地库番号元数据（code_meta_section 的
 // 三站元数据按 whos 源 id 索引），是本地库数据管线，不是
@@ -386,6 +390,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
   final _lines = <_Line>[];
   var _alsoStarred = <Map<String, dynamic>>[];
   var _mayLike = <Map<String, dynamic>>[];
+
+  /// 追剧（写本机书架）在飞的防重入位。
+  var _shelfBusy = false;
 
   String? _playingLineId;
   String? _playingUrl;
@@ -2589,6 +2596,8 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
         ),
         const SizedBox(height: 12),
         _infoCard(),
+        const SizedBox(height: 12),
+        _shelfAndRoomButtons(),
         // 底线（2026-11-27 用户实报详情页全空白后定）：补全
         // 链全部落定、仍没补到任何资料时，给一行中文说明，
         // 不留海报标题以下全空白；番号信息卡与播放入口在
@@ -2894,6 +2903,153 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       fontWeight: FontWeight.w700,
     ),
   );
+
+  /// 「追剧」+「一起看」（2026-12-06 用户令）：版式照影视区详情页那套
+  /// ——粉紫渐变平铺按钮，一起看带影院图标。追剧写本机书架（书架页
+  /// 「影视」tab 找得到，点开回本页续播）；一起看拿本页线路池当分集，
+  /// 房主/跟播、聊天弹幕与影视区同一个房间实现。
+  Widget _shelfAndRoomButtons() {
+    return Column(
+      key: const ValueKey('work-detail-entry-buttons'),
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: ValueListenableBuilder<int>(
+            valueListenable: ShelfStore.instance.listenable,
+            builder: (context, _, _) {
+              final saved = ShelfStore.instance.contains('film', _shelfId);
+              return MoyiGradientButton(
+                key: const ValueKey('work-detail-follow'),
+                label: saved ? '已追剧' : '加入追剧',
+                icon: saved
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_add_outlined,
+                trailing: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                enabled: _shelfId.isNotEmpty && !_shelfBusy,
+                onPressed: () => unawaited(_toggleShelf()),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: MoyiGradientButton(
+            key: const ValueKey('work-detail-watch-together'),
+            label: '一起看',
+            icon: Icons.theaters_outlined,
+            onPressed: () => unawaited(_openWatchTogetherRoom()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 追剧的稳定键：本地库作品按 vodId（重装后重新灌库也对得上），
+  /// 在线作品按番号；两样都没有时退到播放历史的 bookId。
+  String get _shelfId {
+    final local = widget.localVodId;
+    if (local != null && local.trim().isNotEmpty) return 'local:${local.trim()}';
+    final code = _code.trim();
+    if (code.isNotEmpty) return 'code:$code';
+    return _historyBookId;
+  }
+
+  /// 书架条目里记的打开地址：书架页据此回本页（演员库）。
+  String get _shelfSource {
+    final local = widget.localVodId;
+    if (local != null && local.trim().isNotEmpty) {
+      return 'actress:local:${local.trim()}';
+    }
+    return 'actress:code:${_code.trim()}';
+  }
+
+  String get _workTitle => _title.isEmpty ? _code : _title;
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _toggleShelf() async {
+    if (_shelfBusy) return;
+    final shelf = ShelfStore.instance;
+    if (!shelf.isReady) {
+      _toast('本地收藏暂不可用，请稍后重试');
+      return;
+    }
+    setState(() => _shelfBusy = true);
+    try {
+      final added = await shelf.toggle(
+        MediaItem(
+          id: _shelfId,
+          seriesId: _shelfId,
+          title: _workTitle,
+          cover: _poster,
+          author: _cast.isEmpty ? '' : _cast.first.name,
+          badge: '演员库',
+          ep: '',
+          kind: 'film',
+          source: _shelfSource,
+        ),
+      );
+      _toast(added ? '已加入追剧，书架「影视」里能找到' : '已取消追剧');
+    } catch (_) {
+      _toast('追剧失败，请重试');
+    } finally {
+      if (mounted) setState(() => _shelfBusy = false);
+    }
+  }
+
+  /// 开一起看：分集就是本页线路池（已定死取不到地址的线路不放进去，
+  /// 免得房间里点开一片死格）；真正取流在客人/房主播到那一集时才跑。
+  Future<void> _openWatchTogetherRoom() async {
+    final eps = <Chapter>[
+      for (final line in _lines)
+        if (line.status != _LineStatus.failed && line.status != _LineStatus.empty)
+          Chapter(itemId: line.id, title: line.label, volumeName: ''),
+    ];
+    if (eps.isEmpty) {
+      _toast('这部片还没搜到可用线路，等线路出来再开房间');
+      return;
+    }
+    final start = eps.indexWhere((e) => e.itemId == _playingLineId);
+    await openWatchTogether(
+      context,
+      title: _workTitle,
+      eps: eps,
+      startIndex: start >= 0 ? start : 0,
+      resolver: _resolveRoomEpisode,
+    );
+  }
+
+  /// 房间取流：按分集 id 回本页线路池，取到直链和头就交出去。
+  Future<EpisodeSource> _resolveRoomEpisode(Chapter chapter) async {
+    _Line? matched;
+    for (final row in _lines) {
+      if (row.id == chapter.itemId) {
+        matched = row;
+        break;
+      }
+    }
+    if (matched == null) throw StateError('这条线路已经不在本页了');
+    final target = await matched.resolve();
+    if (target == null) throw StateError('这条线路取不到播放地址');
+    return EpisodeSource(
+      target.url,
+      '',
+      const [],
+      null,
+      const [],
+      target.headers,
+    );
+  }
 
   Widget _infoCard() {
     final rows = <(String, String, bool)>[
