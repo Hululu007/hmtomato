@@ -911,6 +911,21 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         for (final e in newVars.entries) '${e.key}': e.value,
       });
     }
+    // setError/toast 的信封回传（文档对齐批补）：规则主动报错且
+    // 没有产出任何条目/lazy 时，把规则的话当失败原因抛出，不再
+    // 吞成「没有数据」；toast 只记日志（壳内无全局 toast 通道）。
+    final toasts = envelope['toasts'];
+    if (toasts is List) {
+      for (final t in toasts) {
+        debugPrint('海阔规则提示（${program.name}）：$t');
+      }
+    }
+    final errorText = '${envelope['error'] ?? ''}'.trim();
+    if (errorText.isNotEmpty &&
+        _itemsOf(envelope).isEmpty &&
+        envelope['lazy'] == null) {
+      throw StateError(errorText);
+    }
     return envelope;
   }
 

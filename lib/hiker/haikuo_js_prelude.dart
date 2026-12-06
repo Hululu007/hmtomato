@@ -412,6 +412,15 @@ try {
 var __HK_TOASTS = [];
 toast = function (text) { __HK_TOASTS.push(String(text == null ? '' : text)); };
 copy = function () {};
+// setError/error（官方 help_js）：规则主动报错——记进信封，壳在
+// 「无条目产出」时把它当失败原因；返回值是入参本身（lazy 惯用法
+// `return setError(...)` 靠它）。此前缺失，调用即 ReferenceError。
+var __HK_ERROR = '';
+setError = function (text) {
+  __HK_ERROR = String(text == null ? '' : text);
+  return text;
+};
+error = setError;
 
 // 批量取页（与一期运行时同语义）：tasks=[{url, options}]，
 // 逐个同步取、失败给空串，结果按序回数组。壳内桥是同步请求，
@@ -499,6 +508,21 @@ function __hkB64Decode(text) {
   }
   return out;
 }
+
+// getResCode：取当前页（MY_URL）的源码，单次求值内缓存。
+var __HK_RESCODE = null;
+getResCode = function () {
+  if (__HK_RESCODE === null) {
+    try { __HK_RESCODE = String(fetch(MY_URL) || ''); }
+    catch (e) { __HK_RESCODE = ''; }
+  }
+  return __HK_RESCODE;
+};
+// 同体别名（承接面补齐批，他家 globals 里成对出现、我方缺的）：
+// getCode 与 getResCode 同体（他家两者同指 pageBody）；postRequest
+// 与 post 同体。
+getCode = getResCode;
+postRequest = post;
 
 // ---------- btoa / atob（WebView 自带，QuickJS 壳里没有） ----------
 // CryptoJS 工厂的 Base64.stringify 走 btoa、Base64.parse 走 atob。
@@ -1308,7 +1332,19 @@ String buildHaikuoEvalScript({
           '__HK_LAZY_SET = true; } catch (e) { '
           'throw new Error("lazy 解析失败：" + e); }');
   } else {
-    buffer.writeln(stripHaikuoJsPrefix(mainScript));
+    // 主代码包一层 try/catch：原版宿主里 setResult 是即时交付——
+    // 规则先出条目、尾巴再抛错（典型：详情代码末尾调模板 autoPage
+    // 匹配失败），产出不作废、异常只记账。我方此前整段裸跑：尾部
+    // 一抛错整轮求值失败、已 setResult 的条目全丢。异常写进
+    // __HK_ERROR 走信封 error 通道：客户端既有口径是「有产出就
+    // 不抛、没产出才拿这句话当失败原因」，正好对接；规则已
+    // setError 的不覆盖。
+    buffer
+      ..writeln('try {')
+      ..writeln(stripHaikuoJsPrefix(mainScript))
+      ..writeln('} catch (e) {'
+          ' if (typeof __HK_ERROR === "undefined" || !__HK_ERROR)'
+          ' __HK_ERROR = String(e && e.message || e); }');
   }
   buffer.writeln(r'''
 ;(function () {
@@ -1316,6 +1352,8 @@ String buildHaikuoEvalScript({
   var env = { __hkEnvelope: 1, vars: __HK_VARS };
   if (typeof __HK_RESULT_SET !== 'undefined' && __HK_RESULT_SET) env.items = __HK_RESULT;
   if (typeof __HK_LAZY_SET !== 'undefined' && __HK_LAZY_SET) env.lazy = __HK_LAZY_VALUE;
+  if (typeof __HK_ERROR !== 'undefined' && __HK_ERROR) env.error = __HK_ERROR;
+  if (typeof __HK_TOASTS !== 'undefined' && __HK_TOASTS && __HK_TOASTS.length) env.toasts = __HK_TOASTS;
   __HK_NATIVE.setResult(env);
 })();''');
   return buffer.toString();
