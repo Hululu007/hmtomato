@@ -65,4 +65,31 @@ void main() {
       expect(kind, LocalImportKind.jsonHiker);
     });
   }
+
+  test('HGhubX 形态（manifest+code）认成海阔规则', () {
+    final hg = jsonEncode({
+      'manifest': {'title': 'X'},
+      'code': 'function main() { return 1; }',
+    });
+    expect(sniffJsonKind(jsonDecode(hg)), LocalJsonKind.hiker);
+    expect(
+      classifyLocalImportFile('hghubx.json', hg),
+      LocalImportKind.jsonHiker,
+    );
+    // 下限与 HaikuoCodec 一致：code 不足 6 字符不是规则。
+    final short = jsonEncode({
+      'manifest': {'title': 'X'},
+      'code': 'abcde',
+    });
+    expect(sniffJsonKind(jsonDecode(short)), isNull);
+  });
+
+  test('文档级：裸 find_rule 单键仍认海阔（现行口径，故意不改）', () {
+    // 本树 _looksLikeHikerRule 单键即认（比我方 acc9bc3 更松）；
+    // 审计行 5 已定版：收紧会改已测行为，本次不改，此用例防后人“修复”。
+    expect(
+      sniffJsonKind(jsonDecode('{"find_rule": "body&&Text"}')),
+      LocalJsonKind.hiker,
+    );
+  });
 }

@@ -83,6 +83,14 @@ enum LocalJsonKind { legado, tvbox, xbpq, hiker }
 /// 只认特征、不认单个键：XBPQ 规则里也偶尔出现 class_name，
 /// 单看它会把海阔规则错判进 XBPQ 链（跑出来是空站）。
 bool _looksLikeHikerRule(Map map) {
+  // HGhubX 形态（{manifest, code}）：判定口径与 HaikuoCodec 逐字一致
+  // （haikuo_codec.dart:373-381）：manifest 是对象、code 是长度 ≥6
+  // 的字符串即认；code 小于 6 不是规则。
+  final manifest = map['manifest'];
+  final code = map['code'];
+  if (manifest is Map && code is String && code.trim().length >= 6) {
+    return true;
+  }
   final url = '${map['url'] ?? ''}'.trim().toLowerCase();
   if (url.startsWith('hiker://')) return true;
   for (final key in const [
