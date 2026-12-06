@@ -840,6 +840,10 @@ var __HK_DECL_FIELDS = {
   col_type: 'col_type', coltype: 'col_type'
 };
 var __HK_DECL_POSITIONAL = ['', 'title', 'pic', 'desc', 'url', 'content', 'col_type'];
+// 搜索面位置表（官方 help_rules 搜索段序：列表;标题;链接;描述;
+// 详情;图片）——与列表面不同，此前共用一张表导致搜索段序错位
+// （文档对齐批补）。
+var __HK_DECL_POSITIONAL_SEARCH = ['', 'title', 'url', 'desc', 'content', 'pic'];
 // 单层求值：返回 {item, node} 对（node 是条目来源节点的 HTML，
 // 供 ==> 嵌套的下一层在父节点内继续求值）。
 function __hkEvalDeclLevel(html, text, opts) {
@@ -927,26 +931,26 @@ function __hkEvalDeclLevel(html, text, opts) {
 // 声明式求值总入口：含 ==> 时逐层嵌套——每层在上一层条目的
 // 节点内求值，子层 url 段为 '*' 时继承父条目地址（官方
 // help_film_list_rules 的二级/嵌套写法；此前原生路完全缺失）。
-function __hkEvalDeclarative(html, ruleText, detailMode) {
+function __hkEvalDeclarative(html, ruleText, detailMode, mode) {
   var text = String(ruleText || '').trim();
   if (!text || text === '*') return [];
   if (text.indexOf('==>') < 0) {
     return __hkEvalDeclLevel(html, text, {
-      detailMode: detailMode, mode: '', inheritedUrl: ''
+      detailMode: detailMode, mode: mode, inheritedUrl: ''
     }).map(function (p) { return p.item; });
   }
   var levels = text.split('==>').map(function (x) { return x.trim(); })
       .filter(function (x) { return x !== ''; });
   if (!levels.length) return [];
   var pairs = __hkEvalDeclLevel(html, levels[0], {
-    detailMode: false, mode: '', inheritedUrl: ''
+    detailMode: false, mode: mode, inheritedUrl: ''
   });
   for (var li = 1; li < levels.length; li++) {
     var next = [];
     for (var pi = 0; pi < pairs.length; pi++) {
       var sub = __hkEvalDeclLevel(pairs[pi].node, levels[li], {
         detailMode: li === levels.length - 1 ? detailMode : false,
-        mode: '',
+        mode: mode,
         inheritedUrl: pairs[pi].item.url || ''
       });
       for (var si = 0; si < sub.length; si++) next.push(sub[si]);
@@ -958,7 +962,7 @@ function __hkEvalDeclarative(html, ruleText, detailMode) {
 function __hkRunDeclarative(ruleText, mode) {
   var html = '';
   try { html = getResCode(); } catch (e) { html = ''; }
-  setResult(__hkEvalDeclarative(html, ruleText, mode === 'detail'));
+  setResult(__hkEvalDeclarative(html, ruleText, mode === 'detail', mode));
 }
 
 // ---------- link 型通用提取（三期） ----------
