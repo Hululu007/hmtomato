@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -153,7 +152,7 @@ void main() {
   testWidgets('批量模式：勾选不关弹窗、全选按当前区、内置站走隐藏', (tester) async {
     await _pumpHost(
       tester,
-      _Host(onDeleteSite: (entry) async => true),
+      _Host(entries: _entries, onDeleteSite: (entry) async => true),
     );
     await _openDialog(tester);
 
