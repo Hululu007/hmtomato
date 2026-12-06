@@ -498,8 +498,77 @@ const haikuoPageFlags = <String>{
   'ignoreMusic=true',
   'ignoreM3U8',
   'isM3u8',
-  'm3u8',
+  'm3u8',  'isVideo',
+  'ignoreVideo',
+  'isMusic',
+  'ignoreImg',
+  'ignorePic',
+  'noRule',
+  'more',
+  'cacheM3u8',
+  'cacheM3u8WithHeaders',
+  'onlyImg',
+  'onlyText',
+  'float',
+  'full',
+  'immersion',
+  'noWeb',
+  'webTheme',
+  'webRule',
+  'webPlay',
+  'blockRules',
+  'noSplashAd',
+  'input',
+  'confirm',
+  'download',
+  'lazy',
+  'noLazy',
+  'cache',
+  'noCache',
+  'noJump',
+  'single',
+  'hide',
+  'showToolbar',
+  'noTitle',
+  'noToolBar',
+  'noStatusBar',
+  'noActionBar',
+  'translucent',
+  'fullScreen',
+  'noLoadingImg',
+  'group',
+  'noGroup',
 };
+
+/// 链接尾旗标全集（官方 help_tag：isVideo 系、isMusic、ignore*、
+/// lazy/parse/jx 形态旗标等；与运行页 PAGE_FLAG_RE 同表，文档对齐
+/// 批 2026-12-06 补到原生路）：地址收口前必须剥掉，旗标本身只作
+/// 语义判定（见 [haikuoHasFlag]），绝不原样交给播放器/图片层。
+final RegExp haikuoPageFlagRe = RegExp(
+  r'#(?:isVideo|ignoreVideo|isMusic|ignoreImg|ignorePic|isM3u8|m3u8|noLoading|noRefresh|noRecordHistory|noHistory|noRule|more|pre|cacheM3u8|cacheM3u8WithHeaders|onlyImg|onlyText|readTheme|float|fullTheme|full|immersion|noWeb|webTheme|webRule|webPlay|blockRules|noSplashAd|input|confirm|download|lazy|noLazy|cache|noCache|noJump|single|hide|showToolbar|noTitle|noToolBar|noStatusBar|noActionBar|translucent|fullScreen|noLoadingImg|group|noGroup)(?:=(?:true|false|[\w\-.]+))?#',
+  caseSensitive: false,
+);
+
+/// 剥掉地址尾部（及串中）的海阔旗标，返回纯地址。
+String haikuoStripFlags(String url) {
+  var out = url.trim();
+  if (!out.contains('#')) return out;
+  out = out.replaceAll(haikuoPageFlagRe, '');
+  // 文档另有「#扩展名#」式图片尾标（#.jpg# 类）：一并剥掉。
+  out = out.replaceAll(
+    RegExp(r'#\.(?:jpg|jpeg|png|gif|webp|bmp)#?', caseSensitive: false),
+    '',
+  );
+  return out;
+}
+
+/// 地址是否带某旗标（name 不带 # 与 = 值，如 'isVideo'）。
+bool haikuoHasFlag(String url, String name) {
+  return RegExp(
+    '#${RegExp.escape(name)}=(true|1)#',
+    caseSensitive: false,
+  ).hasMatch(url);
+}
 
 /// 把地址里的页面旗标（`#isVideo=true#`、`#immersiveTheme#` 等）剥掉。
 ///
