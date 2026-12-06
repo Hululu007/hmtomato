@@ -840,10 +840,13 @@ var __HK_DECL_FIELDS = {
   col_type: 'col_type', coltype: 'col_type'
 };
 var __HK_DECL_POSITIONAL = ['', 'title', 'pic', 'desc', 'url', 'content', 'col_type'];
-function __hkEvalDeclarative(html, ruleText, detailMode) {
-  var text = String(ruleText || '').trim();
-  if (!text || text === '*') return [];
-  var segments = text.split(';');
+// 单层求值：返回 {item, node} 对（node 是条目来源节点的 HTML，
+// 供 ==> 嵌套的下一层在父节点内继续求值）。
+function __hkEvalDeclLevel(html, text, opts) {
+  var detailMode = !!(opts && opts.detailMode);
+  var mode = (opts && opts.mode) || '';
+  var inheritedUrl = (opts && opts.inheritedUrl) || '';
+  var segments = String(text || '').split(';');
   var listChain = segments[0].trim();
   var nodes = (listChain === '' || listChain === '*')
     ? [html]
@@ -852,7 +855,7 @@ function __hkEvalDeclarative(html, ruleText, detailMode) {
     // 只有一条链：整页取值算一个条目（一期运行时同语义）。
     var single = nodes.length ? __hkNativePd(html, listChain) : '';
     return single
-      ? [{ title: single, url: MY_URL, col_type: 'text_1' }]
+      ? [{ item: { title: single, url: MY_URL, col_type: 'text_1' }, node: html }]
       : [];
   }
   var fields = [];
@@ -878,11 +881,18 @@ function __hkEvalDeclarative(html, ruleText, detailMode) {
         segParts = segParts.slice(1);
       }
     }
-    if (!name) name = __HK_DECL_POSITIONAL[s] || '';
+    // 整段就是 '*'：官方口径是链接继承（取上级/当前页地址），
+    // 不论它出现在第几段——不当普通字段链取值。
+    if (seg === '*') name = 'url';
+    if (!name) {
+      name = (mode === 'search'
+          ? __HK_DECL_POSITIONAL_SEARCH
+          : __HK_DECL_POSITIONAL)[s] || '';
+    }
     if (!name) continue;
     fields.push({ name: name, chain: segParts.join('&&'), js: transform, raw: seg });
   }
-  var items = [];
+  var pairs = [];
   for (var n = 0; n < nodes.length; n++) {
     var node = String(nodes[n]);
     var item = {};
@@ -902,19 +912,52 @@ function __hkEvalDeclarative(html, ruleText, detailMode) {
         item.pic_url = __hkResolveUrl(MY_URL, value);
         item.pic = item.pic_url;
       } else if (field.name === 'url') {
-        item.url = field.raw === '*' ? MY_URL : __hkResolveUrl(MY_URL, value);
+        item.url = field.raw === '*'
+            ? (inheritedUrl || MY_URL)
+            : __hkResolveUrl(MY_URL, value);
       } else {
         item[field.name] = value;
       }
     }
     if (detailMode && item.url && !item.col_type) item.col_type = 'text_2';
-    if (anyValue || item.title || item.url) items.push(item);
+    if (anyValue || item.title || item.url) pairs.push({ item: item, node: node });
   }
-  return items;
+  return pairs;
+}
+// 声明式求值总入口：含 ==> 时逐层嵌套——每层在上一层条目的
+// 节点内求值，子层 url 段为 '*' 时继承父条目地址（官方
+// help_film_list_rules 的二级/嵌套写法；此前原生路完全缺失）。
+function __hkEvalDeclarative(html, ruleText, detailMode) {
+  var text = String(ruleText || '').trim();
+  if (!text || text === '*') return [];
+  if (text.indexOf('==>') < 0) {
+    return __hkEvalDeclLevel(html, text, {
+      detailMode: detailMode, mode: '', inheritedUrl: ''
+    }).map(function (p) { return p.item; });
+  }
+  var levels = text.split('==>').map(function (x) { return x.trim(); })
+      .filter(function (x) { return x !== ''; });
+  if (!levels.length) return [];
+  var pairs = __hkEvalDeclLevel(html, levels[0], {
+    detailMode: false, mode: '', inheritedUrl: ''
+  });
+  for (var li = 1; li < levels.length; li++) {
+    var next = [];
+    for (var pi = 0; pi < pairs.length; pi++) {
+      var sub = __hkEvalDeclLevel(pairs[pi].node, levels[li], {
+        detailMode: li === levels.length - 1 ? detailMode : false,
+        mode: '',
+        inheritedUrl: pairs[pi].item.url || ''
+      });
+      for (var si = 0; si < sub.length; si++) next.push(sub[si]);
+    }
+    pairs = next;
+  }
+  return pairs.map(function (p) { return p.item; });
 }
 function __hkRunDeclarative(ruleText, mode) {
   var html = '';
-  try { html = String(fetch(MY_URL) || ''); } catch (e) { html = ''; }
+  try { html = getResCode(); } catch (e) { html = ''; }
   setResult(__hkEvalDeclarative(html, ruleText, mode === 'detail'));
 }
 
