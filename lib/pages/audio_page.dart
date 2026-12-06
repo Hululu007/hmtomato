@@ -886,14 +886,14 @@ class _AudioPageState extends State<AudioPage> {
                     onChanged: (value) => c._seekPreview.value = value,
                     onChangeEnd: (value) =>
                         c._seekTo(Duration(milliseconds: value.round())),
-                    onBack15: c._ready
+                    onBack10: c._ready
                         ? () => c._seekTo(
-                            c._position.value - const Duration(seconds: 15),
+                            c._position.value - const Duration(seconds: 10),
                           )
                         : null,
-                    onForward15: c._ready
+                    onForward10: c._ready
                         ? () => c._seekTo(
-                            c._position.value + const Duration(seconds: 15),
+                            c._position.value + const Duration(seconds: 10),
                           )
                         : null,
                   ),

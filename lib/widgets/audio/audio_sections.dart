@@ -996,8 +996,8 @@ class AudioProgressRow extends StatelessWidget {
   final bool enabled;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
-  final VoidCallback? onBack15;
-  final VoidCallback? onForward15;
+  final VoidCallback? onBack10;
+  final VoidCallback? onForward10;
 
   const AudioProgressRow({
     super.key,
@@ -1007,8 +1007,8 @@ class AudioProgressRow extends StatelessWidget {
     this.enabled = true,
     this.onChanged,
     this.onChangeEnd,
-    this.onBack15,
-    this.onForward15,
+    this.onBack10,
+    this.onForward10,
   });
 
   static String time(Duration value) => formatPlaybackTime(value);
@@ -1026,8 +1026,8 @@ class AudioProgressRow extends StatelessWidget {
       children: [
         _SkipIcon(
           icon: LucideIcons.rotate_ccw,
-          tooltip: '后退15秒',
-          onTap: onBack15,
+          tooltip: '后退10秒',
+          onTap: onBack10,
         ),
         Expanded(
           child: SliderTheme(
@@ -1051,8 +1051,8 @@ class AudioProgressRow extends StatelessWidget {
         ),
         _SkipIcon(
           icon: LucideIcons.rotate_cw,
-          tooltip: '前进15秒',
-          onTap: onForward15,
+          tooltip: '前进10秒',
+          onTap: onForward10,
         ),
       ],
     );

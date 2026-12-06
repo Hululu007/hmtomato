@@ -95,6 +95,8 @@ class AudioIconAction {
 }
 
 /// `layout/bjg.xml` + `AudioLabelSeekBar`：`-15 s` / 轨道 / 时间药丸 / `+15 s`。
+/// （官方步长 15 s；本壳按用户 2026-12-06 令把定步快进/快退统一改 10 s，
+/// 本行标签随之为 `-10 s` / `+10 s`，行布局与时间药丸不变。）
 ///
 /// 官方在轨道的播放头位置挂一枚深色药丸显示 `08:01/11:40`（截图 2.jpg），
 
@@ -114,8 +116,8 @@ class AudioTimeSeekRow extends StatelessWidget {
   final bool enabled;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
-  final VoidCallback? onBack15;
-  final VoidCallback? onForward15;
+  final VoidCallback? onBack10;
+  final VoidCallback? onForward10;
 
   /// 真人讲书模式（样稿 `.seek`）：44dp 行高、12sp ink 跳转文字、2dp 轨道、
   /// 18dp accent 药丸，药丸按播放头居中后再夹在轨道两端。
@@ -129,8 +131,8 @@ class AudioTimeSeekRow extends StatelessWidget {
     this.enabled = true,
     this.onChanged,
     this.onChangeEnd,
-    this.onBack15,
-    this.onForward15,
+    this.onBack10,
+    this.onForward10,
     this.real = false,
   });
 
@@ -145,9 +147,9 @@ class AudioTimeSeekRow extends StatelessWidget {
     final active = enabled && maximum > 0;
     final row = Row(
       children: [
-        _SkipLabel(text: '-15 s', onTap: onBack15, theme: theme, real: real),
+        _SkipLabel(text: '-10 s', onTap: onBack10, theme: theme, real: real),
         Expanded(child: _buildTrack(context, theme, value, maximum, active)),
-        _SkipLabel(text: '+15 s', onTap: onForward15, theme: theme, real: real),
+        _SkipLabel(text: '+10 s', onTap: onForward10, theme: theme, real: real),
       ],
     );
     return real ? SizedBox(height: realHeight, child: row) : row;

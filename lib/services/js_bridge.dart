@@ -125,6 +125,22 @@ class JsBridge {
   static const _channel = MethodChannel('juhe/quickjs');
   static JsRuntimeStatus? _statusCache;
 
+  /// 真求值探针脚本与期望回包：探针脚本只调宿主契约的 setResult，
+  /// 回包信封须 ok:true 且 result 与探针值逐字相等才算桥真能求值。
+  static const _probeScript = 'setResult(1)';
+  static const _probeResult = 1;
+  static const _probeTimeoutMs = 5000;
+
+  /// 测试专用：宿主非 Android 时也走通道探针（配合 mock 通道验判定）。
+  @visibleForTesting
+  static bool debugProbeOnNonAndroid = false;
+
+  /// 测试专用：清掉 status 缓存，避免用例之间串扰。
+  @visibleForTesting
+  static void resetStatusCacheForTest() {
+    _statusCache = null;
+  }
+
   static Future<JsRuntimeStatus> status({bool force = false}) async {
     if (!force && _statusCache != null) return _statusCache!;
     final status = await _probe();
@@ -133,7 +149,7 @@ class JsBridge {
   }
 
   static Future<JsRuntimeStatus> _probe() async {
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !debugProbeOnNonAndroid) {
       return const JsRuntimeStatus(
         available: false,
         detail: 'JS 桥仅支持 Android',
@@ -142,10 +158,9 @@ class JsBridge {
     try {
       final raw = await _channel.invokeMethod<String>('status');
       final decoded = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
-      if (decoded['available'] == true) {
-        return const JsRuntimeStatus(available: true);
+      if (decoded['available'] != true) {
+        return const JsRuntimeStatus(available: false, detail: '桥未报告可用');
       }
-      return const JsRuntimeStatus(available: false, detail: '桥未报告可用');
     } on MissingPluginException {
       return const JsRuntimeStatus(available: false, detail: '安装包未集成 JS 桥');
     } on PlatformException catch (error) {
@@ -155,6 +170,31 @@ class JsBridge {
     } catch (error) {
       debugPrint('QuickJS 桥状态读取异常：$error');
       return const JsRuntimeStatus(available: false, detail: '桥状态读取失败');
+    }
+    // 真求值探针：原生侧 status 只验 .so 能否加载，JNI 符号错位这类
+    // 故障它报不出来——2026-12-06 真机定根正是符号写死凡人包名、
+    // status 恒绿而 eval 全灭。这里真跑一小段 eval 并验回包：探针
+    // 不过即报不可用，不许只凭「能加载」放行，防同型故障再被掩盖。
+    // 直调通道、不走 evalRaw（它会回头调 ensureReady 造成递归）。
+    try {
+      final raw = await _channel
+          .invokeMethod<String>('eval', {
+            'script': _probeScript,
+            'timeoutMs': _probeTimeoutMs,
+          })
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(raw ?? '{}');
+      if (decoded is Map<String, dynamic> &&
+          decoded['ok'] == true &&
+          decoded['result'] == _probeResult) {
+        return const JsRuntimeStatus(available: true);
+      }
+      debugPrint('QuickJS 桥求值探针回包不符：$raw');
+      return const JsRuntimeStatus(available: false, detail: '桥求值探针未通过');
+    } catch (error) {
+      // detail 会被拼进用户可见文案：只放固定中文，原文进日志。
+      debugPrint('QuickJS 桥求值探针失败：$error');
+      return const JsRuntimeStatus(available: false, detail: '桥求值探针未通过');
     }
   }
 

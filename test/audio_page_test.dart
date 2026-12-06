@@ -38,7 +38,7 @@ void main() {
   });
 
   testWidgets(
-    'plays a plain URL and exposes pause, seek, and 15 second controls',
+    'plays a plain URL and exposes pause, seek, and 10 second controls',
     (tester) async {
       final session = _Session();
       await _mount(tester, session);
@@ -48,13 +48,13 @@ void main() {
       expect(find.byType(Texture), findsNothing);
       player.emitPosition(const Duration(seconds: 25));
       await tester.pump();
-      await tester.tap(find.text('-15 s'));
+      await tester.tap(find.text('-10 s'));
       await _flush(tester);
-      expect(player.position, const Duration(seconds: 10));
-      await tester.tap(find.text('-15 s'));
+      expect(player.position, const Duration(seconds: 15));
+      await tester.tap(find.text('-10 s'));
       await _flush(tester);
-      expect(player.position, Duration.zero);
-      await tester.tap(find.text('+15 s'));
+      expect(player.position, const Duration(seconds: 5));
+      await tester.tap(find.text('+10 s'));
       await _flush(tester);
       expect(player.position, const Duration(seconds: 15));
       final slider = tester.widget<Slider>(
