@@ -592,12 +592,29 @@ getVar = function (key, fallback) {
   if (Object.prototype.hasOwnProperty.call(__HK_VARS, k)) return __HK_VARS[k];
   return fallback === undefined ? '' : fallback;
 };
+// 变量落盘文本化（承接面补齐批，对他家 put 口径）：字符串原样、
+// 其余 JSON 化——存对象再 JSON.parse(getMyVar(...)) 读回是他家
+// 样例与存量规则的惯用法，此前 String(对象) 存成 "[object
+// Object]" 必断。读侧不跟他家 getVar 的解析型回读（会打坏
+// JSON.parse(getVar(...)) 惯用法），仍回原文（差异登记）。
+function __hkVarText(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  try {
+    var s = JSON.stringify(value);
+    return s === undefined ? String(value) : s;
+  } catch (e) { return String(value); }
+}
 putVar = function (key, value) {
   if (key !== null && typeof key === 'object') {
     if (typeof key.key === 'string') putVar(key.key, key.value);
     return;
   }
-  __HK_VARS[String(key)] = value == null ? '' : String(value);
+  __HK_VARS[String(key)] = __hkVarText(value);
+};
+// putVar2（他家同体近亲）：不吃对象形参的直写版。
+putVar2 = function (key, value) {
+  __HK_VARS[String(key)] = __hkVarText(value);
 };
 clearVar = function (key) {
   if (key === undefined || key === null || key === '') __HK_VARS = {};
