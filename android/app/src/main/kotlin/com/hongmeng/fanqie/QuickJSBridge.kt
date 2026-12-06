@@ -156,6 +156,26 @@ class QuickJSBridge {
 
         @JvmStatic
         fun fetch(url: String): String? {
+            val result = fetchOnce(url)
+            // 第三方取页中转兜底（2026-12-07 用户实报「鉴黄师还是播不了，
+            // 官方 APP 却能播」）：r.jina.ai 这类中转对匿名请求已回
+            // 401/空体，规则里把地址写死在中转上的老规则整条失效——
+            // 首页、详情全空，一播就「加载失败」。中转结果不成样子时
+            // 直连真实目标再取一次，规则一个字节都不用改。
+            val upstream = unwrapUpstreamProxy(url)
+            if (upstream != null && looksLikeUpstreamBroken(result)) {
+                val retry = fetchOnce(upstream)
+                if (!retry.isNullOrEmpty() && retry.length >= 800 &&
+                    !looksLikeCfChallenge(retry, 200)
+                ) {
+                    return retry
+                }
+                return if (!retry.isNullOrEmpty()) retry else result
+            }
+            return result
+        }
+
+        private fun fetchOnce(url: String): String? {
             val host = hostOf(url)
             val knownDisguise = host.isNotEmpty() && disguiseHosts.contains(host)
             var direct: Pair<String, Int>? = null
@@ -247,6 +267,50 @@ class QuickJSBridge {
                 ""
             }
 
+        /// 常见第三方取页中转前缀：返回被中转的真实地址，不是中转回 null。
+        /// 与运行页 `_unwrapUpstreamProxy` 同口径（r.jina.ai 与 ?url= 型）。
+        private fun unwrapUpstreamProxy(url: String): String? {
+            for (prefix in listOf("https://r.jina.ai/", "http://r.jina.ai/")) {
+                if (!url.startsWith(prefix)) continue
+                val rest = url.substring(prefix.length)
+                return when {
+                    rest.startsWith("http://") || rest.startsWith("https://") -> rest
+                    rest.isEmpty() -> null
+                    else -> "https://$rest"
+                }
+            }
+            return try {
+                val parsed = java.net.URI(url)
+                val query = parsed.rawQuery?.split('&')?.associate {
+                    val idx = it.indexOf('=')
+                    if (idx <= 0) "" to "" else it.substring(0, idx) to
+                        java.net.URLDecoder.decode(it.substring(idx + 1), "UTF-8")
+                } ?: emptyMap()
+                val inner = query["url"] ?: query["quest"] ?: query["target"]
+                if (inner != null &&
+                    (inner.startsWith("http://") || inner.startsWith("https://"))
+                ) {
+                    inner
+                } else {
+                    null
+                }
+            } catch (error: Throwable) {
+                null
+            }
+        }
+
+        /** 中转结果是不是「坏了」：空体、太短（正常网页不会只有几百字节），
+         *  或中转自身回的错误文案。坏了才改直连，中转正常时一个字节不动。 */
+        private fun looksLikeUpstreamBroken(body: String?): Boolean {
+            if (body.isNullOrEmpty()) return true
+            if (body.length < 800) return true
+            val head = body.take(600)
+            return head.contains("AuthenticationRequiredError") ||
+                head.contains("bad IP reputation") ||
+                head.contains("Unable to fetch") ||
+                head.contains("Unauthorized")
+        }
+
         @JvmStatic
         fun requestJson(arg: String): String {
             return try {
@@ -298,6 +362,26 @@ class QuickJSBridge {
                     }
                 }
                 if (knownDisguise && host.isNotEmpty()) disguiseHosts.remove(host)
+                // 中转兜底（同 fetch）：带规则头的请求写死在中转上时，
+                // 中转失效就直连真实目标再取一次。
+                val upstream = unwrapUpstreamProxy(url)
+                if (upstream != null && looksLikeUpstreamBroken(direct?.first ?: "")) {
+                    val retry = requestDirect(upstream, method, headerMap, bodyText)
+                    if (retry != null && retry.second in 200..299 &&
+                        retry.first.length >= 800
+                    ) {
+                        return retry.first
+                    }
+                    val retryPy = cfFetch(upstream, method, headerMap, bodyText)
+                    if (retryPy != null) {
+                        val retryBody = retryPy.optString("body", "")
+                        if (retryBody.length >= 800 &&
+                            retryPy.optInt("status", 0) in 200..299
+                        ) {
+                            return retryBody
+                        }
+                    }
+                }
                 direct?.first ?: ""
             } catch (error: Throwable) {
                 ""

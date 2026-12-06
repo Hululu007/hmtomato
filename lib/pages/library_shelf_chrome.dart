@@ -16,18 +16,23 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Row(
-              children: [
-                for (var index = 0; index < _tabTitles.length; index++) ...[
-                  if (index > 0) const SizedBox(width: 20),
-                  _TabButton(
-                    label: _tabTitles[index],
-                    selected: _tab == index,
-                    palette: palette,
-                    onTap: () => _selectTab(index),
-                  ),
+            // 360dp 窄屏上 5 个 tab 的标签宽度会超出一行（实测溢 27px），
+            // 给这一条留横向滚动，别把页头顶成黄黑条；大屏上照旧一行排满。
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var index = 0; index < _tabTitles.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 20),
+                    _TabButton(
+                      label: _tabTitles[index],
+                      selected: _tab == index,
+                      palette: palette,
+                      onTap: () => _selectTab(index),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           _IconAction(
@@ -155,6 +160,65 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
             onChanged: _setLayout,
           ),
         ],
+      ),
+    );
+  }
+
+  /// 影视 tab 的来源分流条：全部 / 演员库 / 各来源站。
+  ///
+  /// 影视一档里的条目来自完全不同的地方（演员库追剧、内置影视站、用户
+  /// 自建源），混在一起看只能靠标题猜；按来源分个组，点一下就只看那一类。
+  /// 只有一个来源时不显示——分不出东西，白占一行。
+  Widget _filmSourceBar(HomePalette palette) {
+    final sources = _filmSources;
+    final chips = <String>['', ...sources];
+    return SizedBox(
+      height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: ShelfTokens.screenPadding,
+        ),
+        itemCount: chips.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final value = chips[index];
+          final label = index == 0 ? '全部' : value;
+          final selected = _filmSource == value;
+          final count = index == 0
+              ? _films.length
+              : _films
+                    .where((entry) => shelfFilmSourceOf(entry.item) == value)
+                    .length;
+          return GestureDetector(
+            key: Key('shelf-film-source-${index == 0 ? 'all' : value}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _selectFilmSource(value),
+            child: Container(
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? (palette.eink ? palette.ink : moyiGold)
+                    : (palette.eink ? palette.soft : moyiDarkCardFill),
+                borderRadius: BorderRadius.circular(ShelfTokens.radiusChip),
+                border: palette.eink && !selected
+                    ? Border.all(color: palette.line)
+                    : null,
+              ),
+              child: Text(
+                '$label $count',
+                style: TextStyle(
+                  fontSize: ShelfTokens.subtitle,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected
+                      ? (palette.eink ? palette.canvas : Colors.black)
+                      : (palette.eink ? palette.ink : moyiBodyOnDark),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

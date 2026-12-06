@@ -16,6 +16,16 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     if (tab == 0) unawaited(_refreshUpdates());
   }
 
+  /// 影视 tab 的来源分流（'' = 全部）。
+  void _selectFilmSource(String source) {
+    if (source == _filmSource) return;
+    setState(() {
+      _filmSource = source;
+      _selected.clear();
+      _entered.clear();
+    });
+  }
+
   Future<void> _setLayout(BookshelfLayout layout) async {
     if (layout == _layout) return;
     final generation = ++_layoutGeneration;
@@ -85,25 +95,50 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     );
   }
 
+  /// 演员库收藏的引用（`local:<vodId>` / `code:<番号>`）；不是演员库条目返回 null。
+  ///
+  /// 新版本写入时 source 带 `actress:` 前缀；更早的收藏只剩
+  /// `id = code:<番号>`，这里两种都认，不让老条目掉到别的详情链上。
+  String? _actressRefOf(MediaItem item) {
+    if (!isActressShelfItem(item)) return null;
+    final source = item.source.trim();
+    if (source.startsWith('actress:')) {
+      final ref = source.substring('actress:'.length).trim();
+      if (ref.isNotEmpty) return ref;
+    }
+    final id = item.id.trim();
+    if (id.startsWith('actress:')) {
+      final ref = id.substring('actress:'.length).trim();
+      if (ref.isNotEmpty) return ref;
+    }
+    if (id.startsWith('code:') || id.startsWith('local:')) return id;
+    return null;
+  }
+
   /// 优先用缓存续读；未命中时保留离线阅读与详情页加载入口。
   Future<void> _open(MediaItem item, {bool importedResume = false}) async {
+    // 先定分区：书架分 tab 和这里走哪条详情链用同一份判据，避免「影视
+    // 条目被当书打开」这种错位（旧版本存的条目 kind / source 经常残缺）。
+    final section = shelfSectionOf(item);
+
     // 站内条目（任何内置源加进来的书/漫画/听书）统一走这条：站 id 与书目
     // id 由 engineItemRef 兜底解析，老条目丢了 seriesId 也照样能开。
-    // 演员库追剧条目（source = actress:local:<vodId> / actress:code:<番号>）：
-    // 点开回演员库那一页，续播走页内同一套播放历史——书架不另起一套
-    // 播放器，两个面的进度才不会各记各的。
-    if (item.source.startsWith('actress:')) {
-      final ref = item.source.substring('actress:'.length);
-      final page = ref.startsWith('local:')
+    // 演员库追剧条目（source = actress:local:<vodId> / actress:code:<番号>，
+    // 老条目只有 id = code:<番号> / local:<vodId>）：点开回演员库那一页，
+    // 续播走页内同一套播放历史——书架不另起一套播放器，两个面的进度才
+    // 不会各记各的。
+    final actressRef = _actressRefOf(item);
+    if (actressRef != null) {
+      final page = actressRef.startsWith('local:')
           ? ActressWorkDetailPage.local(
-              vodId: ref.substring('local:'.length),
+              vodId: actressRef.substring('local:'.length),
               fallback: ActressLibraryDbFallback.shared,
               repository: XiuxianAppRepository.shared,
             )
           : ActressWorkDetailPage.byCode(
-              code: ref.startsWith('code:')
-                  ? ref.substring('code:'.length)
-                  : ref,
+              code: actressRef.startsWith('code:')
+                  ? actressRef.substring('code:'.length)
+                  : actressRef,
               title: item.title,
               poster: item.cover,
               fallback: ActressLibraryDbFallback.shared,
@@ -117,15 +152,17 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     }
     final engineRef = engineItemRef(item);
     if (engineRef != null) {
+      // 站内影视条目：走影视播放链（站不可用时由 drama_site_play 兜底按
+      // 标题换站），不再往下掉进书籍详情。
       await openEngineShelfItem(context, item, ref: engineRef);
       return;
     }
-    // 旧版本存的影视收藏没记来源站：id 是站点自带地址（hiker://… /
-    // 播放页链接），再往下走就掉进书籍详情页，拿番号去请求书城接口，
-    // 用户看到「简介加载失败 / 该书不存在或已停止合作」。这里先按影视
-    // 条目接管，认出站就回影视播放，认不出也明说，不再当书打开。
-    if (_videoKind(item.kind) &&
-        await openOrphanedVideoShelfItem(context, item)) {
+    if (section == ShelfSection.film) {
+      // 旧版本存的影视收藏：id 是站点自带地址（hiker://… / 播放页链接）
+      // 或一条认不出来源的片子。以前这里直接往下走，就掉进书籍详情页，
+      // 拿番号去请求书城接口，用户看到「简介加载失败 / 该书不存在或已
+      // 停止合作」。现在这一支只走影视兜底，认得出就播，认不出明说。
+      await openOrphanedVideoShelfItem(context, item);
       return;
     }
     if (ImportedBookStore.isLocalBookId(item.id)) {
@@ -163,10 +200,6 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     }
     await openBookDetail(context, item, entry: BookOpenEntry.shelf);
   }
-
-  /// 影视类条目（短剧 / 影视 / 漫剧）——这些不该走书籍详情链。
-  static bool _videoKind(String kind) =>
-      kind == 'video' || kind == 'film' || kind == 'manju';
 
   Future<void> _openLocalBook(MediaItem item) async {
     final store = ImportedBookStore.instance;
@@ -233,11 +266,26 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     MaterialPageRoute<void>(builder: (_) => const CachedBooksPage()),
   );
 
+  /// 影视 tab 里的来源分组（按条目出现顺序，去重）。
+  List<String> get _filmSources {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final entry in _films) {
+      final name = shelfFilmSourceOf(entry.item);
+      if (seen.add(name)) out.add(name);
+    }
+    return out;
+  }
+
   List<_ShelfEntry> get _visibleEntries => switch (_tab) {
     1 => _sortShelf(_comics),
     2 => _sortShelf(_audios),
     3 => _sortShelf(_musics),
-    4 => _sortShelf(_films),
+    4 => _sortShelf([
+      for (final entry in _films)
+        if (_filmSource.isEmpty || shelfFilmSourceOf(entry.item) == _filmSource)
+          entry,
+    ]),
     _ => _sortShelf(_novels),
   };
 

@@ -1,0 +1,203 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/services/cf_fetch_bridge.dart';
+import 'package:fqapp/services/local_media_proxy.dart';
+
+/// 取流过盾兜底（2026-12-07，用户实报 MissAV「等待首帧 403 / 2004」）。
+///
+/// 片源 CDN 按客户端指纹挡请求：Dart/OkHttp 带什么 Referer、UA 都回
+/// Cloudflare 403（真网实测：同一地址 requests 一律 403、cloudscraper
+/// 会话 200）。这里验三件事：
+/// 1. 盾页判定不把普通 403 误当盾；
+/// 2. 过盾通道的回包解析（base64 → 字节、状态、类型）；
+/// 3. 本地代理真跑一遍：上游 403 盾页 → 换通道拿回分片字节，且第二条
+///    请求不再重复打上游（会话已记住）。
+void main() {
+  group('盾页判定', () {
+    test('403 + cf-ray 且正文是盾页：判定为盾', () {
+      expect(
+        looksLikeCloudflareBlocked(
+          403,
+          {'cf-ray': '8a1b2c'},
+          utf8.encode('<html><title>Attention Required! | Cloudflare</title>'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('503 + server: cloudflare：判定为盾', () {
+      expect(
+        looksLikeCloudflareBlocked(503, {'server': 'cloudflare'}, null),
+        isTrue,
+      );
+    });
+
+    test('403 但没有任何盾特征：不当盾（别把签名过期也拿去换通道）', () {
+      expect(
+        looksLikeCloudflareBlocked(
+          403,
+          {'content-type': 'application/json'},
+          utf8.encode('{"code":403,"msg":"token expired"}'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('200 永远不是盾', () {
+      expect(
+        looksLikeCloudflareBlocked(
+          200,
+          {'server': 'cloudflare', 'cf-ray': 'x'},
+          utf8.encode('Attention Required'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('没 cf-ray 头但正文是 Just a moment：仍判定为盾', () {
+      expect(
+        looksLikeCloudflareBlocked(
+          403,
+          {},
+          utf8.encode('<html><title>Just a moment...</title>'),
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('过盾通道回包解析', () {
+    tearDown(() => CfFetchBridge.debugInvoke = null);
+
+    test('成功回包：base64 解回原始字节', () async {
+      final payload = List<int>.generate(64, (i) => i);
+      CfFetchBridge.debugInvoke = (url, headers) async => jsonEncode({
+            'ok': true,
+            'status': 200,
+            'ct': 'video/mp2t',
+            'b64': base64Encode(payload),
+            'url': url,
+          });
+      final result = await CfFetchBridge.fetchBytes('https://cdn.test/a.ts', {});
+      expect(result, isNotNull);
+      expect(result!.status, 200);
+      expect(result.contentType, 'video/mp2t');
+      expect(result.body, payload);
+    });
+
+    test('对端非 2xx：回 null（保持原来的失败语义）', () async {
+      CfFetchBridge.debugInvoke = (url, headers) async => jsonEncode({
+            'ok': true,
+            'status': 403,
+            'ct': 'text/html',
+            'b64': base64Encode([1, 2, 3]),
+          });
+      expect(
+        await CfFetchBridge.fetchBytes('https://cdn.test/a.ts', {}),
+        isNull,
+      );
+    });
+
+    test('通道不存在 / 回包坏掉：回 null，不抛错', () async {
+      CfFetchBridge.debugInvoke = (url, headers) async => null;
+      expect(
+        await CfFetchBridge.fetchBytes('https://cdn.test/a.ts', {}),
+        isNull,
+      );
+      CfFetchBridge.debugInvoke = (url, headers) async => 'not json';
+      expect(
+        await CfFetchBridge.fetchBytes('https://cdn.test/a.ts', {}),
+        isNull,
+      );
+    });
+  });
+
+  group('本地代理：上游盾页 → 换通道取回', () {
+    late HttpServer upstream;
+    var upstreamHits = 0;
+    late List<int> shieldPayload;
+
+    setUp(() async {
+      LocalMediaProxy.instance.debugResetForTest();
+      await LocalMediaProxy.instance.ensureStarted();
+      upstreamHits = 0;
+      shieldPayload = List<int>.generate(128, (i) => (i * 7) % 251);
+      // 假 CDN：一律回 Cloudflare 盾页（真网同款形态）。
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstream.listen((request) async {
+        upstreamHits++;
+        request.response.statusCode = 403;
+        request.response.headers.set('cf-ray', '8a1b2c3d');
+        request.response.headers.set('server', 'cloudflare');
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(
+          '<html><title>Attention Required! | Cloudflare</title></html>',
+        );
+        await request.response.close();
+      });
+      CfFetchBridge.debugInvoke = (url, headers) async {
+        // 只有真过盾通道认得这个地址，直连永远 403。
+        if (!url.startsWith('http://127.0.0.1:${upstream.port}/')) return null;
+        return jsonEncode({
+          'ok': true,
+          'status': 200,
+          'ct': 'video/mp2t',
+          'b64': base64Encode(shieldPayload),
+          'url': url,
+        });
+      };
+    });
+
+    tearDown(() async {
+      CfFetchBridge.debugInvoke = null;
+      await upstream.close(force: true);
+      await LocalMediaProxy.instance.stop();
+    });
+
+    Future<List<int>> fetchProxied(String url) async {
+      final client = HttpClient();
+      try {
+        final request = await client.getUrl(Uri.parse(url));
+        final response = await request.close();
+        final bytes = await response.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        expect(response.statusCode, 200);
+        return bytes;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    test('分片被盾挡：换通道取回原始字节，且不留 403 给播放器', () async {
+      final target = 'http://127.0.0.1:${upstream.port}/seg0.ts';
+      final proxied = await LocalMediaProxy.instance.register(
+        targetUrl: target,
+        headers: {'Referer': 'https://missav.live/cn/yoch-037'},
+      );
+      expect(proxied, isNot(target), reason: '有头必须进本地代理');
+      final bytes = await fetchProxied(proxied);
+      expect(bytes, shieldPayload);
+      expect(upstreamHits, greaterThan(0), reason: '直连确认过一次盾');
+    });
+
+    test('会话记住之后，后续分片不再白跑一趟上游 403', () async {
+      final target = 'http://127.0.0.1:${upstream.port}/seg1.ts';
+      final proxied = await LocalMediaProxy.instance.register(
+        targetUrl: target,
+        headers: {'Referer': 'https://missav.live/cn/yoch-037'},
+      );
+      await fetchProxied(proxied);
+      final afterFirst = upstreamHits;
+      await fetchProxied(proxied);
+      expect(
+        upstreamHits,
+        afterFirst,
+        reason: '会话已确认必须换客户端，第二次应直接走通道',
+      );
+    });
+  });
+}

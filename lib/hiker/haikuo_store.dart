@@ -298,6 +298,25 @@ class HaikuoStore {
     await _writeAll(remaining);
   }
 
+  /// 批量删除（2026-12-06 用户令：站点列表弹窗批量卸载海阔站）。
+  /// 一次读库、一次落盘，几百条规则也不会逐条写文件。返回删掉的条数。
+  Future<int> removeMany(Iterable<String> ids) async {
+    final targets = {
+      for (final id in ids)
+        if (id.isNotEmpty) id,
+    };
+    if (targets.isEmpty) return 0;
+    final programs = await list();
+    final remaining = [
+      for (final program in programs)
+        if (!targets.contains(program.id)) program,
+    ];
+    final removedCount = programs.length - remaining.length;
+    if (removedCount == 0) return 0;
+    await _writeAll(remaining);
+    return removedCount;
+  }
+
   Future<void> clear() async {
     await _writeAll(const []);
   }

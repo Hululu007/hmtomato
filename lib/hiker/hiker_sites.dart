@@ -88,6 +88,23 @@ Future<bool> uninstallHikerSite(String siteId, {HaikuoStore? store}) async {
   return true;
 }
 
+/// 批量卸载（2026-12-06 用户令：站点列表弹窗批量选择，海阔站与
+/// 导入站同一套「一键删除／卸载」）。一次读库、一次落盘，重启不
+/// 复活。返回真正删掉的规则条数。
+Future<int> uninstallHikerSites(
+  Iterable<String> siteIds, {
+  HaikuoStore? store,
+}) async {
+  final s = store ?? haikuoStore;
+  final programIds = <String>{};
+  for (final siteId in siteIds) {
+    if (!isHikerSiteId(siteId)) continue;
+    programIds.add(hikerProgramIdOf(siteId));
+  }
+  if (programIds.isEmpty) return 0;
+  return s.removeMany(programIds);
+}
+
 /// 长按分享：把该条规则编成海阔官方口令（导入链认的同一种
 /// ￥ 口令）。条目不存在回 null。
 Future<String?> hikerShareCodeForSite(

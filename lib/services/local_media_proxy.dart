@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'cf_fetch_bridge.dart';
 import 'fixad_m3u8.dart';
 import 'hls_ad_filter.dart';
 import 'local_proxy_preferences.dart';
@@ -74,6 +76,50 @@ class _ProxySession {
 
   /// 非空时为蜘蛛本地代理会话：不再向上游取数，改调蜘蛛的 localProxy。
   final LocalProxyHandler? handler;
+
+  /// 这条会话的上游确认「必须换客户端取」（Cloudflare 按客户端指纹挡）
+  /// 之后置真：后续分片直接走过盾通道，不再先白跑一次注定 403 的直连
+  /// —— 4 秒一个分片，每次多一趟 403 往返会把播放拖成幻灯片。
+  bool cfFallback = false;
+}
+
+/// 上游回包是不是 Cloudflare 的拦截页（可单测）。
+///
+/// 判据取「状态码 + CF 特征头 + 盾页正文」三件齐全里的一条：
+/// - 有 `cf-ray` 或 `server: cloudflare`，且状态是 403/429/503；
+/// - 状态是 403/429/503 且正文带 Attention Required / Just a moment 等
+///   盾页字样（有些边缘节点不回 cf-ray 头，只看头会漏）。
+///
+/// 只看状态码不行：正常的 403（签名过期、地区限制）不该被当盾去换通道。
+bool looksLikeCloudflareBlocked(
+  int status,
+  Map<String, String> headers, [
+  List<int>? body,
+]) {
+  if (status != 403 && status != 429 && status != 503) return false;
+  var cfHeader = false;
+  for (final entry in headers.entries) {
+    final key = entry.key.toLowerCase();
+    final value = entry.value.toLowerCase();
+    if (key == 'cf-ray' || (key == 'server' && value.contains('cloudflare'))) {
+      cfHeader = true;
+      break;
+    }
+  }
+  final text = body == null || body.isEmpty
+      ? ''
+      : utf8.decode(
+          body.length > 8192 ? body.sublist(0, 8192) : body,
+          allowMalformed: true,
+        ).toLowerCase();
+  final marker = text.contains('attention required') ||
+      text.contains('just a moment') ||
+      text.contains('cf_chl') ||
+      text.contains('challenge-platform') ||
+      text.contains('enable javascript and cookies') ||
+      text.contains('checking your browser');
+  if (marker) return true;
+  return cfHeader;
 }
 
 class LocalMediaProxy {
@@ -476,14 +522,44 @@ class LocalMediaProxy {
   Future<_CachedSegment?> _fetchSegment(
     String target,
     Map<String, String> headers,
-    int epoch,
-  ) async {
+    int epoch, {
+    bool viaShield = false,
+  }) async {
     await _prefetchGate.acquire();
     try {
+      // 这条会话已确认上游只认「能过盾的客户端」：预取也直接走通道，
+      // 否则每个分片先白跑一趟 403，预取窗口永远追不上播放。
+      if (viaShield) {
+        final cf = await CfFetchBridge.fetchBytes(target, headers);
+        if (cf == null || epoch != _epoch) return null;
+        if (_isHlsContentType(cf.contentType) ||
+            _startsWithExtM3u(cf.body)) {
+          return null;
+        }
+        return _CachedSegment(cf.body, cf.contentType, cf.status);
+      }
       final res = await _client
           .get(Uri.parse(target), headers: headers)
           .timeout(const Duration(seconds: 30));
-      if (res.statusCode != HttpStatus.ok) return null;
+      if (res.statusCode != HttpStatus.ok) {
+        // 盾站兜底：换个通道取一次，取到就照常进缓存。
+        if (res.statusCode >= 400 &&
+            looksLikeCloudflareBlocked(
+              res.statusCode,
+              res.headers,
+              res.bodyBytes,
+            )) {
+          final cf = await CfFetchBridge.fetchBytes(target, headers);
+          if (cf != null && epoch == _epoch) {
+            if (_isHlsContentType(cf.contentType) ||
+                _startsWithExtM3u(cf.body)) {
+              return null;
+            }
+            return _CachedSegment(cf.body, cf.contentType, cf.status);
+          }
+        }
+        return null;
+      }
       if (_isHlsContentType(res.headers['content-type']) ||
           _startsWithExtM3u(res.bodyBytes)) {
         return null;
@@ -505,8 +581,9 @@ class LocalMediaProxy {
   /// 落定后进缓存。调用方不 await（fire-and-forget），内部绝不抛错。
   void _prefetchSegments(
     List<String> targets,
-    Map<String, String> headers,
-  ) {
+    Map<String, String> headers, {
+    bool viaShield = false,
+  }) {
     for (final target in targets) {
       if (_segmentCache.containsKey(target) ||
           _segmentInflight.containsKey(target)) {
@@ -514,7 +591,12 @@ class LocalMediaProxy {
       }
       _prefetchStarted++;
       final epoch = _epoch;
-      final future = _fetchSegment(target, headers, epoch);
+      final future = _fetchSegment(
+        target,
+        headers,
+        epoch,
+        viaShield: viaShield,
+      );
       _segmentInflight[target] = future;
       future.then((cached) {
         if (identical(_segmentInflight[target], future)) {
@@ -532,15 +614,20 @@ class LocalMediaProxy {
   void _prefetchFollowing(
     String token,
     String target,
-    Map<String, String> headers,
-  ) {
+    Map<String, String> headers, {
+    bool viaShield = false,
+  }) {
     final list = _playlistSegments[token];
     if (list == null) return;
     final index = list.indexOf(target);
     if (index < 0) return;
     final end = min(index + 1 + _prefetchWindow, list.length);
     if (index + 1 < end) {
-      _prefetchSegments(list.sublist(index + 1, end), headers);
+      _prefetchSegments(
+        list.sublist(index + 1, end),
+        headers,
+        viaShield: viaShield,
+      );
     }
   }
 
@@ -955,7 +1042,12 @@ class LocalMediaProxy {
         final cached = _segmentCache[target];
         if (cached != null) {
           _cacheHits++;
-          _prefetchFollowing(token, target, session.headers);
+          _prefetchFollowing(
+            token,
+            target,
+            session.headers,
+            viaShield: session.cfFallback,
+          );
           await _serveCachedSegment(request, cached, rangeHeader);
           return;
         }
@@ -977,18 +1069,72 @@ class LocalMediaProxy {
       // 直接超时。这里改成 send + addStream，边下边回，Range 头照抄。
       final upstreamRequest = http.Request('GET', Uri.parse(target));
       upstreamRequest.headers.addAll(headers);
-      final upstream =
-          await _client.send(upstreamRequest).timeout(const Duration(seconds: 30));
-      final upstreamType = upstream.headers['content-type'] ?? '';
+      final response = request.response;
+      // 盾站取流兜底（2026-12-07）：MissAV 这类片的 CDN 会按**客户端
+      // 指纹**判「是不是浏览器」，Dart 的 http / OkHttp 带什么 Referer、
+      // UA 都回 403（用户实报「等待首帧 403、播放器错误码 2004」正是这
+      // 一条）。这里先直连一次；确认拿回的是 Cloudflare 拦截页，就换
+      // Python 那条 cloudscraper 会话取同一地址；成功后把这条会话记住，
+      // 后面每个分片直接走通道——4 秒一个分片，每次多一趟 403 往返会把
+      // 播放拖成幻灯片。
+      http.StreamedResponse? upstream;
+      Uint8List? shieldBody;
+      var shieldType = '';
+      var shieldStatus = 0;
+      if (session.cfFallback) {
+        final viaShield = await CfFetchBridge.fetchBytes(target, headers);
+        if (viaShield != null) {
+          shieldBody = viaShield.body;
+          shieldType = viaShield.contentType;
+          shieldStatus = viaShield.status;
+        }
+      }
+      if (shieldBody == null) {
+        upstream = await _client
+            .send(upstreamRequest)
+            .timeout(const Duration(seconds: 30));
+        if (upstream.statusCode >= 400) {
+          // 错误页得读出来才判得出是不是盾（这几种状态不会是媒体流，
+          // 缓冲没有代价）；读完就不再当流用，走下面统一缓冲分支。
+          final probe = await upstream.stream.toBytes();
+          var translated = false;
+          if (looksLikeCloudflareBlocked(
+            upstream.statusCode,
+            upstream.headers,
+            probe,
+          )) {
+            final viaShield = await CfFetchBridge.fetchBytes(target, headers);
+            if (viaShield != null) {
+              session.cfFallback = true;
+              shieldBody = viaShield.body;
+              shieldType = viaShield.contentType;
+              shieldStatus = viaShield.status;
+              translated = true;
+            }
+          }
+          if (!translated) {
+            shieldBody = probe;
+            shieldType = upstream.headers['content-type'] ?? '';
+            shieldStatus = upstream.statusCode;
+          }
+        }
+      }
+      final upHeaders = shieldBody != null
+          ? <String, String>{
+              if (shieldType.isNotEmpty) 'content-type': shieldType,
+            }
+          : upstream!.headers;
+      final upStatus = shieldBody != null ? shieldStatus : upstream!.statusCode;
+      final upstreamType = upHeaders['content-type'] ?? '';
       final upstreamLength =
-          int.tryParse(upstream.headers['content-length'] ?? '') ?? 0;
+          int.tryParse(upHeaders['content-length'] ?? '') ?? 0;
       // 只给「音频」和「大包」走流式：HLS 的视频分片通常只有 1~2MB，
       // 继续走下面的缓冲 + 分片缓存 + 预取，不破坏原来的顺滑度。
-      final streamMedia = upstreamType.startsWith('audio/') ||
-          upstreamLength > 4 * 1024 * 1024;
-      final response = request.response;
-      if (streamMedia && upstream.statusCode < 400) {
-        response.statusCode = upstream.statusCode;
+      final streamMedia = upstream != null &&
+          (upstreamType.startsWith('audio/') ||
+              upstreamLength > 4 * 1024 * 1024);
+      if (streamMedia && upStatus < 400) {
+        response.statusCode = upStatus;
         if (upstreamType.isNotEmpty) {
           response.headers.set(HttpHeaders.contentTypeHeader, upstreamType);
         }
@@ -1005,20 +1151,20 @@ class LocalMediaProxy {
         await response.close();
         return;
       }
-      final body = await upstream.stream.toBytes();
-      final isPlaylist = _isHlsContentType(upstream.headers['content-type']) ||
+      final body = shieldBody ?? await upstream!.stream.toBytes();
+      final isPlaylist = _isHlsContentType(upHeaders['content-type']) ||
           target.split('?').first.toLowerCase().endsWith('.m3u8') ||
           _startsWithExtM3u(body);
-      response.statusCode = upstream.statusCode;
-      final contentRange = upstream.headers['content-range'];
+      response.statusCode = upStatus;
+      final contentRange = upHeaders['content-range'];
       if (contentRange != null) {
         response.headers.set(HttpHeaders.contentRangeHeader, contentRange);
       }
-      final acceptRanges = upstream.headers['accept-ranges'];
+      final acceptRanges = upHeaders['accept-ranges'];
       if (acceptRanges != null) {
         response.headers.set(HttpHeaders.acceptRangesHeader, acceptRanges);
       }
-      if (isPlaylist && upstream.statusCode == 200) {
+      if (isPlaylist && upStatus == 200) {
         final playlistText =
             utf8.decode(body, allowMalformed: true);
         // 去广告（同步批 B1）：必须在改写成本代理地址之前、按原始
@@ -1038,6 +1184,7 @@ class LocalMediaProxy {
           _prefetchSegments(
             segmentTargets.take(_prefetchWindow).toList(),
             session.headers,
+            viaShield: session.cfFallback,
           );
         }
         final bytes = utf8.encode(rewritten);
@@ -1048,19 +1195,19 @@ class LocalMediaProxy {
       } else {
         // 媒体直取也进缓存：下次同分片/密钥直接命中；取到后滑动窗口
         // 往后预取（播放器顺序取分片时窗口跟着走）。
-        if (upstream.statusCode == HttpStatus.ok &&
-            _isCacheableTarget(target)) {
+        if (upStatus == HttpStatus.ok && _isCacheableTarget(target)) {
           _storeSegment(
             target,
-            _CachedSegment(
-              body,
-              upstream.headers['content-type'],
-              upstream.statusCode,
-            ),
+            _CachedSegment(body, upHeaders['content-type'], upStatus),
           );
-          _prefetchFollowing(token, target, session.headers);
+          _prefetchFollowing(
+            token,
+            target,
+            session.headers,
+            viaShield: session.cfFallback,
+          );
         }
-        final contentType = upstream.headers['content-type'];
+        final contentType = upHeaders['content-type'];
         if (contentType != null) {
           response.headers.set(HttpHeaders.contentTypeHeader, contentType);
         }

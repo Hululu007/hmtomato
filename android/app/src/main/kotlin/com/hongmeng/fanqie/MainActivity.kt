@@ -21,6 +21,13 @@ class MainActivity : FlutterActivity() {
     // 换核重启桥（fqapp/core_restart）：换核心必须换进程，
     // 这里只负责把重启交给独立进程的交接页。
     private var coreRestartChannel: MethodChannel? = null
+    // 取流过盾通道（fqapp/cf_fetch）：本地媒体代理取 m3u8/分片被
+    // Cloudflare 按客户端指纹挡回 403 时，改由 Python 侧那条
+    // cloudscraper 会话取原始字节（playback 主链路在 Dart，见
+    // local_media_proxy.dart）。取流是批量小请求，用固定线程池。
+    private var cfFetchChannel: MethodChannel? = null
+    private val cfFetchExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val cfFetchMain = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun getFlutterShellArgs(): FlutterShellArgs = super.getFlutterShellArgs().also {
         // Runs before the engine/FlutterLoader starts; configureFlutterEngine is
@@ -106,6 +113,35 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        // 取流过盾通道（fqapp/cf_fetch）：播放链路取 m3u8/分片被
+        // Cloudflare 按客户端指纹挡回 403 时，Dart 侧本地代理改来这里
+        // 走 Python 的 cloudscraper 会话取原始字节（base64 回传）。
+        // 同步调 Python 必须离开主线程。
+        cfFetchChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "fqapp/cf_fetch",
+        ).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "fetch" -> {
+                        val url = call.argument<String>("url")
+                        val headers = call.argument<String>("headers") ?: "{}"
+                        if (url.isNullOrEmpty()) {
+                            result.error("invalid_argument", "缺少取流地址", null)
+                        } else {
+                            cfFetchExecutor.execute {
+                                val raw = PyBridge.cfFetchBytesSync(url, headers)
+                                cfFetchMain.post {
+                                    result.success(raw)
+                                }
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -113,6 +149,8 @@ class MainActivity : FlutterActivity() {
         volumeChannel = null
         coreRestartChannel?.setMethodCallHandler(null)
         coreRestartChannel = null
+        cfFetchChannel?.setMethodCallHandler(null)
+        cfFetchChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

@@ -1427,22 +1427,37 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   }
 
   /// 取流兜底请求头（2026-12-06 用户实报「有分类有列表但播不了」）：
-  /// 海阔规则站多半是盗链型 CDN，规则没写 `@headers={...}` 时壳里等于
-  /// 裸连，m3u8 直接被 403/404——分类和列表都正常，一点播放就死。
-  /// 这里只在规则一个头都没给时补最小集（Chrome UA + 站点 referer）；
-  /// 规则给了头就原样用，一个字节都不改。
+  /// 海阔规则站多半是盗链型 CDN，规则没写头时壳里等于裸连，m3u8 直接
+  /// 被 403/404——分类和列表都正常，一点播放就死。
+  ///
+  /// 逐项补齐（2026-12-07 再修）：规则自己给了 Referer 但没给 UA（
+  /// `;{Referer@…}` 语法就是这种），旧写法「有头就整块不动」会把 UA
+  /// 也放过——部分 CDN 两个都要，仍然 403。现在只补「缺的那一项」，
+  /// 规则写了的头一个字节都不改。
   DramaPlaySource _withDefaultPlayHeaders(DramaPlaySource source) {
-    if (source.headers.isNotEmpty) return source;
     if (!RegExp(r'^https?://').hasMatch(source.url)) return source;
-    final referer = _siteOrigin();
+    final headers = <String, String>{...source.headers};
+    final lowerKeys = {for (final key in headers.keys) key.toLowerCase()};
+    var changed = false;
+    if (!lowerKeys.contains('user-agent')) {
+      headers['User-Agent'] = rule.ua.isNotEmpty
+          ? rule.ua
+          : defaultHaikuoPlayUa;
+      changed = true;
+    }
+    if (!lowerKeys.contains('referer')) {
+      final referer = _siteOrigin();
+      if (referer.isNotEmpty) {
+        headers['Referer'] = referer;
+        changed = true;
+      }
+    }
+    if (!changed) return source;
     return DramaPlaySource(
       url: source.url,
       keyHex: source.keyHex,
       variants: source.variants,
-      headers: {
-        'User-Agent': rule.ua.isNotEmpty ? rule.ua : defaultHaikuoPlayUa,
-        if (referer.isNotEmpty) 'Referer': referer,
-      },
+      headers: headers,
       subs: source.subs,
       originalUrl: source.originalUrl,
       forceMpv: source.forceMpv,
@@ -1452,7 +1467,17 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 规则自报的站点源（host / url / 入口页）取 scheme://host/，都给不出
   /// 来时返回空串（就不带 referer，只带 UA）。
   String _siteOrigin() {
-    for (final candidate in [program.host, program.url, rule.url]) {
+    for (final candidate in [
+      program.host,
+      program.url,
+      rule.url,
+      // 规则自报的图标与搜索地址：MissAV 这类自定义规则 url 是
+      // `hiker://empty##fyclass##fypage` 模板、host 为空，站点主域只
+      // 出现在 icon / search_url 里。取流兜底非要站点 referer 不可
+      // （surrit 这类盗链 CDN 裸取一律 403），所以这两处也要认。
+      program.icon,
+      rule.searchUrl,
+    ]) {
       final origin = _haikuoOriginOf(candidate);
       if (origin.isNotEmpty) return origin;
     }
@@ -1466,8 +1491,15 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     var raw = payload.trim();
     if (raw.isEmpty) throw StateError('该集没有播放地址');
 
+    // 海阔官方链接尾部头语法：`地址;{Referer@页面地址}`（多对用 && 连）。
+    // 官方 App 播放器按这段带头取流；壳里以前把整串当地址，播放器拿着
+    // 带花括号的「地址」必然取不到——MissAV v2 这类规则正是靠它带
+    // Referer 过 surrit 的来源校验（官方 App 能播、壳里播不了）。
+    final suffix = splitHaikuoPlayHeaderSuffix(raw);
+    raw = suffix.url;
+
     // @headers={...} 段：抽出请求头并从地址里摘掉。
-    var headers = <String, String>{};
+    var headers = <String, String>{...suffix.headers};
     final headersIdx = raw.indexOf('@headers=');
     if (headersIdx >= 0) {
       final jsonStart = raw.indexOf('{', headersIdx);
@@ -1730,6 +1762,32 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
     evalFn: evalFn,
     varsStore: varsStore,
   );
+}
+
+/// 剥海阔官方播放地址的尾部请求头：`地址;{Referer@页面地址&&User-Agent@x}`。
+///
+/// 官方 App（海阔 5.x）和社区规则库把这套当标准语法用，播放器按这里
+/// 的头取流（MissAV v2 就是回 `m3u8;{Referer@详情页}`）。壳里前端运行
+/// 页早有同款实现（haikuo_runtime_html.dart 的 extractPlayHeaderSuffix），
+/// 但影视区走的壳内站点客户端没有——整串被当地址，播放器直接取不到。
+/// 口径与运行页一致：只认最尾部一段花括号、成对用 `&&` 分隔、值里的
+/// `；；` 还原成分号；解析不出键值就原样返回。
+({String url, Map<String, String> headers}) splitHaikuoPlayHeaderSuffix(
+  String text,
+) {
+  final match = RegExp(r';\{([^{}]*)\}\s*$').firstMatch(text);
+  if (match == null) return (url: text, headers: const {});
+  final headers = <String, String>{};
+  for (final pair in match.group(1)!.split('&&')) {
+    final at = pair.indexOf('@');
+    if (at <= 0) continue;
+    final key = pair.substring(0, at).trim();
+    final value = pair.substring(at + 1).replaceAll('；；', ';');
+    if (key.isEmpty || value.isEmpty) continue;
+    headers[key] = value;
+  }
+  if (headers.isEmpty) return (url: text, headers: const {});
+  return (url: text.substring(0, match.start), headers: headers);
 }
 
 /// 从规则里的地址推导站点 origin（`scheme://host/`），推导不出回空串。

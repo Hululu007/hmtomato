@@ -154,6 +154,9 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
 
   /// 影视类（演员库追剧 / 影视区追剧）：kind 为 film 或 video。
   List<_ShelfEntry> _films = const [];
+
+  /// 影视 tab 的来源分流：'' 表示全部，其余是 [shelfFilmSourceOf] 的分组名。
+  String _filmSource = '';
   bool _visible = false;
   final Map<String, int> _latestChapterCounts = {};
   final _updateChecks = UpdateCheckGate();
@@ -267,26 +270,42 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     final history = LibraryStore.instance.historySnapshot();
     setState(() {
       final records = ShelfStore.instance.records();
-      _novels = _shelfEntries([
-        for (final record in records)
-          if (record.item.kind == 'book') record,
-      ], history);
-      _comics = _shelfEntries([
-        for (final record in records)
-          if (record.item.kind == 'manga') record,
-      ], history);
-      _audios = _shelfEntries([
-        for (final record in records)
-          if (record.item.kind == 'audio' && !_isMusicItem(record.item)) record,
-      ], history);
-      _musics = _shelfEntries([
-        for (final record in records)
-          if (record.item.kind == 'audio' && _isMusicItem(record.item)) record,
-      ], history);
-      _films = _shelfEntries([
-        for (final record in records)
-          if (record.item.kind == 'film' || record.item.kind == 'video') record,
-      ], history);
+      // 一次算出每条记录的真实分区，五个 tab 共用这一份结果（以前每个
+      // tab 各按 kind 过滤一遍，旧条目 kind 记错就会同时漏进错的分区）。
+      final bySection = <ShelfSection, List<ShelfRecord>>{};
+      for (final record in records) {
+        bySection
+            .putIfAbsent(shelfSectionOf(record.item), () => <ShelfRecord>[])
+            .add(record);
+      }
+      _novels = _shelfEntries(
+        bySection[ShelfSection.novel] ?? const [],
+        history,
+      );
+      _comics = _shelfEntries(
+        bySection[ShelfSection.comic] ?? const [],
+        history,
+      );
+      _audios = _shelfEntries(
+        bySection[ShelfSection.audio] ?? const [],
+        history,
+      );
+      _musics = _shelfEntries(
+        bySection[ShelfSection.music] ?? const [],
+        history,
+      );
+      _films = _shelfEntries(
+        bySection[ShelfSection.film] ?? const [],
+        history,
+      );
+      // 影视来源筛选跟着条目走：那一类被删空了就退回「全部」，不然会停在
+      // 一个空列表上，看着像书架坏了。
+      if (_filmSource.isNotEmpty &&
+          !_films.any(
+            (entry) => shelfFilmSourceOf(entry.item) == _filmSource,
+          )) {
+        _filmSource = '';
+      }
       // 选中集合随数据回真：条目在别处被移出 / 删除后，它的键不该继续占着
       // 「已选择 N 本」，也不该把全选判定带偏。
       final available = {
@@ -428,6 +447,8 @@ class _LibraryPageState extends State<LibraryPage>
                         ),
                 ),
                 if (!_editing) _toolbar(palette),
+                if (!_editing && _tab == 4 && _filmSources.length > 1)
+                  _filmSourceBar(palette),
                 Expanded(
                   child: TabSwipeArea(
                     index: _tab,

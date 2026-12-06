@@ -420,6 +420,7 @@ class SourceRegistry {
     _disabledBuiltin = {};
     _deletedBuiltin = {};
     _deletedSeeds = {};
+    _deletedSql = {};
     _sqlMigrationRemoved = false;
     debugSqlStationsOverride = null;
     debugSqlImportedOverride = null;
@@ -432,6 +433,13 @@ class SourceRegistry {
   static const _deletedBuiltinKey = 'juhe_deleted_builtin_jar';
   static const _deletedSeedKey = 'juhe_deleted_builtin_seeds';
   static const _sqlMigrationKey = 'juhe_sql_builtin_migration_v1';
+
+  /// 站点库（sqlManaged）行的人工删除墓碑（2026-12-06 用户令：站点
+  /// 列表弹窗批量删除／卸载后不许下次对账又复活）。站点库对账按
+  /// stations 重建全表，不记墓碑的话删掉的站下次 load 一定回来——
+  /// 这是「删了又冒出来」的根。记 id；导入的新库里不再有这个 id 时
+  /// 墓碑自动清掉，不影响以后装别的库。
+  static const _deletedSqlKey = 'juhe_deleted_sql_sites';
 
   bool _sqlMigrationRemoved = false;
 
@@ -450,6 +458,7 @@ class SourceRegistry {
   Set<String> _disabledBuiltin = {};
   Set<String> _deletedBuiltin = {};
   Set<String> _deletedSeeds = {};
+  Set<String> _deletedSql = {};
   bool _loaded = false;
 
   List<SourceEntry> get custom => List.unmodifiable(_custom);
@@ -525,6 +534,16 @@ class SourceRegistry {
         final decoded = jsonDecode(deletedSeedRaw);
         if (decoded is List) {
           _deletedSeeds = {
+            for (final entry in decoded)
+              if (entry is String) entry,
+          };
+        }
+      }
+      final deletedSqlRaw = preferences.getString(_deletedSqlKey);
+      if (deletedSqlRaw != null && deletedSqlRaw.isNotEmpty) {
+        final decoded = jsonDecode(deletedSqlRaw);
+        if (decoded is List) {
+          _deletedSql = {
             for (final entry in decoded)
               if (entry is String) entry,
           };
@@ -764,6 +783,10 @@ class SourceRegistry {
       await preferences.setString(
         _deletedSeedKey,
         jsonEncode(_deletedSeeds.toList()),
+      );
+      await preferences.setString(
+        _deletedSqlKey,
+        jsonEncode(_deletedSql.toList()),
       );
     } catch (_) {}
   }
@@ -1740,7 +1763,25 @@ class SourceRegistry {
       final wanted = <String, SourceEntry>{};
       if (imported) {
         final oldById = {for (final entry in _custom) entry.id: entry};
-        for (final entry in buildSqlSiteEntries(stations, bundled: bundled)) {
+        final builtEntries = buildSqlSiteEntries(
+          stations,
+          bundled: bundled,
+        );
+        // 人工删除的站点库行不许对账复活（2026-12-06 用户令：站点列表
+        // 弹窗批量删除／卸载）。墓碑按 id 记；新库里已经不存在这个 id
+        // 时顺手清墓碑，换库/重装库不受历史墓碑影响。
+        if (_deletedSql.isNotEmpty) {
+          final presentIds = {for (final entry in builtEntries) entry.id};
+          final stale = [
+            for (final id in _deletedSql)
+              if (!presentIds.contains(id)) id,
+          ];
+          if (stale.isNotEmpty) {
+            _deletedSql = {..._deletedSql}..removeAll(stale);
+          }
+        }
+        for (final entry in builtEntries) {
+          if (_deletedSql.contains(entry.id)) continue;
           final old = oldById[entry.id];
           var merged = entry;
           // 分类提取后来补进 extra 的真实分类不因对账丢失。
@@ -1853,6 +1894,10 @@ class SourceRegistry {
       // 内置导入站删后记种子墓碑，下次补齐不再复活。
       _deletedSeeds.add(removedSeedId);
     }
+    if (removed?.extra['sqlManaged'] == true) {
+      // 站点库行删后记墓碑，下次 syncSqlSites 对账不再复活。
+      _deletedSql.add(id);
+    }
     _registerCustomSites();
     await _persist();
     if (removed?.kind == SourceKind.pyImport) {
@@ -1871,6 +1916,66 @@ class SourceRegistry {
     if (removed?.kind == SourceKind.jarImport) {
       unawaited(JarBridge.release(id));
     }
+  }
+
+  /// 批量删除登记表条目（2026-12-06 用户令：站点列表弹窗批量选择后
+  /// 一键删除／卸载）。一次 load、一次落盘——几百条站点库行也不会卡
+  /// 在逐条写盘上；清理口径与 [removeCustom] 逐条删完全一致（Python
+  /// 站删本地脚本、本地网页删文件、jar 释放、内置/种子/站点库行记
+  /// 墓碑）。返回真正删掉的条数。
+  Future<int> removeCustomBatch(Iterable<String> ids) async {
+    final targets = {
+      for (final id in ids)
+        if (id.isNotEmpty) id,
+    };
+    if (targets.isEmpty) return 0;
+    await load();
+    final removed = <SourceEntry>[];
+    final kept = <SourceEntry>[];
+    for (final entry in _custom) {
+      final remoteId = entry.extra['remoteConfigId'];
+      final hit =
+          targets.contains(entry.id) ||
+          (remoteId is String && targets.contains(remoteId));
+      if (hit) {
+        removed.add(entry);
+      } else {
+        kept.add(entry);
+      }
+    }
+    if (removed.isEmpty) return 0;
+    _custom = kept;
+    final pyFiles = <String>[];
+    final htmlFiles = <String>[];
+    final jarIds = <String>[];
+    for (final entry in removed) {
+      if (entry.extra['builtin'] == true) _deletedBuiltin.add(entry.id);
+      final seedId = entry.extra['seedId'];
+      if (seedId is String && seedId.isNotEmpty) _deletedSeeds.add(seedId);
+      if (entry.extra['sqlManaged'] == true) _deletedSql.add(entry.id);
+      if (entry.kind == SourceKind.pyImport) {
+        final path = entry.extra['path'] as String? ?? '';
+        if (path.isNotEmpty) pyFiles.add(path);
+      } else if (entry.kind == SourceKind.htmlImport) {
+        final path = entry.extra['path'] as String? ?? '';
+        if (path.isNotEmpty) htmlFiles.add(path);
+      } else if (entry.kind == SourceKind.jarImport) {
+        jarIds.add(entry.id);
+      }
+    }
+    _registerCustomSites();
+    await _persist();
+    for (final path in pyFiles) {
+      await PyBridge.dispose(path);
+      await _deleteQuietly(path);
+    }
+    for (final path in htmlFiles) {
+      await _deleteQuietly(path);
+    }
+    for (final id in jarIds) {
+      unawaited(JarBridge.release(id));
+    }
+    return removed.length;
   }
 
   Future<void> setCustomEnabled(String id, bool enabled) async {

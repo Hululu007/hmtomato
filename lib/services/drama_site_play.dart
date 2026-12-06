@@ -559,7 +559,12 @@ Future<void> _openDramaSitePlayback(
   final client = await SourceRegistry.instance.clientFor(siteId);
   if (!context.mounted) return;
   if (client == null) {
-    if (isFilmSite && await _playSameTitleOnOtherSite(context, title)) {
+    // 来源站整个从登记表里消失了（旧版本收藏、规则被删、站被下架）也算
+    // 播不了：这种站连客户端都建不出来，按标题去找还能用的影视站是唯一
+    // 出路，不能因为站名判不出是不是影视就干弹一句「不可用」。
+    final goneFromRegistry = playSiteEntry == null;
+    if ((isFilmSite || goneFromRegistry) &&
+        await _playSameTitleOnOtherSite(context, title)) {
       return;
     }
     if (!context.mounted) return;
@@ -1472,12 +1477,12 @@ Future<bool> openOrphanedVideoShelfItem(
       id.contains('@rule=') ||
       id.startsWith('http://') ||
       id.startsWith('https://');
-  if (!looksLikeSiteItem) return false;
   final title = item.title.trim();
-  if (title.isEmpty) {
+  if (!looksLikeSiteItem && title.isEmpty) {
+    // 认不出来源、也没有标题可搜：明说，别静默什么都不发生。
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这条收藏缺来源站信息，请回影视区重新收藏')),
+        const SnackBar(content: Text('这条收藏缺来源站信息，回影视区重新收藏')),
       );
     }
     return true;

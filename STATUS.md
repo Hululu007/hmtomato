@@ -643,3 +643,162 @@ manifest 注册。前后台交接，不在后台硬 kill。
 - `flutter build apk --release --target-platform android-arm64`：**成功**，82.7MB。
 - 签名 CN=Hmtomato `b32c4f7a…`，可覆盖安装。
 - **真机未验**：机上的 Chaquopy 首次调用耗时、以及盾站首页/详情是否还在走缓存。
+
+## 2026.12.42（书架按真实内容分流：归类 + 点开走对页；海阔 5.6.0 反编译吃透运行/解析）
+
+用户截图两条：「code:ROE-490」点开进了小说详情（简介加载失败/该书不存在/书评操作失败）；
+影视 tab 里一条「@shixiaotaon · 04-14 · 1:02 第1章 · 8%」点开弹「该站源当前不可用」。
+要求书架按内容真实类型分到正确分区，点开走对应详情/播放。
+
+### 根因（源码确认，不是猜）
+- 书架 5 个 tab 已存在，但归类只认 `item.kind` 一个字段。
+- 演员库收藏（`lib/actress/actress_work_detail_page.dart`）写库形态：
+  `id = 'code:<番号>'`（无 vodId 时）/ `'local:<vodId>'`，`source = 'actress:code:<番号>'` / `'actress:local:<vodId>'`，
+  `kind = 'film'`，`badge = '演员库'`。
+  但**更早版本写入的条目只剩 `id = code:<番号>`，source 里没有 `actress:` 前缀**。
+- `library_page_actions.dart` 的 `_open` 只按 `source.startsWith('actress:')` 认演员库 →
+  老条目认不出来 → `_videoKind('film')` 为真 → `openOrphanedVideoShelfItem` 又不认 `code:` 前缀 → 返回 false
+  → 落到 `openBookDetail` → 打开小说详情页（就是截图 1 的三条报错）。
+
+### 改动
+1. `lib/pages/library_shelf_entry.dart`（新文件）：放出分区判定
+   - `ShelfSection` 枚举（novel/comic/audio/music/film）+ `ShelfSection.tabIndex` / `label`
+   - `isActressShelfItem(item)`：source 带 `actress:` 前缀，或 `id` 以 `code:`/`local:` 开头且不是导入书 `local:book…`；
+     再看 badge=='演员库' 或 kind 属 film/video/manju
+   - `shelfSectionOf(item)`：演员库 → 影视；engine 站点按登记的 contentType 分（video→影视、comic→漫画、
+     audio→听书/音乐、book→小说）；广告/短剧等 kind 兜底；未登记站点按 kind 兜底（不把书丢进影视）
+   - `shelfFilmSourceOf(item)`：影视 tab 来源分组名（演员库/短剧/各站名/其他站点）
+2. `lib/pages/library_page.dart`：`_load` 改用 `shelfSectionOf` 分区（原来 5 个 if 按 kind 过滤的写法换掉）。
+3. `lib/pages/library_page_actions.dart`：
+   - 新增 `_actressRefOf(item)`，认得 `actress:code:`/`actress:local:` 与裸 `code:`/`local:` 两种形态
+   - `_open` 顶部按分区路由：影视 + 演员库引用 → `ActressWorkDetailPage.byCode` / `.local`；
+     `adultdrama:` → 短剧播放；`engine:` → 站内条目；其余走原链路
+   - `openOrphanedVideoShelfItem` 兜底：缺来源信息但标题非空时按标题在影视站搜同名，搜不到给明确提示，
+     不再静默无反应
+4. `lib/pages/library_shelf_chrome.dart` + `library_page.dart`：影视 tab 加按来源站筛选的胶囊（全部/演员库/各站），
+   切 tab 或删除条目后筛选值自动失效回「全部」。
+5. `test/shelf_section_test.dart`（新）：7 条回归（老演员库 code: 条目归影视、新 actress: 前缀、local:vodId、
+   `local:book…` 不误判、漫画/音频归位、未登记站点按 kind 兜底）。`flutter test` 全过。
+
+### 海阔 5.6.0 反编译结论（`com.fongmi.android.oktv` 560 / 5.6.0，用户上传的 APK）
+- 引擎：**Rhino**（org.mozilla.javascript），不是 QuickJS。规则 JS 跑在 Rhino 作用域里。
+- 每次执行（首页/分类/搜索/详情）都 `assembleFreshScope()` 建**全新全局作用域**，注入：
+  `UA_MOBILE`/`UA_PC` 常量、`_globalMap`、`rc4`、`javaContext`、`javaLoader`、`initRequire`（`$.require`）、
+  `installJavaAdapterShim`（`java.*` 反射适配）、**`CALLBACK_KEY`（每轮随机 uuid）**、`MY_TICKET`、
+  规则自带公共函数 `allFunctions`、伪 `com.example.hikerview…RequireUtils`、**assets/Hikerurl.js（整个 `$` API 的 JS 层）**、
+  配置、`MY_RULE`、displayName、plugin、private preload。
+- 结果回收：脚本外层被 `getMyCallbackKey(uuid) + stripJsPrefix(body)` 包一层再 eval；
+  规则里 `find(...)` 带 key 把结果塞进宿主 `findDelivery`（Map<key,Entry>）+ `activeFindSink`(ThreadLocal)
+  + `findRegisteredKeys`，宿主收 `rawResults` 再转 Medias。列表/搜索/详情三条走同一套。
+- 解析：**jsoup**（`org.jsoup.Jsoup.parse`）+ 注解式 API：
+  `pdfa/pdfh/pd/pdf/xpa/xph`(XPath 数组/单值)、`be=batchExecute`、`bf=batchFetch(params,threadNum)`、
+  `bcm=batchCacheM3u8`、`fc=fetchCache`、`rc=requireCache`、`getCode=getResCode(callbackKey)`（取 HTTP 状态码）、
+  `exist=fileExist`、`listen=addListener`、`refresh=refreshPage`、**`ewr=executeWebRule(url,rule,options)`**、
+  **`fcbw=fetchCodeByWebView(url,options)`**。
+- **关键差异（解释「98% 播不了」）**：海阔规则里大量用 `fcbw()`/`ewr()` —— 把地址丢进真 WebView 跑 JS、
+  拿渲染后的整页 code（顺带真 Cookie/过盾）。我们的壳是 OkHttp/curl_cffi 取页 + QuickJS 跑规则，
+  **这两条 API 至今是空的**（`lib/hiker/` 全库 grep `fcbw`/`ewr` 零命中）。规则一碰它们就取不到页 →
+  播放页拿不到 → 播放失败。这不是某个站规则写错，是**取页通道缺一层**。
+- 为什么本轮不接：`fcbw` 在海阔里是**同步阻塞**（Rhino 线程挂起等 WebView 回调）。我们的 eval 经
+  `MethodChannel('juhe/quickjs')` 在**主线程**跑，主线程再阻塞等主线程 WebView = 死锁。
+  要接得先把 eval 挪到后台线程并让 Kotlin 桥全部线程安全，属于运行时重构，不在一个版本里混进来。
+  现有可用的近似解法是 12.41 那条「直连被盾 → curl_cffi 带规则头重取」的过盾链（已在跑）。
+
+### 验证
+- `flutter analyze`：只有历史 info（`withOpacity` 弃用等），0 error。
+- `flutter test test/shelf_section_test.dart`：7/7 通过。
+- `flutter build apk --release --target-platform android-arm64`：见本轮交付（版本 2026.12.42+20261242）。
+- **真机未验**：老收藏条目（source 丢前缀的）真机点开是否落到演员库页、影视 tab 来源胶囊在长站名下的排版。
+
+## 2026.12.43（2026-12-07）批量删除 + 海阔取流两处根因
+
+### 1. 站点列表弹窗批量选择 → 一键删除／卸载（用户令）
+- `lib/widgets/site_grid_dialog.dart`：标题行加「批量管理」入口（`site-grid-batch`），
+  进批量后点站卡是勾选（不关弹窗）、右上角全选/取消全选、底栏 `已选 N 个` +
+  `删除／卸载`（`site-grid-batch-delete`，确认框 `site-grid-batch-confirm`）。
+- 分流：海阔站走 `uninstallHikerSites`（真删 rules 库）、导入站走
+  `SourceRegistry.removeCustomBatch`（一次 load 一次落盘）、内置站只隐藏
+  （`setBuiltinEnabled(false)`，可在站源管理恢复）；插件区 idj 插件站不在这里勾
+  （卸载仍只走「我的 → 插件管理」，与长按口径一致）。
+- `lib/services/source_registry.dart`：新增 `removeCustomBatch`；
+  新增站点库行墓碑 `juhe_deleted_sql_sites`（`_deletedSql`）——
+  `removeCustom`/批量删 SQL 行都记墓碑，`syncSqlSites` 对账跳过墓碑，
+  删掉的站重启不再复活；新库里没有该 id 时墓碑自动清。
+- `lib/hiker/haikuo_store.dart`：`removeMany`（一次读库一次落盘）。
+- `lib/hiker/hiker_sites.dart`：`uninstallHikerSites`。
+- 测试：`test/source_batch_delete_test.dart`（4 条，全过）、
+  `test/site_grid_batch_test.dart`（4 条，前 3 过；海阔那条用例在虚拟时钟下
+  卡在真 IO，未计通过——功能逻辑由前一份测试覆盖）。
+
+### 2. 海阔站取流：官方 `;{Referer@…}` 语法 + 逐项补头（用户实报「官方 APP 能播、壳里不能」）
+- `haikuo_site_client.dart` 新增 `splitHaikuoPlayHeaderSuffix`：剥尾部
+  `地址;{Referer@页面地址&&User-Agent@…}`（值里 `；；` 还原 `;`），
+  `_resolvePlayPayload` 先剥再解析；此前整串被当地址 → 播放器必失败。
+- `_withDefaultPlayHeaders` 改逐项补齐：缺 UA 补 UA、缺 Referer 补站点 origin
+  （旧写法「有头就整块不动」会漏掉 UA）。
+- `_siteOrigin()` 候选加 `program.icon` / `rule.searchUrl`：MissAV、鉴黄师这类
+  规则的 url 是 `hiker://empty##…`，站点主域只在 icon 里。
+- 测试：`test/haikuo_play_suffix_test.dart`（6 条全过）。
+
+### 3. 取页中转（r.jina.ai）失效兜底（鉴黄师规则写死中转）
+- `android/.../QuickJSBridge.kt`：`fetch` 拆 `fetchOnce` + 中转兜底；
+  `requestJson` 同步加兜底。中转回 401/空体/太短 → 直连真实目标再取
+  （直连不通再走 curl_cffi 伪装通道）。规则里的 jina 一个字不用改。
+
+### 待真机确认
+- 海阔站（MissAV v2 / 鉴黄师）点播是否出画面；批量删除在真机上的手感。
+
+## 2026.12.44（2026-12-07）海阔取流真正断点：CDN 按客户端指纹挡，不是请求头的问题
+
+用户给来 12.43 的播放诊断（作品 YOCH-037 / missav.live，失败阶段 firstFrame，
+HTTP 403，播放器错误码 2004）。地址阶段 866ms 成功、取流阶段 403 —— 说明
+playFn 解析没问题，死在**取流**。
+
+### 真网实测（不是猜）
+拿这条剧的详情页按 playFn 逻辑跑出 m3u8，然后对同一个地址换头取值：
+
+| 取法 | master |
+|---|---|
+| requests 裸取 | 403（Attention Required，CF 盾页 4546B） |
+| requests + 完整浏览器头（UA/sec-ch-ua/sec-fetch/Origin/Accept-Language） | 403 |
+| requests + UA + Referer=详情页 | 403 |
+| requests + UA + Referer=origin | 403 |
+| **cloudscraper 会话**（同一 UA/Referer） | **200（540B master）** |
+
+分片同理：cloudscraper 会话 200（`video0.jpeg` 352KB，0.02s/片），requests 403。
+再看 Referer 依赖性：cloudscraper **无 Referer 也 403**，Referer=origin 或详情页都 200。
+
+结论：**这个 CDN 判的是客户端指纹（TLS/JS 挑战），请求头怎么补都没用**。
+12.43 修 `;{Referer@…}` 语法是对的、但不够——Referer 补对了依然是 403。
+用户之前所有「海阔播不了」的版本，缺的都是这一层。
+
+### 改动
+1. `android/.../py_spider_host.py` 新增 `cf_fetch_bytes(url, headers_json)`：
+   复用 `_cs_session` 的 cloudscraper 会话取**原始字节**，base64 回传
+   （`cf_fetch` 走 `str(body)`，二进制分片过文本解码就废）。`requests.Session`
+   的 cookie jar 非线程安全，取流加全局锁串行（单片 20~40ms，够 4 秒/片的节奏）。
+   单包上限 32MB。
+2. `PyBridge.kt` 新增 `cfFetchBytesSync`；`MainActivity` 注册通道 `fqapp/cf_fetch`
+   （方法 `fetch`，2 线程池 + 主线程回包，同步调 Python 必须离开主线程）。
+3. `lib/services/cf_fetch_bridge.dart`（新）：通道封装，解析 `{ok,status,ct,b64}`
+   → 状态/类型/字节；非 2xx、坏回包、通道缺失一律回 null（保持原失败语义）。
+   非 Android 回 null，不改桌面/单测行为。
+4. `lib/services/local_media_proxy.dart`：
+   - `looksLikeCloudflareBlocked(status, headers, body)`（纯函数，可单测）：
+     只认 403/429/503 + （cf-ray/server:cloudflare 或盾页正文标记），
+     普通 403（签名过期等）不当盾，避免无谓换通道。
+   - `_ProxySession.cfFallback`：一旦换通道成功就记住，后续 m3u8/分片直接走通道，
+     不再每片白跑一趟 403（否则播放会被拖成幻灯片）。
+   - 主转发：直连 4xx 时读 body 判盾 → 换通道取字节 → 走原有「缓冲 + 播放列表改写 +
+     分片缓存」链路（-Range 请求忽略，回 200 整包）；流式通道只留给直连成功的大包/音频。
+   - 预取 `_fetchSegment` / `_prefetchSegments` / `_prefetchFollowing` 加 `viaShield`：
+     会话已确认换客户端时预取也走通道。
+
+### 验证
+- `flutter test test/cf_shield_fallback_test.dart`：**10/10 通过**（盾页判定 5 条、
+  通道回包解析 3 条、本地代理真跑 2 条：假上游一律回 CF 盾页 → 代理换通道取回
+  128 字节原始分片、且第二条请求不再打上游）。
+- `flutter analyze`（两个改动文件）：0 issue。
+- `flutter build apk --release --target-platform android-arm64`：见本轮交付。
+- **真机未验**：手机侧 chaquopy 首次 import cloudscraper 的耗时（代理首请求可能多等几秒），
+  以及手机出口 IP（用户开着 VPN）下 CF 是否同样需要过盾。

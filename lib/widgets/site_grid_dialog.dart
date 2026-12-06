@@ -284,6 +284,15 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
   /// 定位目标站卡的键（focusSiteId 命中时套在站卡外层）。
   final _focusTileKey = GlobalKey();
 
+  /// 批量管理（2026-12-06 用户令）：批量模式下点站卡是勾选，不关弹窗；
+  /// 底部一键删除／卸载。海阔站（插件区）与导入站走同一套。
+  bool _batchMode = false;
+  bool _batchBusy = false;
+  final Set<String> _batchSelected = {};
+
+  /// 批量选中态的强调色（深底上够亮，与底部删除钮同色系）。
+  static const _batchAccent = Color(0xFFE5484D);
+
   /// 首帧后把定位目标站卡滚进可视区；区体有 280ms 翻页动画，
   /// 动画后位置才稳定，再补滚一次。
   void _scrollToFocus() {
@@ -612,6 +621,169 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     _snackHere('已卸载「${entry.name}」');
   }
 
+  /// 批量模式下能勾的条目：导入站走真删除、海阔站走真卸载、内置站只
+  /// 隐藏（可在「站源管理」重新打开）；插件区的 idj 插件站卸载仍只在
+  /// 「我的 → 插件管理」（与长按口径一致），不在这里勾。
+  bool _batchSelectable(SiteGridEntry entry) {
+    if (_canHikerMenu(entry)) return true;
+    return entry.zone != SiteGridZone.plugin && widget.onDeleteSite != null;
+  }
+
+  /// 当前区、当前搜索条件下可选的全部条目（全选用）。
+  List<SiteGridEntry> _batchVisibleEntries() {
+    final zoneEntries = _zoneEntries(_zoneIndex);
+    final filtered = _query.isEmpty
+        ? zoneEntries
+        : [
+            for (final entry in zoneEntries)
+              if (entry.name.toLowerCase().contains(_query)) entry,
+          ];
+    return [
+      for (final entry in filtered)
+        if (_batchSelectable(entry)) entry,
+    ];
+  }
+
+  bool get _batchAllVisibleSelected {
+    final visible = _batchVisibleEntries();
+    return visible.isNotEmpty &&
+        visible.every((entry) => _batchSelected.contains(entry.id));
+  }
+
+  void _enterBatchMode() {
+    setState(() {
+      _batchMode = true;
+      _batchSelected.clear();
+    });
+  }
+
+  void _exitBatchMode() {
+    setState(() {
+      _batchMode = false;
+      _batchSelected.clear();
+      _batchBusy = false;
+    });
+  }
+
+  void _toggleBatchEntry(SiteGridEntry entry) {
+    setState(() {
+      if (!_batchSelected.remove(entry.id)) {
+        _batchSelected.add(entry.id);
+      }
+    });
+  }
+
+  void _toggleSelectAllVisible() {
+    final visible = _batchVisibleEntries();
+    setState(() {
+      if (_batchAllVisibleSelected) {
+        for (final entry in visible) {
+          _batchSelected.remove(entry.id);
+        }
+      } else {
+        _batchSelected.addAll(visible.map((entry) => entry.id));
+      }
+    });
+  }
+
+  /// 一键删除／卸载：海阔站走规则库真删，导入站走登记表批量删（含
+  /// 站点库行墓碑，重启不复活），内置站只隐藏。执行完退出批量模式并
+  /// 把行从当前列表摘掉。
+  Future<void> _runBatchDelete() async {
+    if (_batchSelected.isEmpty || _batchBusy) return;
+    final targets = [
+      for (final entry in _entries)
+        if (_batchSelected.contains(entry.id)) entry,
+    ];
+    if (targets.isEmpty) {
+      _exitBatchMode();
+      return;
+    }
+    final hiker = <SiteGridEntry>[];
+    final registry = <SiteGridEntry>[];
+    final hidden = <SiteGridEntry>[];
+    for (final entry in targets) {
+      if (isHikerSiteId(entry.id) && widget.onUninstallHiker != null) {
+        hiker.add(entry);
+      } else if (entry.zone == SiteGridZone.builtin) {
+        hidden.add(entry);
+      } else {
+        registry.add(entry);
+      }
+    }
+    final parts = <String>[
+      if (registry.isNotEmpty) '删除 ${registry.length} 个导入站',
+      if (hiker.isNotEmpty) '卸载 ${hiker.length} 个海阔站',
+      if (hidden.isNotEmpty) '隐藏 ${hidden.length} 个内置站（可在「站源管理」恢复）',
+    ];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (confirmContext) => XpAlertDialog(
+        key: const ValueKey('site-grid-batch-confirm'),
+        title: const Text(
+          '批量删除站点',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        content: Text(
+          '将${parts.join('，')}。'
+          '\n删除／卸载后从站点列表移除，导入的 Python 脚本和本地文件一并清理；操作不可恢复。',
+          style: const TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('site-grid-batch-confirm-cancel'),
+            onPressed: () => Navigator.pop(confirmContext, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            key: const ValueKey('site-grid-batch-confirm-ok'),
+            onPressed: () => Navigator.pop(confirmContext, true),
+            child: const Text(
+              '删除',
+              style: TextStyle(color: XpPalette.destructiveInk),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _batchBusy = true);
+    var handled = 0;
+    try {
+      if (hiker.isNotEmpty) {
+        handled += await uninstallHikerSites([
+          for (final entry in hiker) entry.id,
+        ]);
+      }
+      if (registry.isNotEmpty) {
+        handled += await SourceRegistry.instance.removeCustomBatch([
+          for (final entry in registry) entry.id,
+        ]);
+      }
+      for (final entry in hidden) {
+        await SourceRegistry.instance.setBuiltinEnabled(
+          adultSiteIdForUnifiedId(entry.id),
+          false,
+        );
+        handled++;
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _batchBusy = false);
+      _snackHere('删除时出了点问题，重试一次或去「站源管理」逐条删');
+      return;
+    }
+    if (!mounted) return;
+    final goneIds = {for (final entry in targets) entry.id};
+    setState(() {
+      _entries.removeWhere((entry) => goneIds.contains(entry.id));
+      _batchSelected.clear();
+      _batchMode = false;
+      _batchBusy = false;
+    });
+    _snackHere(handled == 0 ? '没有可删除的站点' : '已删除／卸载 $handled 个站点');
+  }
+
   void _snackHere(String text) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
@@ -652,21 +824,35 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             children: [
               Row(
                 children: [
-                  const Text(
-                    '切换站点',
-                    style: TextStyle(
+                  Text(
+                    _batchMode ? '批量管理' : '切换站点',
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
                   ),
                   const Spacer(),
+                  if (_batchMode)
+                    TextButton(
+                      key: const ValueKey('site-grid-batch-select-all'),
+                      onPressed: _batchBusy ? null : _toggleSelectAllVisible,
+                      style: TextButton.styleFrom(foregroundColor: moyiCyan),
+                      child: Text(_batchAllVisibleSelected ? '取消全选' : '全选'),
+                    ),
+                  if (!_batchMode && widget.onDeleteSite != null)
+                    IconButton(
+                      key: const ValueKey('site-grid-batch'),
+                      tooltip: '批量管理',
+                      icon: const Icon(Icons.checklist, color: moyiCyan),
+                      onPressed: _enterBatchMode,
+                    ),
                   // 右上角导入入口（2026-11-29 用户令，照魔蚁
                   // 站点列表同位钮）：先关弹窗再走调用方的导入
                   // 回调（导入分流框：本地多选 / 远程配置），
                   // 导完由调用方重开弹窗、落到新站所在区并定位。
                   // 不跳任何管理页。
-                  if (widget.onImport != null)
+                  if (!_batchMode && widget.onImport != null)
                     IconButton(
                       key: const ValueKey('site-grid-import'),
                       tooltip: '导入站点',
@@ -714,10 +900,16 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                   ),
                 ),
               ),
-              if (widget.onDeleteSite != null) ...[
+              if (_batchMode) ...[
                 const SizedBox(height: 8),
                 const Text(
-                  '长按站点可删除或隐藏',
+                  '点站点勾选，底部可一键删除／卸载；内置站只隐藏，可在「站源管理」恢复',
+                  style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
+                ),
+              ] else if (widget.onDeleteSite != null) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  '长按站点可删除或隐藏，右上角可批量管理',
                   style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                 ),
               ],
@@ -768,9 +960,56 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                   ),
                 ),
               ),
+              if (_batchMode) _batchActionBar(),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// 批量模式底部操作条：已选计数 + 取消 + 一键删除／卸载。
+  Widget _batchActionBar() {
+    final count = _batchSelected.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Text(
+            '已选 $count 个',
+            key: const ValueKey('site-grid-batch-count'),
+            style: const TextStyle(fontSize: 13, color: moyiBodyOnDark),
+          ),
+          const Spacer(),
+          TextButton(
+            key: const ValueKey('site-grid-batch-cancel'),
+            onPressed: _batchBusy ? null : _exitBatchMode,
+            child: const Text('取消', style: TextStyle(color: moyiMutedOnDark)),
+          ),
+          const SizedBox(width: 6),
+          FilledButton.icon(
+            key: const ValueKey('site-grid-batch-delete'),
+            onPressed: count == 0 || _batchBusy ? null : _runBatchDelete,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB3261E),
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: const Color(0xFF3A2A2A),
+              disabledForegroundColor: Colors.white54,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+            icon: _batchBusy
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.delete_forever, size: 18),
+            label: Text(_batchBusy ? '处理中…' : '删除／卸载'),
+          ),
+        ],
       ),
     );
   }
@@ -960,15 +1199,26 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
   /// 成人站的境界门禁在调用方组表时已过滤（未解锁根本不入表），
   /// 这里不取、不露未解锁站的封面。
   Widget _tile(SiteGridEntry entry, Color selectedColor) {
-    final selected = entry.id == widget.selectedId;
+    final selectable = _batchSelectable(entry);
+    final batchChecked = _batchSelected.contains(entry.id);
+    final selected = !_batchMode && entry.id == widget.selectedId;
     final firstChar = entry.name.isEmpty ? '?' : entry.name.characters.first;
     final tier = SiteHealthPrefs.instance.enabled.value
         ? SiteHealthStore.instance.tierOf(entry.id)
         : null;
+    final borderColor = _batchMode
+        ? (batchChecked ? _batchAccent : moyiDarkCardBorder)
+        : (selected ? selectedColor : moyiDarkCardBorder);
     final tile = InkWell(
       key: ValueKey('site-grid-row-${entry.id}'),
-      onTap: () => Navigator.pop(context, entry.id),
-      onLongPress: _canHikerMenu(entry)
+      onTap: _batchMode
+          ? (selectable && !_batchBusy
+                ? () => _toggleBatchEntry(entry)
+                : null)
+          : () => Navigator.pop(context, entry.id),
+      onLongPress: _batchMode
+          ? null
+          : _canHikerMenu(entry)
           ? () => _showHikerMenu(entry)
           : _canDelete(entry)
           ? () => _confirmDelete(entry)
@@ -978,10 +1228,14 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected ? selectedColor : moyiDarkCardBorder,
-            width: selected ? 2 : 1,
+            color: borderColor,
+            width: (selected || batchChecked) ? 2 : 1,
           ),
-          color: selected ? selectedColor.withValues(alpha: 0.12) : null,
+          color: selected
+              ? selectedColor.withValues(alpha: 0.12)
+              : batchChecked
+              ? _batchAccent.withValues(alpha: 0.14)
+              : null,
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -1028,6 +1282,28 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                         ),
                       ),
                     ),
+                  if (_batchMode)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        key: ValueKey('site-grid-batch-check-${entry.id}'),
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: batchChecked
+                              ? _batchAccent
+                              : Colors.black.withValues(alpha: 0.5),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white70, width: 1),
+                        ),
+                        child: Icon(
+                          selectable ? Icons.check : Icons.block,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1045,8 +1321,14 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                       : entry.name.length > 8
                       ? 10.5
                       : 12,
-                  fontWeight: selected ? FontWeight.w600 : null,
-                  color: selected ? selectedColor : moyiBodyOnDark,
+                  fontWeight: (selected || batchChecked)
+                      ? FontWeight.w600
+                      : null,
+                  color: selected
+                      ? selectedColor
+                      : batchChecked
+                      ? _batchAccent
+                      : moyiBodyOnDark,
                 ),
               ),
             ),

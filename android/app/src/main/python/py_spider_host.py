@@ -176,6 +176,85 @@ def cf_fetch(url, headers_json="{}", method="GET", body=""):
     )
 
 
+_STREAM_FETCH_LIMIT = 32 * 1024 * 1024
+_cs_fetch_lock = None
+
+
+def cf_fetch_bytes(url, headers_json="{}"):
+    """取流字节通道（2026-12-07）。
+
+    播放器取 m3u8/分片时，原生 HTTP 客户端（Dart http / OkHttp）拿到的是
+    Cloudflare 的 403「Attention Required」——那个 CDN 按客户端指纹挡，
+    带不带 Referer、UA 是什么都一样（实测：同一地址 requests 一律 403，
+    cloudscraper 会话 200）。请求头这条路走不通，只能换客户端。
+
+    这里复用 cf_fetch 那条 cloudscraper 会话（挑战只解一次，cf_clearance
+    留在会话里，后续分片就只剩一次普通 HTTP 往返），取**原始字节**并用
+    base64 回传——cf_fetch 走的是 str(body)，二进制分片过一遍文本解码就
+    废了，播放器拿到的是花屏/解析失败。
+
+    返回 JSON：{ok, status, ct, b64, len, url} / {ok: False, error}。
+    """
+    headers = {}
+    try:
+        decoded = json.loads(headers_json or "{}")
+        if isinstance(decoded, dict):
+            headers = {str(key): str(value) for key, value in decoded.items()}
+    except Exception:
+        headers = {}
+    ua = ""
+    for key, value in headers.items():
+        if str(key).lower() == "user-agent":
+            ua = str(value)
+            break
+    session = _cs_session(ua)
+    if session is None:
+        return json.dumps(
+            {"ok": False, "error": "cloudscraper unavailable"}, ensure_ascii=False
+        )
+    # requests.Session 的 cookie jar 不是线程安全的：播放器一边播一边
+    # 预取分片时会有多路并发进来，这里串行化（单次往返 20~40ms，
+    # 串起来仍远快于 4 秒一个分片的播放节奏）。
+    global _cs_fetch_lock
+    if _cs_fetch_lock is None:
+        import threading
+        _cs_fetch_lock = threading.Lock()
+    try:
+        with _cs_fetch_lock:
+            resp = session.get(
+                url,
+                headers=headers,
+                timeout=_norm_timeout(25),
+                allow_redirects=True,
+            )
+    except Exception as error:
+        return json.dumps(
+            {"ok": False, "error": str(error) or "fetch failed"}, ensure_ascii=False
+        )
+    body = resp.content or b""
+    if len(body) > _STREAM_FETCH_LIMIT:
+        return json.dumps(
+            {"ok": False, "error": "too large", "status": int(resp.status_code or 0)},
+            ensure_ascii=False,
+        )
+    ct = ""
+    try:
+        ct = str(resp.headers.get("content-type", "") or "")
+    except Exception:
+        ct = ""
+    return json.dumps(
+        {
+            "ok": True,
+            "status": int(resp.status_code or 0),
+            "ct": ct,
+            "len": len(body),
+            "b64": base64.b64encode(body).decode("ascii"),
+            "url": str(getattr(resp, "url", "") or url),
+        },
+        ensure_ascii=False,
+    )
+
+
 class _FetchResult(str):
     def __new__(cls, body, status=200, headers=None, url=""):
         obj = super().__new__(cls, body)

@@ -133,5 +133,25 @@ class PyBridge(context: Context) {
                 null
             }
         }
+
+        /// 取流字节通道（2026-12-07）：播放器取 m3u8/分片被 Cloudflare
+        /// 按客户端指纹 403 时，原生 HTTP 换多少请求头都过不去，只能换
+        /// 客户端取——Python 侧用同一条 cloudscraper 会话取原始字节，
+        /// base64 回传（文本通道会把二进制分片解坏，见 cf_fetch_bytes）。
+        /// 返回 Python 侧原样 JSON 串，失败回 null。
+        fun cfFetchBytesSync(url: String, headersJson: String): String? {
+            val context = globalContext ?: return null
+            return try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(context))
+                }
+                Python.getInstance()
+                    .getModule("py_spider_host")
+                    .callAttr("cf_fetch_bytes", url, headersJson)
+                    .toString()
+            } catch (error: Throwable) {
+                null
+            }
+        }
     }
 }
