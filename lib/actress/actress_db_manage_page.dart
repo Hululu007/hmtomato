@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../hiker/haikuo_db_file_import.dart';
 import '../hiker/haikuo_zip_import.dart';
 import '../services/import_debug_log.dart';
 import '../services/import_failure_record.dart';
@@ -939,11 +940,11 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       _localError = null;
     });
     // 海阔备份先行（与外部打开同口径）：zip 备份包走流式
-    // 接缝，不进女优库认库链，结果落本页消息行。
-    final hiker = await tryImportHikerZipFile(
-      path: path,
-      sourceName: sourceName,
-    );
+    // 接缝、带 articlelistrule 的 .db 整库直迁，都不进女优库
+    // 认库链，结果落本页消息行。
+    final hiker =
+        await tryImportHikerZipFile(path: path, sourceName: sourceName) ??
+        await tryImportHikerDbFile(path: path, sourceName: sourceName);
     if (hiker != null) {
       if (deleteAfter) {
         try {

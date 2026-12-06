@@ -202,7 +202,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('导入本地文件'), findsOneWidget);
-      expect(find.text('从手机里选 .py/.json/.html 文件，可多选批量导入'), findsOneWidget);
+      expect(find.text('从手机里选 .py/.json/.html/.db 文件，可多选批量导入'), findsOneWidget);
       expect(find.text('添加远程配置'), findsOneWidget);
       expect(find.text('填 TVBox 配置地址或选本地配置文件'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('site-import-route-cancel')));

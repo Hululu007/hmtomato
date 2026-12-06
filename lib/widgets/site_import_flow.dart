@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 import '../hiker/haikuo_backup_import.dart';
 import '../hiker/haikuo_clipboard.dart';
 import '../hiker/haikuo_codec.dart';
+import '../hiker/haikuo_lan_sync_panel.dart';
 import '../hiker/haikuo_program.dart';
 import '../hiker/haikuo_store.dart';
+import '../hiker/haikuo_subscription.dart';
+import '../hiker/haikuo_subscription_panel.dart';
 import '../hiker/hiker_sites.dart';
 import '../services/file_text_picker.dart';
 import '../services/local_file_import.dart';
@@ -68,7 +71,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
             leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
             title: const Text('导入本地文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
-              '从手机里选 .py/.json/.html 文件，可多选批量导入',
+              '从手机里选 .py/.json/.html/.db 文件，可多选批量导入',
               style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'local'),
@@ -168,10 +171,33 @@ Future<SiteImportFlowResult> _importHikerFlow(
             leading: const Icon(Icons.link, color: XpPalette.iconAccent),
             title: const Text('填链接', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
-              '规则文件的 http(s) 地址',
+              '规则文件的 http(s) 地址；带版本号的规则自动登记订阅',
               style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'url'),
+          ),
+          ListTile(
+            key: const ValueKey('hiker-import-route-lan'),
+            leading: const Icon(Icons.wifi, color: XpPalette.iconAccent),
+            title: const Text('局域网同步', style: TextStyle(fontSize: 15)),
+            subtitle: const Text(
+              '本机开接收端，同一局域网的设备把规则推过来，确认后入库',
+              style: TextStyle(fontSize: 12),
+            ),
+            onTap: () => Navigator.pop(dialogContext, 'lan'),
+          ),
+          ListTile(
+            key: const ValueKey('hiker-import-route-subs'),
+            leading: const Icon(
+              Icons.system_update_alt,
+              color: XpPalette.iconAccent,
+            ),
+            title: const Text('订阅与更新', style: TextStyle(fontSize: 15)),
+            subtitle: const Text(
+              '检查已订阅规则的更新，或把本地规则导成订阅单元分享',
+              style: TextStyle(fontSize: 12),
+            ),
+            onTap: () => Navigator.pop(dialogContext, 'subs'),
           ),
         ],
       ),
@@ -329,7 +355,45 @@ Future<SiteImportFlowResult> _importHikerFlow(
           actionLabel: '导入',
         );
         if (url != null && url.trim().isNotEmpty) {
-          collect(await store.importUrl(url.trim()));
+          final sourceUrl = url.trim();
+          final result = await store.importUrl(sourceUrl);
+          collect(result);
+          // 订阅自动登记：经链接导入且带版本号的规则，登记成
+          // 订阅（来源就是这个链接），之后可在「订阅与更新」
+          // 里检查更新；登记失败不挡导入结果。
+          final subscriptions = HaikuoSubscriptionStore(haikuoStore: store);
+          for (final program in [...result.added, ...result.updated]) {
+            if (program.version.trim().isEmpty) continue;
+            try {
+              await subscriptions.register(
+                program: program,
+                sourceUrl: sourceUrl,
+              );
+            } catch (_) {
+              // 登记是附带动作，失败不报、不挡导入
+            }
+          }
+        }
+      case 'lan':
+        final ids = await showDialog<List<String>>(
+          context: context,
+          builder: (_) => HaikuoLanSyncPanel(store: store),
+        );
+        if (ids != null) {
+          importedIds.addAll(ids);
+          importedCount += ids.length;
+        }
+      case 'subs':
+        final ids = await showDialog<List<String>>(
+          context: context,
+          builder: (_) => HaikuoSubscriptionPanel(
+            store: store,
+            subscriptions: HaikuoSubscriptionStore(haikuoStore: store),
+          ),
+        );
+        if (ids != null) {
+          importedIds.addAll(ids);
+          importedCount += ids.length;
         }
     }
   } on HaikuoFormatException catch (e) {
@@ -408,7 +472,7 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
   try {
     files = await pickTextFiles(
       label: '本地源文件',
-      extensions: const ['py', 'json', 'html', 'htm', 'js', 'xbpq', 'zip'],
+      extensions: const ['py', 'json', 'html', 'htm', 'js', 'xbpq', 'db', 'zip'],
     );
   } catch (e) {
     if (context.mounted) {

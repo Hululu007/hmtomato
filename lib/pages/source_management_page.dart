@@ -10,6 +10,7 @@ import '../actress/actress_mytv_bind.dart';
 import '../actress/all_files_access_prompt.dart';
 import '../actress/import_job_service.dart';
 import '../actress/unified_import_page.dart';
+import '../hiker/haikuo_db_file_import.dart';
 import '../hiker/haikuo_zip_import.dart';
 import '../services/file_text_picker.dart';
 import '../services/import_failure_record.dart';
@@ -296,11 +297,11 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
   }) async {
     if (_jobService.state.value.running) return;
     // 海阔备份先行（与外部打开同口径）：zip 备份包走流式
-    // 接缝，不进女优库认库链，结果用 SnackBar 报。
-    final hiker = await tryImportHikerZipFile(
-      path: path,
-      sourceName: sourceName,
-    );
+    // 接缝、带 articlelistrule 的 .db 整库直迁，都不进女优库
+    // 认库链，结果用 SnackBar 报。
+    final hiker =
+        await tryImportHikerZipFile(path: path, sourceName: sourceName) ??
+        await tryImportHikerDbFile(path: path, sourceName: sourceName);
     if (hiker != null) {
       if (deleteAfter) {
         try {
@@ -750,7 +751,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     try {
       picked = await pickTextFiles(
         label: '本地源文件',
-        extensions: ['py', 'json', 'html', 'htm', 'js', 'xbpq', 'zip'],
+        extensions: ['py', 'json', 'html', 'htm', 'js', 'xbpq', 'db', 'zip'],
       );
     } catch (e) {
       if (!mounted) return;

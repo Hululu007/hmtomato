@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../hiker/haikuo_helpers.dart';
 import '../hiker/haikuo_store.dart';
 import '../hiker/haikuo_zip_import.dart';
 import '../hiker/hiker_sites.dart';
@@ -356,11 +357,44 @@ class LocalFileImportService {
             continue;
           }
         }
+        // 二进制先行：SQLite 数据库不能走文本判型（解成文本
+        // 必成乱码）。文件头是 SQLite 的一律按海阔原版规则库
+        // 整库直迁（仓库自己认 articlelistrule 表、没有表会
+        // 报中文实因）；名字叫 .db 却没有 SQLite 文件头的，
+        // 直接报实因，不让它落进文本链报一句看不懂的无法识别。
+        if (isSqliteBytes(bytes)) {
+          final imported = await _importHikerDb(file.name, bytes);
+          results.add(
+            LocalImportFileResult(
+              fileName: file.name,
+              ok: true,
+              sites: imported.sites,
+              siteIds: imported.siteIds,
+            ),
+          );
+          continue;
+        }
+        if (_hasDbExtension(file.name)) {
+          throw StateError(
+            '${file.name}：不是有效的数据库文件（文件头不是 SQLite 格式，可能已损坏或改错了扩展名）',
+          );
+        }
         final text = decodePickedText(bytes);
         final kind = classifyLocalImportFile(file.name, text);
         final base = _fileBase(file.name);
         if (kind == LocalImportKind.jsonHiker) {
-          results.add(await _importHikerRule(file.name, text));
+          // 海阔规则不进登记表：落海阔仓库（与口令/文件导入同一
+          // 落点），汇总按仓库回的条目写（站名＋影视区，id 带
+          // hiker: 前缀供切站弹窗落扩展区定位）。
+          final imported = await _importHikerJson(file.name, text);
+          results.add(
+            LocalImportFileResult(
+              fileName: file.name,
+              ok: true,
+              sites: imported.sites,
+              siteIds: imported.siteIds,
+            ),
+          );
           continue;
         }
         final entries = await _importOne(kind, base, file.name, text);
@@ -392,29 +426,69 @@ class LocalFileImportService {
     return batch;
   }
 
-  /// 海阔小程序规则文件（2026-12-06 加）：走海阔自己的导入链——与
-  /// 站源管理里的「导入海阔规则」同一条（同名默认替换、规则落海阔
-  /// 仓库、影视区插件区出现条目），这里只是把它接进统一的批量导入
-  /// 结果口径：分区一律「影视区」，站 id 带 `hiker:` 前缀（与
-  /// [hikerSiteIdPrefix] 一致），选站弹窗靠它落区定位。
-  Future<LocalImportFileResult> _importHikerRule(
+  /// 海阔规则 JSON 落海阔仓库：与切站弹窗「导入海阔规则」的文件
+  /// 路同一条链（HaikuoStore.importBytes，同名替换口径一致），
+  /// 导成的站进影视区站列的扩展区。仓库认不出内容时它自己抛
+  /// 中文 HaikuoFormatException，调用方按失败汇总。
+  /// 返回汇总用的（站名＋分区）与站 id（hiker: 前缀）。
+  Future<
+    ({List<({String name, String zone})> sites, List<String> siteIds})
+  >
+  _importHikerJson(String fileName, String text) {
+    return _importHikerBytes(
+      fileName,
+      utf8.encode(text),
+      origin: '文件：$fileName',
+      emptyMessage: '$fileName：海阔规则里没有可导入的小程序',
+    );
+  }
+
+  /// 海阔原版规则库（.db）整库直迁：与 JSON 路同一个落点
+  /// （HaikuoStore.importBytes 内部按 articlelistrule 全表映射），
+  /// 汇总口径一致。坏库/半库由仓库报中文实因（没有规则表 /
+  /// 没有可导入的规则 / 读取失败），不在这里另编。
+  Future<
+    ({List<({String name, String zone})> sites, List<String> siteIds})
+  >
+  _importHikerDb(String fileName, List<int> bytes) {
+    return _importHikerBytes(
+      fileName,
+      bytes,
+      origin: '数据库文件：$fileName',
+      emptyMessage: '$fileName：海阔数据库里没有可导入的规则',
+    );
+  }
+
+  Future<
+    ({List<({String name, String zone})> sites, List<String> siteIds})
+  >
+  _importHikerBytes(
     String fileName,
-    String text,
-  ) async {
-    final result = await HaikuoStore().importText(text, origin: '文件');
+    List<int> bytes, {
+    required String origin,
+    required String emptyMessage,
+  }) async {
+    final store = hikerStoreOverride ?? haikuoStore;
+    final result = await store.importBytes(bytes, origin: origin);
     final programs = [...result.added, ...result.updated];
     if (programs.isEmpty) {
-      throw StateError('海阔规则文件里没有识别到可用的小程序');
+      throw StateError(emptyMessage);
     }
-    return LocalImportFileResult(
-      fileName: fileName,
-      ok: true,
+    return (
       sites: [
         for (final program in programs)
           (name: program.name, zone: '影视区'),
       ],
-      siteIds: [for (final program in programs) 'hiker:${program.id}'],
+      siteIds: [for (final program in programs) hikerSiteIdOf(program)],
     );
+  }
+
+  /// 文件名是不是数据库扩展名（.db/.sqlite/.sqlite3）。
+  bool _hasDbExtension(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.db') ||
+        lower.endsWith('.sqlite') ||
+        lower.endsWith('.sqlite3');
   }
 
   /// 海阔备份压缩包（.zip）：走 zip 接缝的字节版入口（内部

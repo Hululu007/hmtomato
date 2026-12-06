@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../actress/actress_db_import.dart';
 import '../actress/actress_db_source.dart';
 import '../actress/import_job_service.dart';
+import '../hiker/haikuo_db_file_import.dart';
 import '../hiker/haikuo_store.dart';
 import '../hiker/haikuo_zip_import.dart';
 import 'idj_plugin_store.dart';
@@ -25,6 +26,8 @@ import 'sql_text_stream.dart' show importFailureZh;
 /// - .sql/.db/.gz（或文件头就是 SQLite/gzip）→ 统一导入分发
 ///   [UnifiedImportDispatch]，由 [ImportJobService] 驱动（与
 ///   数据库管理页「选其他文件」同一条链：认库＋分段导入）；
+///   例外：.db 里带 articlelistrule 表的是海阔原版规则库，
+///   先经 [tryImportHikerDbFile] 整库直迁进海阔仓库；
 /// - .zip（或文件头是 PK）→ 海阔备份包链 [tryImportHikerZipFile]
 ///   （流式解压、先库后散件；百 MB 级备份包不整份读进内存）；
 /// - 本地 .jar → 本树 jar 桥只认网址导入（登记表 addJarImport
@@ -320,6 +323,23 @@ class ExternalFileIntakeService {
     String name,
     String path,
   ) async {
+    // 海阔原版规则库先行：.db 里装着 articlelistrule 的是海阔
+    // 备份库、不是女优库——先探一眼（只查表名，大库不整读），
+    // 是海阔库就整库直迁进海阔仓库，不进女优库认库链（那边
+    // 只会报认不出库）。不是海阔库返回 null，照旧走下面。
+    final hiker = await tryImportHikerDbFile(
+      path: path,
+      sourceName: name,
+      store: hikerStoreOverride,
+    );
+    if (hiker != null) {
+      return ExternalIntakeResult(
+        fileName: name,
+        ok: hiker.ok,
+        message: hiker.message,
+        siteIds: hiker.siteIds,
+      );
+    }
     final job = ImportJobService.instance;
     if (job.isRunning) {
       return ExternalIntakeResult(

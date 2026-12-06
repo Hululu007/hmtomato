@@ -63,6 +63,7 @@ Map<String, dynamic>? haikuoDbRowToRule(Map<String, dynamic> row) {
     'year_name': text(row['year_name']),
     'year_url': text(row['year_url']),
     'firstHeader': text(row['firstheader']),
+    'titlecolor': text(row['titlecolor']),
     'group': text(row['group_lpcolumn']),
     'type': text(row['type']),
     'ua': text(row['ua']),
