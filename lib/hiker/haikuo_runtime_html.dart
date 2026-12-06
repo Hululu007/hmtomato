@@ -3423,7 +3423,12 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     var out = {};
     var text = String(q || '');
     if (!text) return out;
-    text.split('&').forEach(function (pair) {
+    // 全角 ＆ 是分隔符、全角双写 ＆＆ 是值里的字面 &（官方
+    // help_link 口径，文档对齐批补）：先护住 ＆＆ 再按 &/＆ 切分。
+    var guard = '\u0001';
+    text = text.split('＆＆').join(guard);
+    text.split(/[&＆]/).forEach(function (pair) {
+      pair = pair.split(guard).join('&');
       var eq = pair.indexOf('=');
       if (eq > 0) out[decodeURIComponentSafe(pair.slice(0, eq))] = decodeURIComponentSafe(pair.slice(eq + 1));
       else if (pair) out[decodeURIComponentSafe(pair)] = '';
@@ -8580,6 +8585,8 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   // + [@js=解密代码]。@headers= 优先于老式头；@js= 取剩余整段。
   function parseImageSuffix(raw) {
     var text = stripFlags(String(raw || ''));
+    // 「#扩展名#」式图片尾标不在旗标表里，单独剥（文档对齐批补）。
+    text = text.replace(/#\.(?:jpg|jpeg|png|gif|webp|bmp)#?/gi, '');
     var base = text;
     var headers = {};
     var jsCode = null;
