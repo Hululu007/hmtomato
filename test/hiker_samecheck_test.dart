@@ -353,7 +353,7 @@ void main() {
       expect(detail.extra['play_from'], '默认');
     });
 
-    test('正片是播放页地址：解析不出——中文 StateError，不许冒充播放源', () async {
+    test('正片是播放页地址：二次解析到深度上限仍解不出——中文 StateError，不许冒充播放源', () async {
       final client = _detailClient(_DetailEval());
       final detail = await client.detail(
         'https://xsb.example.com/index.php/vod/detail/id/1001.html',
@@ -365,7 +365,10 @@ void main() {
         error = e;
       }
       expect(error, isA<StateError>());
-      expect((error as StateError).message, '该集链接是网页地址，壳内无法直接解析播放');
+      // 三期起播放页网址先走二次解析（抓 player_aaaa/直链）；本夹具
+      // 的假回包每轮都指回播放页，解析到深度上限放弃——仍是中文
+      // StateError、仍不把网页冒充播放源（二期「直接报空」口径翻转）。
+      expect((error as StateError).message, '解析跳转太深，放弃');
     });
 
     test('备用集 lazy 解析出 m3u8 直链（真地址）', () async {
@@ -415,7 +418,10 @@ void main() {
         error = e;
       }
       expect(error, isA<StateError>());
-      expect((error as StateError).message, contains('网页地址'));
+      // 三期起 lazy 解回网页地址不再直接报空：转进播放页二次解析，
+      // 页里没有 player_aaaa 也没有媒体直链才给中文错——仍不把
+      // 网页交给播放器。
+      expect((error as StateError).message, '该集的播放页里没找到能播的地址');
     });
   });
 
