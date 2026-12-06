@@ -661,12 +661,15 @@ class HaikuoStore {
     required String origin,
   }) async {
     final rows = await _readDbRows(bytes);
-    final rules = <Map<String, dynamic>>[];
-    for (final row in rows) {
-      final rule = haikuoDbRowToRule(row);
-      if (rule == null) continue;
-      rules.add(rule);
-    }
+    return _programsFromDbRows(rows, origin: origin);
+  }
+
+  /// `articlelistrule` 全表行 → 规则列表（字节路与按路径路共用）。
+  List<HaikuoProgram> _programsFromDbRows(
+    List<Map<String, dynamic>> rows, {
+    required String origin,
+  }) {
+    final rules = _rulesFromDbRows(rows);
     if (rules.isEmpty) {
       throw const HaikuoFormatException('数据库里没有找到可导入的规则');
     }
@@ -677,20 +680,89 @@ class HaikuoStore {
     return programs;
   }
 
+  /// 数据库行 → 规则映射（转不出规则的行跳过）。
+  List<Map<String, dynamic>> _rulesFromDbRows(
+    List<Map<String, dynamic>> rows,
+  ) {
+    final rules = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      final rule = haikuoDbRowToRule(row);
+      if (rule == null) continue;
+      rules.add(rule);
+    }
+    return rules;
+  }
+
+  /// 按路径整库导入（大文件口径）：备份库已经落盘时（外部打开
+  /// 的 .db、zip 流式解出的 .db）直接只读打开原文件取行，不把
+  /// 整库字节读进内存、也不再复制一份临时文件——162MB 量级的
+  /// 备份包走字节路会在这里爆内存。测试注入了 dbReader 时退回
+  /// 字节路（假读者没有真文件可开），口径与 [importBytes] 一致。
+  Future<HaikuoImportResult> importDbFile(
+    String path, {
+    String origin = '数据库文件',
+    Future<HaikuoDuplicateDecision> Function(List<HaikuoDuplicate> duplicates)?
+    onDuplicates,
+  }) async {
+    final List<HaikuoProgram> programs;
+    if (_dbReader != null) {
+      programs = await _programsFromDbBytes(
+        await File(path).readAsBytes(),
+        origin: origin,
+      );
+    } else {
+      programs = _programsFromDbRows(
+        await _readDbRowsAtPath(path),
+        origin: origin,
+      );
+    }
+    return addAll(programs, origin: origin, onDuplicates: onDuplicates);
+  }
+
   /// 读备份数据库的 `articlelistrule` 全表（只读打开，读完就删临时文件）。
+  ///
+  /// 坏库口径：文件头是 SQLite 但内部已损坏（页坏/加密/写一半）
+  /// 时打开或查询会抛 sqflite 的英文异常——一律收成中文实因
+  /// [HaikuoFormatException]，不把英文原文漏给用户；「没有规则
+  /// 表」是另一种实因，单独报、不用这句盖住。
   Future<List<Map<String, dynamic>>> _readDbRows(List<int> bytes) async {
-    final reader = _dbReader;
-    if (reader != null) return reader(bytes);
-    final dir = await root;
-    final tmp = File(
-      p.join(
-        dir.path,
-        'haikuo_import_${DateTime.now().microsecondsSinceEpoch}.db',
-      ),
-    );
     try {
-      await tmp.writeAsBytes(bytes, flush: true);
-      final db = await openDatabase(tmp.path, readOnly: true);
+      final reader = _dbReader;
+      // 必须 await：直接 return 读者未来的话，它的异常会绕过
+      // 下面 catch 的中文收口（测试注入读者时实测漏出英文原文）。
+      if (reader != null) return await reader(bytes);
+      final dir = await root;
+      final tmp = File(
+        p.join(
+          dir.path,
+          'haikuo_import_${DateTime.now().microsecondsSinceEpoch}.db',
+        ),
+      );
+      try {
+        await tmp.writeAsBytes(bytes, flush: true);
+        return await _readDbRowsAtPath(tmp.path);
+      } finally {
+        try {
+          await tmp.delete();
+        } catch (_) {
+          // 临时文件删不掉也无妨，下次导入会覆盖
+        }
+      }
+    } on HaikuoFormatException {
+      rethrow;
+    } catch (_) {
+      throw const HaikuoFormatException('数据库读取失败：文件可能已损坏，或不是完整的海阔规则备份库');
+    }
+  }
+
+  /// 按路径读 `articlelistrule` 全表：直接只读打开原文件，不复制、
+  /// 不整份读进内存（大库与 zip 解出的库都走这里）。
+  ///
+  /// 坏库口径与 [_readDbRows] 一致：「没有规则表」单独报实因，
+  /// 其余打开/查询异常一律收成中文「读取失败」，不漏英文原文。
+  Future<List<Map<String, dynamic>>> _readDbRowsAtPath(String path) async {
+    try {
+      final db = await openDatabase(path, readOnly: true);
       try {
         final tables = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='articlelistrule'",
@@ -706,12 +778,10 @@ class HaikuoStore {
       } finally {
         await db.close();
       }
-    } finally {
-      try {
-        await tmp.delete();
-      } catch (_) {
-        // 临时文件删不掉也无妨，下次导入会覆盖
-      }
+    } on HaikuoFormatException {
+      rethrow;
+    } catch (_) {
+      throw const HaikuoFormatException('数据库读取失败：文件可能已损坏，或不是完整的海阔规则备份库');
     }
   }
 
