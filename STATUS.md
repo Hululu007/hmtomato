@@ -418,3 +418,12 @@ manifest 注册。前后台交接，不在后台硬 kill。
   新文案（内核/市场源/换用/恢复内置/正在校验/换核没成功）均在 libapp.so
 - 签名 SHA-256 `0e8a2779…415b`（与 12.19 同一把，可覆盖安装）
 - **真机未验**（换核重启、下载安装整链需真机点一遍）
+
+## 2026-12-31（v2026.12.31）海阔规则 JSON 导入 + 影视区分类弹窗
+
+- 外部打开 / 批量导入的 .json 增加海阔规则判型（LocalJsonKind.hiker / LocalImportKind.jsonHiker）：
+  认 find_rule / col_type / hiker:// / class_name+class_url 特征，数组与 {data:[...]} 包裹也认；
+  认出来走海阔导入链落账，分区记影视区、站 id 带 hiker: 前缀。修复前一律「JSON 内容无法识别」。
+- 影视区分类条：分类 >11 时只排前 9 个，末尾「全部分类 N」弹四列网格；当前选中项必留在横排。
+- test/hiker_rule_json_import_test.dart：7 份真规则逐条验解析/分类数/MY_URL/分流，22 条全过。
+- 已排除的方向：`sdetail_find_rule: "*"` 是海阔「沿用详情规则」约定，代码里已跳过，不是 bug。
