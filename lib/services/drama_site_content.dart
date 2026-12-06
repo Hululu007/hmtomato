@@ -19,6 +19,7 @@ import 'drama_playback.dart';
 import 'drama_sites.dart';
 import 'local_media_proxy.dart';
 import 'hgtv_content.dart';
+import 'hongguo_route_sync.dart';
 import 'huangju_content.dart';
 import 'original_site_content.dart';
 import 'yeguo_content.dart';
@@ -1291,6 +1292,7 @@ class HongguoContentClient implements DramaSiteContentClient {
     if (RegExp(r'^\d+$').hasMatch(episode.videoId)) {
       return DramaPlaySource(url: direct360);
     }
+    HongguoRouteSync.shared.onPlaybackFailure();
     throw StateError('红果播放地址获取失败，请稍后重试');
   }
 

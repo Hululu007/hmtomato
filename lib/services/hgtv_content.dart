@@ -7,9 +7,10 @@ import 'drama_playback.dart';
 import 'drama_site_content.dart';
 import 'drama_sites.dart';
 import 'hongguo_identity.dart';
+import 'hongguo_route_sync.dart';
 import 'hongguo_sign.dart';
+import 'hongguo_wire.dart';
 
-const String _hgtvAppBase = 'https://api5-normal-sinfonlineb.fqnovel.com';
 const String _hgtvWebBase = 'https://hongguoduanju.com';
 
 String _goQueryEscape(String value) {
@@ -303,24 +304,34 @@ class HgtvContentClient implements DramaSiteContentClient {
   /// 本客户端定格的身份（供页面/测试核对，播放链不回头换）。
   HongguoAnonIdentity get identity => _identity;
 
+  /// 是否档案池身份（非真机型号）：只有档案池身份的机型/品牌才随
+  /// 协议参数同步，真机身份的机型/品牌是真机自己的、不覆盖。
+  bool get _isPoolProfile =>
+      _identity.profile.model == HongguoDeviceProfile.current.model &&
+      _identity.profile.brand == HongguoDeviceProfile.current.brand;
+
   Map<String, String> _appQuery() {
     final profile = _identity.profile;
+    // 版本面/渠道/系统档统一吃协议参数当前值（基线＝档案现行值）；
+    // 机型/品牌仅档案池身份覆盖，真机身份保持真机值。
+    final wire = HongguoWire.current;
+    final pool = _isPoolProfile;
     return {
       'aid': '8662',
       'app_name': 'novelread',
-      'version_code': profile.versionCode,
-      'version_name': profile.versionName,
-      'manifest_version_code': profile.versionCode,
-      'update_version_code': profile.versionCode,
-      'channel': profile.channel,
+      'version_code': wire.versionCode,
+      'version_name': wire.versionName,
+      'manifest_version_code': wire.versionCode,
+      'update_version_code': wire.versionCode,
+      'channel': wire.channel,
       'device_platform': 'android',
       'os': 'android',
       'ssmix': 'a',
-      'device_type': profile.model,
-      'device_brand': profile.brand,
+      'device_type': pool ? wire.deviceType : profile.model,
+      'device_brand': pool ? wire.deviceBrand : profile.brand,
       'language': 'zh',
-      'os_api': profile.osApi,
-      'os_version': profile.osVersion,
+      'os_api': wire.osApi,
+      'os_version': wire.osVersion,
       'resolution': profile.resolution,
       'dpi': profile.dpi,
       'ac': 'wifi',
@@ -328,7 +339,7 @@ class HgtvContentClient implements DramaSiteContentClient {
       'iid': _identity.installId,
       'host_abi': 'arm64-v8a',
       'dragon_device_type': 'phone',
-      'pv_player': profile.versionCode,
+      'pv_player': wire.versionCode,
       'compliance_status': '0',
       'need_personal_recommend': '1',
       'player_so_load': '1',
@@ -347,19 +358,31 @@ class HgtvContentClient implements DramaSiteContentClient {
     // 两次重试都回空 = 这套身份被拒，标记给下一次构造轮换；
     // 纯网络异常（超时/断连）不算被拒，不标记。
     var sawEmptyBody = false;
-    for (var attempt = 0; attempt < 2; attempt++) {
+    // 域名走线路表候选（B 优先）：主用域名重试 2 次，再转移到下一
+    // 候选 1 次；线路表只有基线时与原单点行为一致（B 主用、A 转移）。
+    final hosts = hongguoContentHosts();
+    final attemptHosts = <String>[
+      hosts.first,
+      hosts.first,
+      if (hosts.length > 1) hosts[1],
+    ];
+    for (var attempt = 0; attempt < attemptHosts.length; attempt++) {
       final now = DateTime.now();
       final query = _appQuery()
         ..['_rticket'] = now.millisecondsSinceEpoch.toString();
       final queryString = _hgtvQueryString(query);
-      final url = '$_hgtvAppBase$path?$queryString';
+      final url = 'https://${attemptHosts[attempt]}$path?$queryString';
       final headers = hongguoPlayerHeaders(
         url: url,
         body: body,
         now: now,
         rawQuery: queryString,
       );
-      headers['User-Agent'] = _identity.profile.userAgent;
+      headers['User-Agent'] = hongguoWireUserAgent(
+        _identity.profile.userAgent,
+        HongguoWire.current,
+        poolDevice: _isPoolProfile,
+      );
       headers['Accept'] = 'application/json';
       headers['X-XS-From-Web'] = '0';
       headers['Sdk-Version'] = '2';
@@ -378,6 +401,7 @@ class HgtvContentClient implements DramaSiteContentClient {
             StateError('红果 App 接口 HTTP ${response.statusCode}');
         lastError = httpError;
         if (response.statusCode >= 400 && response.statusCode < 500) {
+          HongguoRouteSync.shared.onPlaybackFailure();
           throw httpError;
         }
         continue;
@@ -398,15 +422,18 @@ class HgtvContentClient implements DramaSiteContentClient {
         final alt = _anyString(baseResp['StatusCode']);
         if (alt.isNotEmpty && alt != '0') {
           await _markIdentityRejected();
+          HongguoRouteSync.shared.onPlaybackFailure();
           throw StateError('红果 App 接口暂不可用（$alt）');
         }
       } else if (code != '0') {
         await _markIdentityRejected();
+        HongguoRouteSync.shared.onPlaybackFailure();
         throw StateError('红果 App 接口暂不可用（$code）');
       }
       return decoded;
     }
     if (sawEmptyBody) await _markIdentityRejected();
+    HongguoRouteSync.shared.onPlaybackFailure();
     throw lastError ?? StateError('红果 App 接口未返回有效数据');
   }
 

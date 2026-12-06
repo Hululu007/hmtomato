@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 
 import 'aes_cipher.dart';
 import 'hongguo_tables.dart';
+import 'hongguo_wire.dart';
 
 int _u32(int v) => v & 0xFFFFFFFF;
 
@@ -1321,7 +1322,9 @@ String? _queryFirst(String query, String key) {
   medusa.bytes(18, []);
   medusa.bytes(19, queryBodyHash);
   medusa.str(20, 'none');
-  medusa.sint(21, 312);
+  // 字段 21 与 Argus 同槽：原写死 312 已被证实是坏值（新匿名会话
+  // 200/0 字节，进协议黑名单），改读协议参数当前值（基线 369）。
+  medusa.sint(21, HongguoWire.current.field21);
   medusa.msg(23, env.out);
   medusa.str(
     24,
@@ -1452,9 +1455,12 @@ String hongguoPlayerArgus(
     environment.addAll(_sixGodVarint(value));
   }
 
-  envBytes(1, utf8.encode('25053RT47C'));
-  envBytes(2, utf8.encode('16'));
-  envBytes(3, utf8.encode('update_64'));
+  // 协议参数（机型/系统/渠道/版本名/flags/字段 21）统一读当前值：
+  // 基线与原写死逐字一致，远程同步换值后自动跟上（hongguo_wire）。
+  final wire = HongguoWire.current;
+  envBytes(1, utf8.encode(wire.deviceType));
+  envBytes(2, utf8.encode(wire.osVersion));
+  envBytes(3, utf8.encode(wire.channel));
   envVarint(4, 2147483648);
   varint(1, 0x20200929 * 2);
   varint(2, 2);
@@ -1462,10 +1468,10 @@ String hongguoPlayerArgus(
   bytesField(4, utf8.encode('8662'));
   bytesField(5, utf8.encode(deviceId));
   bytesField(6, utf8.encode('1611921764'));
-  bytesField(7, utf8.encode('7.4.3.32'));
+  bytesField(7, utf8.encode(wire.versionName));
   bytesField(8, utf8.encode('v04.07.01-ml-android'));
   varint(9, 135135744);
-  bytesField(10, List<int>.filled(8, 0));
+  bytesField(10, wire.flagsBytes);
   varint(11, 0);
   varint(12, timestamp * 2);
   bytesField(13, bodyHash.sublist(0, 6));
@@ -1473,7 +1479,7 @@ String hongguoPlayerArgus(
   bytesField(15, counters);
   bytesField(16, []);
   bytesField(20, utf8.encode('none'));
-  varint(21, 738);
+  varint(21, wire.field21 * 2); // zigzag 编码：369 → 738
   bytesField(23, environment);
   varint(25, 2);
   var data = _pkcs7Pad(message);

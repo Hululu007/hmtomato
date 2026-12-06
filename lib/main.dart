@@ -56,6 +56,7 @@ import 'services/fair_memory.dart';
 import 'services/connectivity_status.dart';
 import 'services/home_feed_cache.dart';
 import 'services/hongguo_identity.dart';
+import 'services/hongguo_route_sync.dart';
 import 'services/library_store.dart';
 import 'services/cultivation.dart';
 import 'services/game_service.dart';
@@ -125,6 +126,9 @@ Future<void> _prepareRuntime() async {
   // fail-soft：取不到/超时就退化档案池，不等启动；异步补达的
   // 真值只影响下一次身份校验，不动已定格的在播身份。
   unawaited(primeHongguoDeviceModel());
+  // 红果线路/协议同步：启动只装缓存（线路缓存为空才补拉一次），
+  // 正常播放不联网；播放失败才由各链回调补拉（10 分钟节流）。
+  unawaited(HongguoRouteSync.shared.ensureInitialized());
   // 短剧分享的「系统分享」走 Android 的 Intent.ACTION_SEND
   //（官方同一条路径）。桥不可用时 PlayletShare 自动降级为复制链接，
   // 不会把失败说成成功。
