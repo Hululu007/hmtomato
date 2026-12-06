@@ -785,6 +785,51 @@ class HaikuoStore {
     }
   }
 
+  /// 探针：这份字节是不是「带规则表 articlelistrule 的 SQLite
+  /// 库」。给统一导入分发/外部打开/数据库文件选择几条共用链
+  /// 路判路用：是海阔原版备份库才走整库直迁，不是就回 false
+  /// 让原链（女优库认库等）照旧处理，不抢别人的文件。表在但
+  /// 零行也算「是」（导入时会报「没有可导入的规则」实因，
+  /// 比落到别条链报认不出库更准）。
+  Future<bool> isHikerRuleDatabase(List<int> bytes) async {
+    if (!isSqliteBytes(bytes)) return false;
+    try {
+      await _readDbRows(bytes);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [isHikerRuleDatabase] 的按路径版：外部打开/文件选择拿到的
+  /// 可能是 GB 级女优库，不能为了探一眼先整份复制——这里直接
+  /// 只读打开原文件、只查 sqlite_master 里有没有规则表，查完
+  /// 即关。文件不存在/不是 SQLite/打开失败一律 false（让原链
+  /// 去报它自己的中文原因）。测试注入了 dbReader 时改走字节
+  /// 版探针（假读者没有真文件可开）。
+  Future<bool> isHikerRuleDatabasePath(String path) async {
+    if (_dbReader != null) {
+      try {
+        return await isHikerRuleDatabase(await File(path).readAsBytes());
+      } catch (_) {
+        return false;
+      }
+    }
+    try {
+      final db = await openDatabase(path, readOnly: true);
+      try {
+        final tables = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='articlelistrule'",
+        );
+        return tables.isNotEmpty;
+      } finally {
+        await db.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 导入一段文本：可能是 JSON 正文，也可能是口令。
   Future<HaikuoImportResult> importText(
     String text, {

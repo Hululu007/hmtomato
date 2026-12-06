@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../hiker/haikuo_zip_import.dart';
 import '../services/import_debug_log.dart';
 import '../services/import_failure_record.dart';
 import '../services/site_library.dart';
@@ -937,6 +938,28 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       _localMessage = null;
       _localError = null;
     });
+    // 海阔备份先行（与外部打开同口径）：zip 备份包走流式
+    // 接缝，不进女优库认库链，结果落本页消息行。
+    final hiker = await tryImportHikerZipFile(
+      path: path,
+      sourceName: sourceName,
+    );
+    if (hiker != null) {
+      if (deleteAfter) {
+        try {
+          await File(path).delete();
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() {
+        if (hiker.ok) {
+          _localMessage = hiker.message;
+        } else {
+          _localUnifiedError = hiker.message;
+        }
+      });
+      return;
+    }
     final dispatch = UnifiedImportDispatch(
       source: _source,
       importService: _importService,

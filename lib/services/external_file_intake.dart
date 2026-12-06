@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import '../actress/actress_db_import.dart';
 import '../actress/actress_db_source.dart';
 import '../actress/import_job_service.dart';
+import '../hiker/haikuo_store.dart';
+import '../hiker/haikuo_zip_import.dart';
 import 'idj_plugin_store.dart';
 import 'local_file_import.dart';
 import 'site_library.dart';
@@ -23,6 +25,8 @@ import 'sql_text_stream.dart' show importFailureZh;
 /// - .sql/.db/.gz（或文件头就是 SQLite/gzip）→ 统一导入分发
 ///   [UnifiedImportDispatch]，由 [ImportJobService] 驱动（与
 ///   数据库管理页「选其他文件」同一条链：认库＋分段导入）；
+/// - .zip（或文件头是 PK）→ 海阔备份包链 [tryImportHikerZipFile]
+///   （流式解压、先库后散件；百 MB 级备份包不整份读进内存）；
 /// - 本地 .jar → 本树 jar 桥只认网址导入（登记表 addJarImport
 ///   只收 http 地址），这里给中文说明请用户走站源管理填地址，
 ///   不硬塞（第一卷登记的后续项）；
@@ -42,12 +46,16 @@ enum ExternalIntakeRoute {
 
   /// 本地 .jar：现行链只收网址，给中文说明、不落账。
   localJar,
+
+  /// 海阔备份压缩包：走 zip 接缝流式导入链。
+  zipBackup,
 }
 
 /// 分流判定（纯函数，单测钉住）：先看扩展名——idjplugin、jar、
-/// sql/db/gz 各归其路；扩展名不在表里时再看文件头，SQLite 魔数
-/// 或 gzip 魔数直接归数据库链（改了后缀的库文件也能进对路）；
-/// 其余一律交文本链判型（文本链自己有内容嗅探与中文报错）。
+/// sql/db/gz、zip 各归其路；扩展名不在表里时再看文件头，SQLite
+/// 魔数或 gzip 魔数直接归数据库链（改了后缀的库文件也能进对
+/// 路），PK 魔数归备份包链；其余一律交文本链判型（文本链自己
+/// 有内容嗅探与中文报错）。
 ExternalIntakeRoute routeExternalIntakeFile(
   String name, {
   List<int> head = const [],
@@ -56,10 +64,12 @@ ExternalIntakeRoute routeExternalIntakeFile(
   final ext = lowerName.contains('.') ? lowerName.split('.').last : '';
   if (ext == 'idjplugin') return ExternalIntakeRoute.idjPlugin;
   if (ext == 'jar') return ExternalIntakeRoute.localJar;
+  if (ext == 'zip') return ExternalIntakeRoute.zipBackup;
   if (ext == 'sql' || ext == 'db' || ext == 'gz') {
     return ExternalIntakeRoute.library;
   }
   if (_looksLikeLibraryBytes(head)) return ExternalIntakeRoute.library;
+  if (isZipBytes(head)) return ExternalIntakeRoute.zipBackup;
   return ExternalIntakeRoute.text;
 }
 
@@ -151,12 +161,92 @@ class ExternalFileIntakeService {
   static final ExternalFileIntakeService instance =
       ExternalFileIntakeService._();
 
+  /// 海阔规则导入的落点仓库：默认全 App 共用仓库，仅测试
+  /// 注入临时仓库用（与 [LocalFileImportService] 同口径）。
+  HaikuoStore? hikerStoreOverride;
+
   /// 导入一个外部打开送进来的文件。任何失败都收成中文结果
   /// 返回，不抛给呈现层——呈现层只负责把结果给用户看。
+  ///
+  /// 分流只读文件头 512 字节判路，不再整份读进内存：162MB 的
+  /// 海阔备份包从前在这里就先整份载入，还没进导入链内存已经
+  /// 爆了。各链自己按需再读（文本/插件链读全文、数据库/压缩包
+  /// 链只走路径）。
   Future<ExternalIntakeResult> importFile({
     required String name,
     required String path,
   }) async {
+    final List<int> head;
+    try {
+      head = await _readHeadBytes(path);
+    } catch (e) {
+      return ExternalIntakeResult(
+        fileName: name,
+        ok: false,
+        message: '读取文件失败：${importFailureZh(e)}',
+      );
+    }
+    final route = routeExternalIntakeFile(name, head: head);
+    switch (route) {
+      case ExternalIntakeRoute.zipBackup:
+        return _importZipBackup(name, path);
+      case ExternalIntakeRoute.library:
+        return _importLibrary(name, path);
+      case ExternalIntakeRoute.localJar:
+        return ExternalIntakeResult(
+          fileName: name,
+          ok: false,
+          message: '本地 .jar 文件暂时导不了：请在站源管理的「导入蜘蛛」里填 jar 的网址地址导入',
+        );
+      case ExternalIntakeRoute.text:
+      case ExternalIntakeRoute.idjPlugin:
+        final List<int> bytes;
+        try {
+          bytes = await File(path).readAsBytes();
+        } catch (e) {
+          return ExternalIntakeResult(
+            fileName: name,
+            ok: false,
+            message: '读取文件失败：${importFailureZh(e)}',
+          );
+        }
+        return route == ExternalIntakeRoute.text
+            ? await _importText(name, bytes)
+            : await _importIdjPlugin(name, bytes);
+    }
+  }
+
+  /// 只读文件头（判路用）：最多 512 字节，文件更小就读全部。
+  Future<List<int>> _readHeadBytes(String path) async {
+    final raf = await File(path).open();
+    try {
+      final length = await raf.length();
+      return await raf.read(length < 512 ? length : 512);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// 备份包链：zip 接缝流式导入（先库后散件），结果直接透传
+  /// 接缝的中文汇总；接缝说不是 zip（改名文件头不对）时退回
+  /// 文本链按原口径报错，不在这里另编。
+  Future<ExternalIntakeResult> _importZipBackup(
+    String name,
+    String path,
+  ) async {
+    final zip = await tryImportHikerZipFile(
+      path: path,
+      sourceName: name,
+      store: hikerStoreOverride,
+    );
+    if (zip != null) {
+      return ExternalIntakeResult(
+        fileName: name,
+        ok: zip.ok,
+        message: zip.message,
+        siteIds: zip.siteIds,
+      );
+    }
     final List<int> bytes;
     try {
       bytes = await File(path).readAsBytes();
@@ -167,18 +257,7 @@ class ExternalFileIntakeService {
         message: '读取文件失败：${importFailureZh(e)}',
       );
     }
-    final head = bytes.length > 512 ? bytes.sublist(0, 512) : bytes;
-    final route = routeExternalIntakeFile(name, head: head);
-    return switch (route) {
-      ExternalIntakeRoute.text => await _importText(name, bytes),
-      ExternalIntakeRoute.idjPlugin => await _importIdjPlugin(name, bytes),
-      ExternalIntakeRoute.library => await _importLibrary(name, path),
-      ExternalIntakeRoute.localJar => ExternalIntakeResult(
-        fileName: name,
-        ok: false,
-        message: '本地 .jar 文件暂时导不了：请在站源管理的「导入蜘蛛」里填 jar 的网址地址导入',
-      ),
-    };
+    return _importText(name, bytes);
   }
 
   /// 文本链：与站源管理页批量导入同一条——单文件成一批，

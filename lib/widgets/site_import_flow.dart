@@ -408,7 +408,7 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
   try {
     files = await pickTextFiles(
       label: '本地源文件',
-      extensions: const ['py', 'json', 'html', 'htm', 'js', 'xbpq'],
+      extensions: const ['py', 'json', 'html', 'htm', 'js', 'xbpq', 'zip'],
     );
   } catch (e) {
     if (context.mounted) {

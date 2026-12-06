@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../hiker/haikuo_store.dart';
+import '../hiker/haikuo_zip_import.dart';
+import '../hiker/hiker_sites.dart';
 import 'file_text_picker.dart';
 import 'source_registry.dart';
 
@@ -311,6 +313,10 @@ class LocalFileImportService {
 
   static final LocalFileImportService instance = LocalFileImportService._();
 
+  /// 海阔规则导入的落点仓库：默认用全 App 共用的 [haikuoStore]
+  /// （与口令导入同一仓库同一登记口径）；仅测试注入临时仓库用。
+  HaikuoStore? hikerStoreOverride;
+
   /// 批量导入已选到的文件：每个文件各自 try/catch，单个失败不中断
   /// 整批、继续导后面的；最后返回汇总结果（调用方弹一次）。
   /// 读不到字节的文件（error 已记）也照常进汇总，不掀整批。
@@ -331,7 +337,26 @@ class LocalFileImportService {
         if (file.bytes == null) {
           throw StateError(file.error ?? '读取文件失败');
         }
-        final text = decodePickedText(file.bytes!);
+        final bytes = file.bytes!;
+        // 压缩包先行：zip 不能走文本判型，海阔备份包（规则库
+        // ＋散件）由 zip 接缝按路径流式处理——字节先落临时文件，
+        // 解压/校验/登记都在接缝里，整包不整份解压进内存。
+        // 接缝返回 null（不是 zip）时照旧往下走。
+        if (isZipBytes(bytes)) {
+          final imported = await _importHikerZip(file.name, bytes);
+          if (imported != null) {
+            results.add(
+              LocalImportFileResult(
+                fileName: file.name,
+                ok: true,
+                sites: imported.sites,
+                siteIds: imported.siteIds,
+              ),
+            );
+            continue;
+          }
+        }
+        final text = decodePickedText(bytes);
         final kind = classifyLocalImportFile(file.name, text);
         final base = _fileBase(file.name);
         if (kind == LocalImportKind.jsonHiker) {
@@ -389,6 +414,30 @@ class LocalFileImportService {
           (name: program.name, zone: '影视区'),
       ],
       siteIds: [for (final program in programs) 'hiker:${program.id}'],
+    );
+  }
+
+  /// 海阔备份压缩包（.zip）：走 zip 接缝的字节版入口（内部
+  /// 落临时文件转路径路，流式解压、先库后散件、中文汇总都
+  /// 在接缝里）。不是 zip 返回 null 让原链照旧；是 zip 没导
+  /// 成抛接缝的中文实因，由批量汇总按失败记账，不在这里另编。
+  Future<
+    ({List<({String name, String zone})> sites, List<String> siteIds})?
+  >
+  _importHikerZip(String fileName, List<int> bytes) async {
+    final outcome = await importHikerZipBytes(
+      bytes,
+      sourceName: fileName,
+      store: hikerStoreOverride ?? haikuoStore,
+    );
+    if (outcome == null) return null;
+    if (!outcome.ok) throw StateError(outcome.message);
+    return (
+      sites: [
+        for (final program in outcome.programs)
+          (name: program.name, zone: '影视区'),
+      ],
+      siteIds: outcome.siteIds,
     );
   }
 
