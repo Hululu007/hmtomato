@@ -457,3 +457,63 @@ manifest 注册。前后台交接，不在后台硬 kill。
 ### 未验/待办
 - 没真机：房间互联、跟播校正、分类收割的真实规则表现都要装上看。
 - 分类若仍只有「全部」：需要那条规则的 JSON（站源管理导出）才能定位是收割失败还是规则本身没分类。
+
+## 2026-12-06（v2026.12.36）海阔备份导入修闪退 + tdtg 全内置
+
+### 1. 导入闪退（用户实报「导入闪退」「选不了文件」）
+根因两层，都不是玄学：
+- **选不了文件**：安卓按扩展名过滤时把扩展名转 MIME，`.db` 在系统 MIME 表里
+  没有对应项（`file_selector_android` 里 `tryConvertExtensionsToMimetypes`
+  直接丢弃），筛选条件变成 json/txt/zip 三种 → 备份库整片灰掉、点不动。
+  → 新增 `pickRawFiles()`（`XTypeGroup` 走 `*/*`，不过滤类型）。
+- **导入闪退**：旧路 `pickTextFiles` 先把整份文件 `readAsBytes`（备份包 162MB），
+  再 `ZipDecoder().decodeBytes` 一次解开（里面还裹着 data.zip 80MB / rules.zip 62MB），
+  再 `db.query` 全表 5183 行、明文 88MB 的规则正文一起进内存 → 必 OOM。
+  → 新增 `HaikuoBackupImporter`：
+  - 只看文件头判型（SQLite 魔数 / PK），不整包读；
+  - 自写 `HikerZipIndex`：读中央目录 → 只把 `hiker_54.db` 一个条目
+    512KB 分块 inflate 到临时文件（实测 112,607,232 字节、646ms、
+    sha256 与 `unzip` 解出的原件完全一致）；
+  - 规则表按 200 行分页读（`LIMIT/OFFSET`），一页解析完就压成压缩态条目；
+  - 落库走 `HaikuoStore.mergeJsonEntries`：直接按条目 Map 并库、逐条
+    流式写 `programs.json`，不拼上百 MB 的大字符串。
+- **运行期内存**：`HaikuoProgram` 的正文（script/raw）落盘改成 gzip+base64
+  （`body` 字段，>1KB 才压），读盘时不解压，只有真正要跑这条规则时
+  `script`/`rawJson` getter 才解一次（同实例内缓存）。5183 条的整库
+  不再明文躺在内存里。
+- 导入过程有 XP 进度窗（`HikerImportProgressDialog`，壳自带窗体样式），
+  显示「正在解出 hiker_54.db / 正在解析规则 N/M」、右下角可取消
+  （已写入的条目保留）。
+
+### 2. tdtg（TG 短剧）全内置
+- `jniLibs/arm64-v8a/libtdjson.so`（37.7MB，TDLib 1.8.61）与
+  `libmihomo.so`（64MB，mihomo v1.19.34，从包内 mihomo.gz 解出）随包；
+  两者的 ELF `p_align` 都是 16384（16KB 页对齐过）。
+- `AndroidManifest` 打开 `android:extractNativeLibs="true"`：库要能从
+  nativeLibraryDir 按路径访问（dlopen / exec 需要）。
+- `assets/py_sites/tdtg_tg.py`：原版 py 打三处补丁——
+  1. `_native_lib_dir()/_native_lib()`：走 `Application.getApplicationInfo().nativeLibraryDir`；
+  2. `_td_lib_path()` 兜底返回 `libtdjson.so`（随包那份）；
+  3. `_mihomo_source()` 把随包 mihomo 列为最高优先候选，`ensure_exe()`
+     命中 native 目录时直接执行（应用私有目录 Android 10+ 是 noexec，
+     拷过去反而跑不起来）；
+  4. 数据目录/设置文件默认落到 `getFilesDir()/tdtg`，不依赖存储权限。
+- `SourceRegistry._ensureBundledPySites()`：首次启动把资产 py 写到
+  `imported_py/tdtg_tg.py` 并登记成 `tdtg_tg` 站（`extra.builtin=true`，
+  影视区「内置导入」位显示「TG短剧」）；删掉后按墓碑不再自动回来。
+- 登录：走它自带的 TDLib（手机号 / 验证码 / 两步密码），不需要 telethon
+  ——chaquopy 的 pip 装不了 telethon 依赖的 pyaes（只有 sdist），试过会
+  直接 `ResolutionImpossible`，别再加回去。
+
+### 3. 详情页「一起看」按钮
+用户报「太长占位」：原来单独占一整行（`SizedBox(width: infinity)`）被拉成
+一条细长条。改成与「加入追剧」同一行平铺、各占一半、同高 44。
+
+### 验证
+- `flutter analyze lib`：0 error。
+- `flutter test test/hiker_backup_import_test.dart test/hiker_backup_stream_import_test.dart`：
+  7/7（含真备份包解压一致性、正文压缩往返、并库同名替换）。
+- 包级：`com.hongmeng.fanqie` · 2026.12.36 / 20261236 · arm64 · 118MB ·
+  签名 CN=Hmtomato `b32c4f7a…`（与 12.29–12.34 同一把，可覆盖安装）·
+  libtdjson/libmihomo/libfqapi_core 都在、assets/py_sites 在。
+- **真机未验**：TG 登录、代理拉起、导入 5000 条规则的实机耗时，都要装上看。

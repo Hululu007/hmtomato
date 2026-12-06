@@ -592,8 +592,11 @@ jobs:
                   native = [name for name in archive.namelist() if name.startswith('lib/') and name.endswith('.so')]
               # 2026-11-30 多内核定版后更新本门：MPV/media_kit 原生库是用户
               # 点名要进包的第二内核（EXO/MPV/MDK 三核），不再算越界；真正
-              # 要拦的是已按令退役的 IJK 三件与已拆除的 TG 原生库 libtdjson。
-              unexpected = [name for name in native if any(token in name.lower() for token in ('ijk', 'libtdjson'))]
+              # 要拦的只有已按令退役的 IJK 三件。
+              # libtdjson / libmihomo 是 2026-12-06 用户令「全部内置」后
+              # 随包的 TG 短剧内核与代理二进制，属于点名要进包的第二组
+              # 原生库，不再算越界。
+              unexpected = [name for name in native if 'ijk' in name.lower()]
               if unexpected:
                   raise SystemExit(f'Android must not ship retired IJK or Telegram native libraries: {unexpected}')
               rows.append({'abi': abi, 'size_bytes': apk.stat().st_size, 'native_libraries': native})
