@@ -235,6 +235,7 @@ void main() {
         hostContext,
         store: store,
         seenStore: seen,
+        autoImport: false,
       ).then((value) => imported = value);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('hiker-clipboard-confirm')), findsOneWidget);
@@ -265,6 +266,7 @@ void main() {
         hostContext,
         store: store,
         seenStore: seen,
+        autoImport: false,
       ).then((value) => imported = value);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('hiker-clipboard-confirm')), findsNothing);

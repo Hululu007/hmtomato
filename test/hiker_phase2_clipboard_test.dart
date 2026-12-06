@@ -127,7 +127,7 @@ void main() {
     );
   });
 
-  testWidgets('多条口令：弹批量窗列条目，全部导入后给中文汇总', (tester) async {
+  testWidgets('自动导入：查到直接导，不弹窗，多条一起导并给汇总', (tester) async {
     final text =
         '小程序：甲站\n${_shareCode('规则甲')}\n'
         '小程序：乙站\n${_shareCode('规则乙')}';
@@ -139,30 +139,52 @@ void main() {
       store: store,
       seenStore: seen,
     ).then((value) => done = value);
-    await _until(
-      tester,
-      () => find
-          .byKey(const ValueKey('hiker-clipboard-list'))
-          .evaluate()
-          .isNotEmpty,
-    );
-    expect(
-      find.byKey(const ValueKey('hiker-clipboard-list')),
-      findsOneWidget,
-      reason: '多条必须先弹批量窗列条目确认，不许静默全导',
-    );
-    expect(find.text('甲站'), findsWidgets);
-    expect(find.text('乙站'), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey('hiker-clipboard-list-all')));
     await _until(tester, () => done != null);
     await future;
     expect(done, isTrue);
+    expect(
+      find.byKey(const ValueKey('hiker-clipboard-list')),
+      findsNothing,
+      reason: '自动导入模式不许再弹批量确认窗',
+    );
+    expect(
+      find.byKey(const ValueKey('hiker-clipboard-confirm')),
+      findsNothing,
+    );
     final stored = await tester.runAsync(() => store.list());
     expect(stored!.map((p) => p.name), containsAll(['规则甲', '规则乙']));
     expect(find.textContaining('成功导入 2 条'), findsWidgets);
   });
 
-  testWidgets('全局监听：停在任意普通页面，回前台检测到口令照样弹', (
+  testWidgets('手动模式（autoImport: false）仍弹确认窗', (tester) async {
+    final code = _shareCode('手动确认规则');
+    mockClipboard(code);
+    final context = await pumpPlainPage(tester);
+    final future = maybePromptHaikuoClipboardImport(
+      context,
+      store: store,
+      seenStore: seen,
+      autoImport: false,
+    ).then((value) => value);
+    await _until(
+      tester,
+      () => find
+          .byKey(const ValueKey('hiker-clipboard-confirm'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(
+      find.byKey(const ValueKey('hiker-clipboard-confirm')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('hiker-clipboard-confirm-cancel')),
+    );
+    await tester.pumpAndSettle();
+    expect(await future, isFalse);
+  });
+
+  testWidgets('全局监听：停在任意普通页面，回前台检测到口令自动导入', (
     tester,
   ) async {
     final code = _shareCode('全局弹窗规则');
@@ -185,26 +207,22 @@ void main() {
       store: store,
       seenStore: seen,
     );
-    // 安装时的首帧检查即应弹窗（冷启场景）；再走一次回前台路径。
-    await _until(
-      tester,
-      () => find
-          .byKey(const ValueKey('hiker-clipboard-confirm'))
-          .evaluate()
-          .isNotEmpty,
-    );
-    expect(
-      find.byKey(const ValueKey('hiker-clipboard-confirm')),
-      findsOneWidget,
-    );
-    expect(find.textContaining('全局弹窗规则'), findsWidgets);
-    await tester.tap(
-      find.byKey(const ValueKey('hiker-clipboard-confirm-cancel')),
-    );
-    await tester.pumpAndSettle();
+    // 安装时的首帧检查即导入（冷启场景）：自动导入模式下不弹窗，
+    // 规则直接进仓库。入存储是多步真 IO，runAsync / pump 交替推进。
+    var names = <String>[];
+    for (var i = 0; i < 60 && names.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      final stored = await tester.runAsync(() => store.list()) ?? const [];
+      names = [for (final program in stored) program.name];
+    }
     expect(
       find.byKey(const ValueKey('hiker-clipboard-confirm')),
       findsNothing,
+      reason: '全局监听也走自动导入，不再弹确认窗',
     );
+    expect(names, contains('全局弹窗规则'));
   });
 }

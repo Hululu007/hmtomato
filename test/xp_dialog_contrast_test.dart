@@ -175,6 +175,7 @@ void main() {
             onOpen: (context) => maybePromptHaikuoClipboardImport(
               context,
               seenStore: InMemoryHaikuoClipboardSeenStore(),
+              autoImport: false,
             ),
           ),
         );

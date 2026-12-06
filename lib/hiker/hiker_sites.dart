@@ -199,6 +199,7 @@ Future<bool> maybePromptHaikuoClipboardImport(
   BuildContext context, {
   HaikuoStore? store,
   HaikuoClipboardSeenStore? seenStore,
+  bool autoImport = true,
 }) async {
   if (_haikuoClipboardPromptBusy) return false;
   _haikuoClipboardPromptBusy = true;
@@ -207,6 +208,7 @@ Future<bool> maybePromptHaikuoClipboardImport(
       context,
       store: store,
       seenStore: seenStore,
+      autoImport: autoImport,
     );
   } finally {
     _haikuoClipboardPromptBusy = false;
@@ -227,6 +229,7 @@ class HaikuoClipboardMonitor with WidgetsBindingObserver {
   HaikuoStore? _storeOverride;
   HaikuoClipboardSeenStore? _seenStoreOverride;
   bool _installed = false;
+  bool _autoImport = true;
   bool _checking = false;
   DateTime? _lastCheckAt;
 
@@ -237,10 +240,12 @@ class HaikuoClipboardMonitor with WidgetsBindingObserver {
     required BuildContext? Function() contextProvider,
     HaikuoStore? store,
     HaikuoClipboardSeenStore? seenStore,
+    bool autoImport = true,
   }) {
     _contextProvider = contextProvider;
     _storeOverride = store;
     _seenStoreOverride = seenStore;
+    _autoImport = autoImport;
     if (_installed) return;
     _installed = true;
     WidgetsBinding.instance.addObserver(this);
@@ -268,6 +273,7 @@ class HaikuoClipboardMonitor with WidgetsBindingObserver {
         context,
         store: _storeOverride,
         seenStore: _seenStoreOverride,
+        autoImport: _autoImport,
       );
     } catch (_) {
       // 全局监听的查错不许冒泡打断前台页面：摘要去重保证下次
@@ -282,6 +288,7 @@ Future<bool> _maybePromptHaikuoClipboardImportInner(
   BuildContext context, {
   HaikuoStore? store,
   HaikuoClipboardSeenStore? seenStore,
+  bool autoImport = true,
 }) async {
   final seen = seenStore ?? SharedPrefsHaikuoClipboardSeenStore();
   String? text;
@@ -323,7 +330,14 @@ Future<bool> _maybePromptHaikuoClipboardImportInner(
   if (!context.mounted) return false;
 
   List<HaikuoClipboardCandidate> chosen;
-  if (candidates.length == 1) {
+  if (autoImport) {
+    // 自动导入（用户 2026-12-07 定）：查到就导，不再弹「是否立即导入」。
+    // 能进这条链的只有 Scan 认得出的口令形态（￥ 口令 / rule:// /
+    // base64:// / 海阔深链 / 云口令短码 / 规则 JSON），普通复制不触发；
+    // 同一份内容由摘要去重，不会反复导；能离线解出的规则已在仓库里时
+    // 上面那道护栏已经挡掉了。多条一并导，结果用一条短提示回执。
+    chosen = candidates;
+  } else if (candidates.length == 1) {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => XpAlertDialog(
@@ -424,7 +438,7 @@ Future<bool> _maybePromptHaikuoClipboardImportInner(
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            '已导入 $imported 个海阔站，在站点列表「扩展区」里'
+            '${autoImport ? '已自动导入' : '已导入'} $imported 个海阔站，在站点列表「扩展区」里'
             '${report.replacedNames.isEmpty ? '' : '；已替换同名规则 ${report.replacedNames.join('、')}'}',
           ),
         ),
@@ -434,7 +448,9 @@ Future<bool> _maybePromptHaikuoClipboardImportInner(
     // 多条：中文汇总（成功逐条列名、失败列名＋原因）。
     messenger?.showSnackBar(
       SnackBar(
-        content: Text(report.summaryText),
+        content: Text(
+          autoImport ? '自动导入结果：${report.summaryText}' : report.summaryText,
+        ),
         duration: const Duration(seconds: 6),
       ),
     );

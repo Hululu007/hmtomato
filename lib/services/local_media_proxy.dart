@@ -475,12 +475,25 @@ class LocalMediaProxy {
     return out.join('\n');
   }
 
+  /// 解析播放列表里的子地址，并做 token 查询串继承。
+  ///
+  /// 一批片源 CDN（avking 这类，鉴黄师用的）把 token 挂在播放列表地址上：
+  /// 分片自己也必须带 `?token=…&expires=…&token_path=…`，否则回 403。
+  /// 但 m3u8 里的子行一律是相对路径、不带查询串，按 RFC 3986 解析出来
+  /// 查询串就丢了（实测：带 token 取分片 200 / 226KB，不带 403 / 552B）。
+  /// 所以子地址自己没有查询串、父级有、且同源时，把父级查询串继承下去。
   String _resolveUrl(String baseUrl, String ref) {
     if (ref.isEmpty) return baseUrl;
     final base = Uri.tryParse(baseUrl);
     final rel = Uri.tryParse(ref);
     if (base == null || rel == null) return ref;
-    return base.resolveUri(rel).toString();
+    final resolved = base.resolveUri(rel);
+    if (rel.query.isEmpty &&
+        base.query.isNotEmpty &&
+        resolved.host == base.host) {
+      return resolved.replace(query: base.query).toString();
+    }
+    return resolved.toString();
   }
 
   /// 媒体目标才可缓存/预取：变体播放列表（.m3u8/.mpd）永远重新拉取

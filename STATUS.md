@@ -802,3 +802,49 @@ playFn 解析没问题，死在**取流**。
 - `flutter build apk --release --target-platform android-arm64`：见本轮交付。
 - **真机未验**：手机侧 chaquopy 首次 import cloudscraper 的耗时（代理首请求可能多等几秒），
   以及手机出口 IP（用户开着 VPN）下 CF 是否同样需要过盾。
+
+
+## 2026.12.45（2026-12-07）
+用户实报：MissAV 已能播；鉴黄师仍「等待首帧 403 / 2004」；要求源码先推仓库；另改剪贴板检测为自动导入。
+
+### 1. 鉴黄师 403 的根因：CDN 要求分片也带 token 查询串
+真网实测（cloud-hot-2.avking.xyz，同一集同一 token）：
+
+| 请求 | 结果 |
+|---|---|
+| master `playlist.m3u8?token=…&expires=…&token_path=…` | 200，330B |
+| 变体 `720p/video.m3u8?<同查询串>` | 200，58KB |
+| 分片 `720p/video0.ts`（**不带查询串**） | **403，552B** |
+| 分片 `720p/video0.ts?<同查询串>` | 200，229736B，`video/mp2t` |
+
+m3u8 里的子行全是相对路径、自己不带查询串，按 RFC 3986 解析出来查询串就丢了
+（`Uri.resolveUri` 不继承 query）。壳里本地代理原来正是这么解析的，于是：
+master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器等首帧拿 403 → 报 2004。
+
+改动：`local_media_proxy.dart` 的 `_resolveUrl` 增加 token 查询串继承——
+子地址自己没有查询串、父级有、且同源时，把父级查询串继承下去。
+`_playlistSegmentTargets`（预取）走同一函数，预取也跟着带 token。
+
+验证：新增 `test/hls_query_inherit_test.dart`，起一个同款假 CDN（缺任一 token 参数一律 403），
+走本地代理整链 master → 变体 → 分片，断言分片拿到真字节、且一次都没被 403；
+另断言子行自带 token 时原样保留、不被父级覆盖。2/2 通过。
+`flutter analyze`（改动文件）：0 error / 0 warning。
+
+副作用核查：`_resolveUrl` 只被播放列表改写与预取用；父级无查询串时行为完全不变。
+
+### 2. 剪贴板检测改为自动导入
+`maybePromptHaikuoClipboardImport(..., autoImport = true)`：命中口令形态就直接导入，
+不再弹「是否立即导入」/批量选择窗；结果用一条 SnackBar 回执（成功列名、失败列原因、
+同名替换单列）。原有三道护栏全部保留：同一内容摘要只导一次、App 自复制不回导、
+候选解出的规则全在仓库时不重复导。`autoImport: false` 保留手动确认路径（测试用）。
+全局监听 `HaikuoClipboardMonitor.install(autoImport)` 同口径。
+
+测试：`hiker_phase2_clipboard_test.dart` 改 5 条（自动导入不弹窗 + 手动模式仍弹窗 +
+全局监听自动导入），全过；`hiker_core_chain_test.dart`、`xp_dialog_contrast_test.dart`
+显式走 `autoImport: false` 保留原弹窗覆盖。
+
+### 3. 已知 / 未验
+- fixad_m3u8_test 里 6 条广告过滤夹具失败是改动前基线就有的（stash 后复跑同样 6 条），非本轮引入。
+- 鉴黄师 token 的 `expires` 实测只有 30 秒；播放超过有效期后分片会 403（150B 签名过期页，
+  与 552B 的「缺 token」页不同）。本轮未处理「看一半过期」——需要重新跑一次规则取新 token。
+- 真机未验：本地代理继承逻辑有端到端测试，但手机侧点播放这一下没真机。
