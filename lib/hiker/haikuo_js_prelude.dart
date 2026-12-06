@@ -315,6 +315,7 @@ addResult = function (items) {
 setPreResult = function (items) { __HK_PRE_RESULT = __hkUnpackItems(items); };
 setPage = function () {};
 refreshPage = function () {};
+refresh = refreshPage;
 
 // ---------- 列表变更族（承接面补齐批，按他家 worker 源码口径） ----------
 // 他家 updateItem/addItemAfter/deleteItem/findItem 等直接改「当前
