@@ -420,7 +420,13 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     return hit.body;
   }
   function fetchCachePut(key, code, body, headers) {
-    if (body == null || body.length > FETCH_CACHE_MAX_BODY) return;
+    // 只缓存成功的 GET。原来不看状态码，401/403/空体也照存：中转被
+    // 挡一次之后，同一页面里再取都是那份空响，规则怎么重试都拿不到
+    // 东西（表现就是「站点打开永远暂无内容」）。
+    if (!(code >= 200 && code < 300)) return;
+    if (body == null) return;
+    if (body.length === 0) return;
+    if (body.length > FETCH_CACHE_MAX_BODY) return;
     if (!Object.prototype.hasOwnProperty.call(fetchCache, key)) {
       fetchCacheKeys.push(key);
       while (fetchCacheKeys.length > FETCH_CACHE_MAX) {
