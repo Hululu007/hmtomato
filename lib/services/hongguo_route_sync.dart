@@ -82,8 +82,11 @@ class HongguoRouteSync {
           for (final path in protocolPaths) '$prefix$_protocolBase$path',
       ];
 
-  /// 启动装载：只读缓存装上当前值；线路缓存为空才补拉一次。
-  /// 全程吞异常，装不上就用基线。
+  /// 启动装载：只读缓存装上当前值，**不发任何请求**（2026-12-06
+  /// 按需化批：冷启不进红果就永不为线路同步联网）。同步触发点
+  /// 改为首次进红果内容（[onFirstUse]）与播放失败回调
+  /// （[onPlaybackFailure]），节流口径不变。全程吞异常，装不上
+  /// 就用基线。
   Future<void> ensureInitialized() async {
     try {
       final prefs = await _prefsLoader();
@@ -95,12 +98,21 @@ class HongguoRouteSync {
         if (parsed.isNotEmpty) {
           HongguoRoutes.current = mergeHongguoRoutes(parsed);
         }
-      } else {
-        unawaited(refresh());
       }
     } catch (error) {
       AppLog.w(_tag, '启动装载失败，继续用内置基线', error: error);
     }
+  }
+
+  bool _firstUseFired = false;
+
+  /// 首次进红果内容时调用（站点工厂与红果发现/榜单页）：本进程
+  /// 第一次才触发双通道同步，重复调用直接回。同步本身带 10
+  /// 分钟节流：装机首进会真拉，短时间内反复进出不重复拉。
+  void onFirstUse() {
+    if (_firstUseFired) return;
+    _firstUseFired = true;
+    unawaited(refresh());
   }
 
   /// 播放失败回调：触发双通道补拉（各自 10 分钟节流），不阻塞调用方。

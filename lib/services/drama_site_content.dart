@@ -4027,9 +4027,21 @@ DramaSiteContentClient? dramaSiteContentClient(String siteId) {
       fallback: YeguoContentClient(),
     );
   }
-  if (siteId == 'hgtvmirror') return HgtvMirrorContentClient();
-  if (siteId == 'hongguo') return HongguoContentClient();
-  if (siteId == 'hgtv') return HgtvContentClient();
+  if (siteId == 'hgtvmirror') {
+    // 镜像站同属红果内容入口，播放要落回红果链，一并算首用。
+    HongguoRouteSync.shared.onFirstUse();
+    return HgtvMirrorContentClient();
+  }
+  if (siteId == 'hongguo') {
+    // 进红果内容＝线路/协议同步的首用触发点（冷启不拉、首进
+    // 才拉，10 分钟节流在同步服务内）。
+    HongguoRouteSync.shared.onFirstUse();
+    return HongguoContentClient();
+  }
+  if (siteId == 'hgtv') {
+    HongguoRouteSync.shared.onFirstUse();
+    return HgtvContentClient();
+  }
   if (siteId == 'fanguo') return FanguoContentClient();
   if (siteId == 'guanguo') return GuanguoContentClient();
   if (siteId == 'heguo') return HeguoContentClient();

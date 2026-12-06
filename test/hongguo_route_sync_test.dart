@@ -207,4 +207,53 @@ void main() {
       expect(HongguoWire.current, HongguoWireConfig.baseline);
     });
   });
+
+  group('首用触发（2026-12-06 按需化：冷启不拉）', () {
+    test('冷启装载零请求：缓存为空也不补拉、线路保持基线', () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response(_routesBody, 200);
+      });
+      final sync = buildSync(client);
+      await sync.ensureInitialized();
+      expect(calls, 0);
+      expect(HongguoRoutes.current, hongguoBaselineRoutes);
+    });
+
+    test('首次进红果才同步：onFirstUse 触发补拉、重复调用不重复拉', () async {
+      var routeCalls = 0;
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url.contains('TV/ck/routes.json')) routeCalls++;
+        if (url.contains('gh-proxy')) return http.Response('nope', 502);
+        if (url == HongguoRouteSync.routesJsonUrl) {
+          return http.Response(_routesBody, 200);
+        }
+        return http.Response('', 404);
+      });
+      final sync = buildSync(client);
+      await sync.ensureInitialized();
+      expect(routeCalls, 0);
+      sync.onFirstUse();
+      // onFirstUse 是不阻塞触发：泵微任务等补拉落定。
+      for (var i = 0; i < 100 && routeCalls == 0; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(routeCalls, greaterThan(0));
+      expect(
+        HongguoRoutes.current.first.host,
+        'api5-normal-sinfonlinec.fqnovel.com',
+      );
+      final afterFirst = routeCalls;
+      sync.onFirstUse();
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(routeCalls, afterFirst);
+    });
+  });
 }

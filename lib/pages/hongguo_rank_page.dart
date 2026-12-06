@@ -6,6 +6,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../models/media_item.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_site_play.dart';
+import '../services/hongguo_route_sync.dart';
 import '../services/user_facing_error.dart';
 import '../widgets/home/home_back_button.dart';
 import '../widgets/home/home_chip.dart';
@@ -78,6 +79,8 @@ class _HongguoRankPageState extends State<HongguoRankPage> {
   void initState() {
     super.initState();
     _client = widget.client ?? HongguoContentClient();
+    // 进红果榜单页＝首用触发点（线路/协议同步冷启不拉、首进才拉）。
+    HongguoRouteSync.shared.onFirstUse();
     if (widget.initialBoardId != null) {
       _board = HongguoRankBoard.byId(widget.initialBoardId!);
     }

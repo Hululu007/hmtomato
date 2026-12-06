@@ -126,8 +126,9 @@ Future<void> _prepareRuntime() async {
   // fail-soft：取不到/超时就退化档案池，不等启动；异步补达的
   // 真值只影响下一次身份校验，不动已定格的在播身份。
   unawaited(primeHongguoDeviceModel());
-  // 红果线路/协议同步：启动只装缓存（线路缓存为空才补拉一次），
-  // 正常播放不联网；播放失败才由各链回调补拉（10 分钟节流）。
+  // 红果线路/协议同步：启动只装缓存、不联网（2026-12-06 按需
+  // 化）；首次进红果内容时才触发同步，播放失败再由各链回调
+  // 补拉（10 分钟节流）。
   unawaited(HongguoRouteSync.shared.ensureInitialized());
   // 短剧分享的「系统分享」走 Android 的 Intent.ACTION_SEND
   //（官方同一条路径）。桥不可用时 PlayletShare 自动降级为复制链接，
@@ -823,8 +824,8 @@ class _RootShellState extends State<RootShell>
     _bottomNavPrefs.addListener(_onBottomNavChanged);
     unawaited(_bottomNavPrefs.load());
     _startBackend();
-    // 挂机游戏服务早启动：进游戏页之前定时器就跑起来，
-    // 切到影视区看视频时修为与元宝照涨。
+    // 挂机游戏服务早启动：读盘＋离线结算先行，挂机收益改懒
+    // 结算（进游戏页/结算点按时间差补算），没有常驻定时器。
     unawaited(GameService.instance.ensureInitialized());
     // 硬门槛：先读盘核对有没有创建过道友档案；没建档时主界面不挂，
     // 只显示全屏创建人物界面（无跳过、无关闭、返回键也绕不过去），
@@ -1062,7 +1063,7 @@ class _RootShellState extends State<RootShell>
   /// 游戏 / 观影切换钮：像 3D 换界面一样翻转切换——
   /// 前半段旧界面转走（0→90 度），中点换 tab，
   /// 后半段新界面转进来（90 度→0）。
-  /// 游戏切观影后游戏后台继续挂机（服务层定时器不停）；
+  /// 游戏切观影后挂机时长照常累计（回游戏页时懒结算补账）；
   /// 观影切游戏后正在播的视频暂停。
   Future<void> _flipToTab(int index) async {
     if (_flipping) return;
