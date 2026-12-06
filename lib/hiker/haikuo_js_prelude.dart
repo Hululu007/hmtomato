@@ -488,6 +488,48 @@ function __hkBodyOf(options, headers) {
   }
   return String(body);
 }
+// 子页取码查表（$.require 的 hiker://page/ 通道依赖；
+// __HK_XPAGES 未注入时安全回落、MY_RULE 未定义时 typeof 守卫）。
+function __hkPageParts(address) {
+  var m = /^hiker:\/\/page\/([^?#]+)(?:\?([^#]*))?/.exec(String(address || ''));
+  if (!m) return null;
+  var path = m[1];
+  try { path = decodeURIComponent(path); } catch (e) {}
+  var ruleTitle = '';
+  if (m[2]) {
+    var pairs = m[2].split('&');
+    for (var i = 0; i < pairs.length; i++) {
+      var eq = pairs[i].indexOf('=');
+      var k = eq >= 0 ? pairs[i].substring(0, eq) : pairs[i];
+      if (k === 'rule') {
+        ruleTitle = eq >= 0 ? pairs[i].substring(eq + 1) : '';
+        try { ruleTitle = decodeURIComponent(ruleTitle); } catch (e) {}
+      }
+    }
+  }
+  return { path: path, rule: ruleTitle };
+}
+function __hkPageCodeOf(address) {
+  var parts = __hkPageParts(address);
+  if (!parts) return undefined;
+  var ownTitle = '';
+  try {
+    if (typeof MY_RULE !== 'undefined' && MY_RULE) ownTitle = String(MY_RULE.title || '');
+  } catch (e) {}
+  var book = null;
+  if (!parts.rule || parts.rule === ownTitle) {
+    if (typeof __HK_PAGES === 'object' && __HK_PAGES) book = __HK_PAGES;
+  } else if (typeof __HK_XPAGES === 'object' && __HK_XPAGES) {
+    var hit = __HK_XPAGES[parts.rule];
+    if (hit && typeof hit === 'object') book = hit;
+  }
+  if (!book) return undefined;
+  if (book[parts.path] !== undefined) return String(book[parts.path]);
+  var short = parts.path.split('/').pop();
+  if (short && book[short] !== undefined) return String(book[short]);
+  return undefined;
+}
+
 function __hkRequest(url, options) {
   options = options || {};
   var target = typeof url === 'object' && url !== null ? String(url.url || '') : String(url || '');
@@ -864,33 +906,162 @@ $.type = function (value) {
 };
 $.exports = {};
 $.importParam = '';
-// require：先查规则自带的 pages 子页（三期零回落：子页框架型的引擎/
-// UI 库都在 pages 里，如瓜子影视的 gz/uir；二期把 path 当 URL 拉必然
-// 失败、整站被挡）。本地没有才退回远程拉取（老规则的远程子页）。
-$.require = function (path) {
+// CommonJS 形承接（承接面补齐批）：他家 $.require 给模块代码注入
+// $/module/exports/require 形参，module.exports= 与 $.exports= 两种
+// 约定并存（exports 决议序与他家同：$.exports 被换优先，其次
+// module.exports 被换或初始对象被填，最后回初始对象）。我方求值
+// 必须留在全局作用域——pages 子页靠顶层 function 声明成全局
+// （catalog 子页的 clip 就是这么被 find_rule 直调的），包函数作用
+// 域会把声明关在里面——故只在求值期间把 module/exports 临时挂到
+// 全局、事后原样恢复（含删除），嵌套 require 逐层存恢复。
+// .json 地址按他家口径直接解 JSON 回对象、不走求值。
+$.require = function (path, importParam) {
   var p = String(path || '');
   var local = null;
-  if (typeof __HK_PAGES === 'object' && __HK_PAGES) {
+  // hiker://page/ 形态（G1）：本规则子页与 ?rule= 跨规则子页
+  // 共用 fetch 的查表通道（__hkPageCodeOf）；查不到再落下面
+  // 的全名/短名与远程口径。
+  if (p.indexOf('hiker://page/') === 0) {
+    var pageCode = __hkPageCodeOf(p);
+    if (pageCode !== undefined) local = pageCode;
+  }
+  if (local === null && typeof __HK_PAGES === 'object' && __HK_PAGES) {
     if (__HK_PAGES[p] !== undefined) local = __HK_PAGES[p];
     else {
       var short = p.replace(/^hiker:\/\/page\//, '').replace(/^\//, '');
       if (__HK_PAGES[short] !== undefined) local = __HK_PAGES[short];
     }
   }
-  var prev = $.exports;
-  $.exports = {};
+  var code;
+  if (local !== null) code = String(local);
+  else code = String(__HK_NATIVE.fetch(__hkSubstituteFetchUrl(p)) || '');
+  code = code.replace(/^\s*\.?js:/, '');
+  if (/\.json([?#]|$)/.test(p)) {
+    try { return JSON.parse(code); } catch (e) {}
+  }
+  // 本地页模块缓存（对齐 LeeHikeView 的 moduleCache）：同一
+  // 组装内重复 require 同一子页只求值一次、回同一 exports。
+  // 只缓存本地页（hiker://page 与 __HK_PAGES 命中）；远程
+  // require 保持每次真拉真跑的旧口径。
+  if (local !== null &&
+      Object.prototype.hasOwnProperty.call($.require.cache, p)) {
+    return $.require.cache[p];
+  }
+  var prevExports = $.exports;
+  var prevParam = $.importParam;
+  var initial = {};
+  var module = { exports: initial };
+  $.exports = initial;
+  $.importParam = importParam === undefined ? '' : importParam;
+  var hadModule = 'module' in window;
+  var prevModule = window.module;
+  var hadExports = 'exports' in window;
+  var prevGlobalExports = window.exports;
+  window.module = module;
+  window.exports = initial;
+  var out = initial;
   try {
-    if (local !== null) {
-      var code = String(local);
-      if (code.indexOf('js:') === 0) code = code.substring(3);
-      (0, eval)(code);
-    } else {
-      var remote = fetch(p);
-      (0, eval)(String(remote || ''));
+    // 求值作用域（适配批验收补，对齐 LeeHikeView 的模块语义）：
+    // 被 require 的代码在函数作用域里跑（new Function 注入
+    // module/exports 形参），顶层声明只活在模块内。此前用全
+    // 局间接 eval：被 require 页的顶层函数声明会成全局词法
+    // 绑定，模板生态的 `const { autoPage } = $.require(...)`
+    // 解构写法随即撞名 SyntaxError（热播之家详情实测）。
+    // 兼容旧惯例「require 后顶层声明当全局用」：跑完把模块
+    // 顶层声明以赋值方式种到 window（赋值种名不建词法绑定、
+    // 不挡后续 const 解构——已实测；且不覆盖宿主既有全局，
+    // 只覆盖历次提升留下的名字）。
+    var names = __hkDeclaredNames(code);
+    var epilogue = '';
+    if (names.length) {
+      var parts = [];
+      for (var ni = 0; ni < names.length; ni++) {
+        var nm = names[ni];
+        parts.push(JSON.stringify(nm) +
+          ': (function () { try { return ' + nm +
+          '; } catch (e) { return undefined; } })()');
+      }
+      epilogue = '\n;__hkPromote({ ' + parts.join(', ') + ' });';
     }
-  } finally { var out = $.exports; $.exports = prev; }
+    var runner = new Function(
+        'module', 'exports', '__hkPromote', code + epilogue);
+    runner.call(window, module, initial, __hkPromoteDecls);
+    if ($.exports !== initial) out = $.exports;
+    else if (module.exports !== initial ||
+        Object.keys(initial).length) out = module.exports;
+  } finally {
+    $.exports = prevExports;
+    $.importParam = prevParam;
+    if (hadModule) window.module = prevModule; else delete window.module;
+    if (hadExports) window.exports = prevGlobalExports;
+    else delete window.exports;
+  }
+  if (local !== null) $.require.cache[p] = out;
   return out;
 };
+$.require.cache = {};
+
+// 扫被 require 代码的顶层声明名（function/var/let/const/
+// class，行首形态）：只作「提升候选」，取不到值自动跳过。
+function __hkDeclaredNames(code) {
+  var names = [];
+  var seen = {};
+  var res = [
+    /(?:^|[\n;])\s*function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+    /(?:^|[\n;])\s*(?:var|let|const)\s+([A-Za-z_$][\w$]*)/g,
+    /(?:^|[\n;])\s*class\s+([A-Za-z_$][\w$]*)/g,
+  ];
+  for (var i = 0; i < res.length; i++) {
+    var m;
+    while ((m = res[i].exec(code)) !== null) {
+      var n = m[1];
+      if (seen[n]) continue;
+      if (n === 'module' || n === 'exports' || n === '__hkPromote') {
+        continue;
+      }
+      seen[n] = true;
+      names.push(n);
+      if (names.length >= 200) return names;
+    }
+  }
+  return names;
+}
+
+// 把模块顶层声明以赋值种到 window：不覆盖宿主既有全局
+// （只覆盖此前提升留下的同名），避免被 require 的页把
+// fetch/log 等宿主面冲掉。
+var __HK_PROMOTED = {};
+function __hkPromoteDecls(obj) {
+  for (var k in obj) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+    if (obj[k] === undefined) continue;
+    if (window[k] !== undefined && !__HK_PROMOTED[k]) continue;
+    try {
+      window[k] = obj[k];
+      __HK_PROMOTED[k] = true;
+    } catch (e) {}
+  }
+}
+// importRequire（他家同名件）：require 后把导出对象的成员摊到
+// 全局（或指定 scope），原型链危险键跳过；非对象导出原样返回。
+$.importRequire = function (path, importParam, scope) {
+  var imported = $.require(path, importParam);
+  if (!imported || typeof imported !== 'object' ||
+      Array.isArray(imported)) {
+    return imported;
+  }
+  var dest = scope || window;
+  for (var k in imported) {
+    if (!Object.prototype.hasOwnProperty.call(imported, k)) continue;
+    if (k === '__proto__' || k === 'constructor' ||
+        k === 'prototype') continue;
+    dest[k] = imported[k];
+  }
+};
+$.hiker = window;
+
+require = $.require;
+requirejs = $.require;
 
 // ---------- 宿主杂项（三期补面） ----------
 // getParam：从 MY_URL 的查询串取参数（pages 小程序与详情代码常用）。
