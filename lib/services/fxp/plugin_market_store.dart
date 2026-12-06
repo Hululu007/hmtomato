@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../idj_plugin_store.dart';
+import '../jar_bridge.dart';
 import '../source_registry.dart';
 import 'fxp_package.dart';
 
@@ -17,9 +21,12 @@ import 'fxp_package.dart';
 ///
 /// - py 载荷（`assets/stations/py/*.py`）→ [SourceRegistry.addPyImport]，
 ///   装完即进站点列表，直接能选源、能播放（Python 桥在本包内已具备）。
+/// - jar 载荷（`assets/stations/jars/*.jar`）→ 落盘到包目录后经
+///   [SourceRegistry.addJarImportFromFile] 登记成本地 jar 站，装完
+///   同样进站点列表（JarBridge 吃本地路径，内置 jar 同口径）。
 /// - `.idjplugin`（JSON 脚本包）→ idj 插件仓库，装完由 idj 运行时接管。
-/// - 直播/模块/jar 载荷：本树没有对应消费端，安装时如实报「本机不支持」，
-///   绝不装完假活。
+/// - 直播/模块载荷：本树没有对应消费端，条目级判定就给中文原因，
+///   不让用户下载完才撞墙，更不装完假活。
 ///
 /// 索引缓存落 SharedPreferences，断网时用上一次的；下载按条目 sha256
 /// 校验，哈希不符拒装（损坏包不落盘）。
@@ -33,6 +40,19 @@ const List<String> kPluginMarketProxies = <String>[
   'https://gh-proxy.com/',
   'https://gh-proxy.playdreamer.cn/',
 ];
+
+/// FXPK 条目的载荷形态（pluginId 结构段）：一站一包口径
+/// `com.fanren.plugin.<形态>.<canon>`，形态段就是包内站行 kind
+/// 的条目级投影（py/jar/live/module/hiker/idj/data…）。结构
+/// 对不上（无 plugin 锚点或锚后无段）返回空串。市场判定据此
+/// 看形态，不再只看仓库类目猜——与兄弟线 market_compat 同一
+/// 取法，判定与分发同源。
+String fxpKindOfPluginId(String pluginId) {
+  final segments = pluginId.split('.');
+  final anchor = segments.indexOf('plugin');
+  if (anchor < 0 || anchor + 1 >= segments.length) return '';
+  return segments[anchor + 1].trim();
+}
 
 /// 市场里的一个插件条目。
 class MarketPluginEntry {
@@ -68,18 +88,36 @@ class MarketPluginEntry {
   /// 文本插件包（`.idjplugin`）。
   bool get isIdj => !isFxp;
 
-  /// 本树能不能真的用上：只有 py 站点包与 idj 文本包有消费端。
-  bool get installable => isIdj || category == '影视' || category == '听书' ||
-      category == '短剧' || category == '小说' || category == '漫画';
+  /// FXPK 包的载荷形态（见 [fxpKindOfPluginId]）；idj 文本包
+  /// 不是 FXPK、返回空串。
+  String get fxpKind => isFxp ? fxpKindOfPluginId(pluginId) : '';
+
+  /// 本树能不能真的用上：判定看包内形态——py 站点包与 jar 站点
+  /// 包都有完整分发路（py 登记、jar 落盘＋登记），idj 文本包由
+  /// idj 运行时接管；其余形态没有消费端，条目级就判不可装并给
+  /// 原因，不许类目对得上就假绿放行、让用户下载完才撞墙。
+  bool get installable {
+    if (isIdj) return true;
+    return switch (fxpKind) {
+      'py' => const {'影视', '听书', '短剧', '小说', '漫画'}.contains(category),
+      'jar' => true,
+      _ => false,
+    };
+  }
 
   /// 给人看的不支持原因（可装的条目返回空串）。
   String get unsupportedReason {
     if (installable) return '';
-    return switch (category) {
-      '直播' => '直播包需要在「直播源管理」里导入 m3u，市场这里不代装',
-      '模块' => '这是模块包（演员库/海阔），本版没有对应页面',
-      'app' || 'env' => '这是运行时组件包，不是站点插件',
-      _ => '这类插件本版没有对应的运行入口',
+    return switch (fxpKind) {
+      'live' => '直播包需要在「直播源管理」里导入 m3u，市场这里不代装',
+      'module' => '这是模块包（演员库/海阔），本版没有对应页面',
+      'idj' => '包里是 JS 载荷，本版暂不支持随包 JS 插件',
+      _ => switch (category) {
+        '直播' => '直播包需要在「直播源管理」里导入 m3u，市场这里不代装',
+        '模块' => '这是模块包（演员库/海阔），本版没有对应页面',
+        'app' || 'env' => '这是运行时组件包，不是站点插件',
+        _ => '这类插件本版没有对应的运行入口',
+      },
     };
   }
 
@@ -126,6 +164,11 @@ class PluginMarketStore {
 
   static const String _cacheKey = 'fxp_market_cache_v1';
   static const String _installedKey = 'fxp_market_installed_v1';
+
+  /// 测试注入：非空时下载走它代替真实 HTTP。
+  @visibleForTesting
+  static Future<List<int>?> Function(MarketPluginEntry entry)?
+      downloadBytesForTest;
 
   List<MarketPluginEntry> _entries = const <MarketPluginEntry>[];
   String _indexName = '';
@@ -294,6 +337,8 @@ class PluginMarketStore {
     MarketPluginEntry entry, {
     MarketProgress? onProgress,
   }) async {
+    final injected = downloadBytesForTest;
+    if (injected != null) return injected(entry);
     final base = Uri.parse(kPluginMarketIndexUrl);
     final target = base.resolve(entry.url).toString();
     for (final url in <String>[
@@ -342,7 +387,9 @@ class PluginMarketStore {
     }
   }
 
-  /// FXPK 包：py 载荷 → py 站点；其余载荷如实报不支持。
+  /// FXPK 包分发：py 行 → py 站点；jar 行 → jar 载荷落盘＋
+  /// jarImport 站行；其余行本版没有消费端，按不支持跳过并
+  /// 如实计数。任一行落地即算装上，全落空才整单失败。
   Future<MarketInstallOutcome> _installFxpPackage(
     FxpManifest manifest,
     Map<String, List<int>> files,
@@ -354,8 +401,16 @@ class PluginMarketStore {
     var added = 0;
     final skipped = <String>[];
     for (final row in manifest.stations) {
+      if (row.kind == 'jarImport') {
+        if (await _installFxpJarRow(manifest, files, row)) {
+          added++;
+        } else {
+          skipped.add(row.name);
+        }
+        continue;
+      }
       // 格式层里 py 站点行的 kind 值就是 pyImport（不是 py）；
-      // jar/直播行本版没有消费端，按不支持跳过并如实计数。
+      // 直播等其余行本版没有消费端，按不支持跳过并如实计数。
       if (row.kind != 'pyImport' || row.file.isEmpty) {
         skipped.add(row.name);
         continue;
@@ -383,7 +438,7 @@ class PluginMarketStore {
         ok: false,
         message: skipped.isEmpty
             ? '包里没有能用的站点'
-            : '包里的站点格式本机不支持（${skipped.length} 个未导入）',
+            : '包里的内容本机装不上（${skipped.length} 项未导入）',
       );
     }
     onProgress?.call(0.95, '正在登记站点…');
@@ -397,6 +452,45 @@ class PluginMarketStore {
           : '已装好 $added 个站点，${skipped.length} 个跳过',
       addedSites: added,
     );
+  }
+
+  /// FXPK jar 行分发：jar 载荷落盘到包目录 jars/（与模块同根
+  /// `fxp_plugins/<pluginId>/`）→ jarMd5 声明了就验 → 登记
+  /// jarImport 站行（运行时 JarBridge 吃本地路径，内置 jar
+  /// 同口径）。失败返回 false（调用方计数跳过）。
+  Future<bool> _installFxpJarRow(
+    FxpManifest manifest,
+    Map<String, List<int>> files,
+    FxpStationRow row,
+  ) async {
+    final payload = files['$fxpJarDir/${row.jarFile}'];
+    if (payload == null) return false;
+    if (row.jarMd5.isNotEmpty &&
+        JarBridge.md5Hex(payload) != row.jarMd5.toLowerCase()) {
+      return false;
+    }
+    try {
+      final support = await getApplicationSupportDirectory();
+      final jarFile = File(
+        '${support.path}/fxp_plugins/${manifest.pluginId}/jars/${row.jarFile}',
+      );
+      await jarFile.parent.create(recursive: true);
+      await jarFile.writeAsBytes(payload, flush: true);
+      final configId =
+          'fxp_${manifest.pluginId.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_')}';
+      await SourceRegistry.instance.addJarImportFromFile(
+        row.name,
+        jarFile.path,
+        row.className,
+        row.jarMd5,
+        row.ext,
+        configId: configId,
+        contentType: _contentTypeOf(row.zone),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   ContentType _contentTypeOf(String zone) => switch (zone) {
@@ -465,16 +559,37 @@ class PluginMarketStore {
   Future<MarketInstallOutcome> uninstall(MarketPluginEntry entry) async {
     final registry = SourceRegistry.instance;
     await registry.load();
+    // 归属匹配认两种形态：jar 站地址是落盘路径、含 pluginId
+    // 原形；py 站地址是落盘文件名，pluginId 里的点已被清洗成
+    // 下划线（SourceRegistry._sanitizeFileBase 口径）——只认原形
+    // 会让 py 站卸不掉（已装账摘了、站行残留）。
+    final idForms = <String>{
+      entry.pluginId,
+      entry.pluginId.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_'),
+    };
     final removed = <String>[];
     for (final source in registry.custom.toList()) {
       final address = source.address;
-      if (!address.contains(entry.pluginId)) continue;
+      if (!idForms.any(address.contains)) continue;
       try {
         await registry.removeCustom(source.id);
         removed.add(source.name);
       } catch (_) {
         // 单个删失败不影响其它站点。
       }
+    }
+    // jar 包的落盘载荷在包目录里（fxp_plugins/<pluginId>），
+    // 登记摘掉后连文件一并摘净，与登记对称（py 路 removeCustom
+    // 删源文件同口径）。
+    try {
+      final support = await getApplicationSupportDirectory();
+      final packageDir =
+          Directory('${support.path}/fxp_plugins/${entry.pluginId}');
+      if (await packageDir.exists()) {
+        await packageDir.delete(recursive: true);
+      }
+    } catch (_) {
+      // 落盘目录删失败不挡卸载结论：登记与已装账已经摘除。
     }
     final installed = await installedVersions();
     installed.remove(entry.pluginId);
