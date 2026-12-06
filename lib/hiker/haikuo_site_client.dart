@@ -856,9 +856,18 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteCategory>> categories() async {
-    if (rule.classes.isNotEmpty) return rule.classes;
+    // 只有一颗「全部」的声明等于没声明分类：杏色吧这类规则把分类放在
+    // 子页模块的首页输出里，class_name 只留「全部」占位。以前这里
+    // 见到非空就直接返回，影视区分类条于是只剩一颗「全部」——真实
+    // 分类永远出不来。有真实分类才直接返回；只有占位的先照模块内
+    // 分类去收，收不到再退回声明值（行为与改前一致）。
+    final declared = rule.classes;
+    final hasRealDeclared = declared.any(
+      (c) => c.id != 'all' && c.displayName.trim() != '全部',
+    );
+    if (hasRealDeclared) return declared;
     if (rule.isHghubx || rule.isLinkForm) {
-      return const [DramaSiteCategory('all', '全部')];
+      return declared.isNotEmpty ? declared : const [DramaSiteCategory('all', '全部')];
     }
     final harvested = _harvestedCategories;
     if (harvested != null) return harvested;
@@ -903,8 +912,11 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       }
       if (cats.isNotEmpty) result = cats;
     } catch (_) {
-      // 首页脚本跑不通时不拦站：分类面退「全部」，列表面照常。
-      result = const [DramaSiteCategory('all', '全部')];
+      // 首页脚本跑不通时不拦站：分类面退声明值（没有就「全部」），
+      // 列表面照常。
+      result = declared.isNotEmpty
+          ? declared
+          : const [DramaSiteCategory('all', '全部')];
     }
     _harvestedCategories = result;
     return result;
