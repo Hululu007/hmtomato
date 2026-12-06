@@ -1051,10 +1051,27 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 模块内分类的收割缓存(顶层未声明分类时才用,见 categories)。
   List<DramaSiteCategory>? _harvestedCategories;
 
+  /// fyIndex 定位表：目录/搜索映射时按 (programId, 条目地址) 记
+  /// 下标，详情脚本里的 fyIndex 占位符按它替换（官方文档：fyIndex
+  /// 是「当前详情在上级列表中的序号」）。静态跨实例，查不到回 0。
+  static final Map<String, int> _haikuoItemIndexes = {};
+
   /// 「点一下换分类」型分类钮(地址里没有分类 id,动作全靠 lazyRule):
   /// 分类 id -> 那次点击要跑的代码。选分类时原样重放一遍。
   final Map<String, ({String code, String base})> _navTaps = {};
   int _navTapSeq = 0;
+
+  void _rememberItemIndexes(List<DramaSiteItem> items) {
+    for (var i = 0; i < items.length; i++) {
+      _haikuoItemIndexes['${program.id}\n${items[i].id}'] = i;
+    }
+  }
+
+  String _applyFyIndex(String script, String seriesId) {
+    if (!script.contains('fyIndex')) return script;
+    final index = _haikuoItemIndexes['${program.id}\n$seriesId'] ?? 0;
+    return script.replaceAll('fyIndex', '$index');
+  }
 
   /// 落盘文件注入快照（文件批）：小文件带内容、大文件只有名字。
   /// 内容上限单件 256KB、总量 1MB——cookie/令牌/本地化清单都在
@@ -1556,6 +1573,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       declaredClasses: rule.classes,
       defaultColType: rule.colType,
     );
+    _rememberItemIndexes(items);
     return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
   }
 
@@ -1610,13 +1628,14 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         keyword: query,
       );
     }
-    return haikuoMapCatalogItems(
+    final items = haikuoMapCatalogItems(
       _itemsOf(envelope),
       fromSearch: true,
       declaredClasses: rule.classes,
       defaultColType: rule.colType,
     );
-
+    _rememberItemIndexes(items);
+    return items;
   }
 
   @override
@@ -1638,9 +1657,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       var code = detailUrl.substring(ruleIdx + '@rule='.length);
       if (code.startsWith('.js:')) code = code.substring(4);
       if (code.startsWith('js:')) code = code.substring(3);
-      // 与 lazy 分支同口径：全角 ＆ 还原（文档对齐批补；
-      // fyIndex 替换随 P10 落）。
-      code = code.replaceAll('＆', '&');
+      // 与 lazy 分支同口径：全角 ＆ 还原、fyIndex 按上级列表
+      // 下标替换（文档对齐批补；此前 @rule 分支两样都缺）。
+      code = _applyFyIndex(code.replaceAll('＆', '&'), seriesId);
       // @rule 后跟选择器链（非 JS）时走声明式求值，与详情候选
       // 链同路；JS 形态直跑。
       final looksJs = haikuoIsJsScript(code) ||
@@ -1749,6 +1768,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         script = rule.findRule;
       }
     }
+    script = _applyFyIndex(script, seriesId);
     final envelope = await _runScript(
       script: script,
       myUrl: detailUrl,
