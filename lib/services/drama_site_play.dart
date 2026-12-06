@@ -40,6 +40,7 @@ import 'nonvideo_play.dart';
 import 'shelf_store.dart';
 import 'source_registry.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'token_signer.dart';
 
 /// 外站剧集的详情与播放入口：只用原始站点的详情页与播放页。
 /// 详情页拿目录与标题封面，播放页拿选集与取流；评论与底部信息
@@ -222,7 +223,8 @@ Future<DramaPlaySource> _proxyIfNeeded(
       final query = Uri.parse(url).query;
       return query.isEmpty ? session : '$session?$query';
     }
-    if (source.headers.isNotEmpty && url.startsWith('http')) {
+    if (url.startsWith('http') &&
+        (source.headers.isNotEmpty || TokenSigner.hasDescriptor(url))) {
       return proxy.register(targetUrl: url, headers: source.headers);
     }
     return url;

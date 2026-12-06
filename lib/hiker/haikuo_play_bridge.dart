@@ -5,6 +5,7 @@ import '../models/media_item.dart';
 import '../pages/kernel_player_page.dart';
 import '../services/drama_playback.dart';
 import '../services/local_media_proxy.dart';
+import '../services/token_signer.dart';
 
 /// 海阔播放转交桥（番茄移植新增，2026-12-05）：
 ///
@@ -199,7 +200,10 @@ bool _sameHeaders(Map<String, String> a, Map<String, String> b) {
 Future<DramaPlaySource> haikuoMapPlaySource(DramaPlaySource source) async {
   final proxy = LocalMediaProxy.instance;
   Future<String> mapOne(String url, Map<String, String> headers) async {
-    if (headers.isNotEmpty && url.startsWith('http')) {
+    // 尾巴上挂了短签名续签材料（`#fqtoken=`）的地址必须过代理，
+    // 否则 token 30 秒后过期、播放器直接 403，外面没谁能换签。
+    if (url.startsWith('http') &&
+        (headers.isNotEmpty || TokenSigner.hasDescriptor(url))) {
       return proxy.register(targetUrl: url, headers: headers);
     }
     return url;

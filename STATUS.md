@@ -848,3 +848,53 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 鉴黄师 token 的 `expires` 实测只有 30 秒；播放超过有效期后分片会 403（150B 签名过期页，
   与 552B 的「缺 token」页不同）。本轮未处理「看一半过期」——需要重新跑一次规则取新 token。
 - 真机未验：本地代理继承逻辑有端到端测试，但手机侧点播放这一下没真机。
+
+
+## 2026.12.46（2026-12-07）
+用户实报：12.44 出单，鉴黄师（javrate）「地址阶段成功、等待首帧 403、播放器错误码 2004」；
+另要求：拉取仓库、adblock/剪贴板等已在上轮，这轮只解决鉴黄师。
+
+### 1. 诊断单读法
+- `addresses` 阶段 2466ms 成功、`firstFrame` 5589ms 403 → 取址没问题，是**取分片**被拒。
+- 出单版本是 12.44，而 12.45（分片 token 查询串继承）是 01:14 才打出来的，用户测的时候还没装。
+
+### 2. 更根本的问题：token 只有 30 秒
+真网实测（cloud-hot-2.avking.xyz，同一集）：
+| 请求 | 结果 |
+|---|---|
+| 分片不带 token | 403，552B |
+| 分片带 token | 200，487KB `video/mp2t` |
+| 同一带 token 地址等 45 秒再取 | **403，552B** |
+| `expires` 参数 | 签出时 now+30 |
+
+官方播放器 JS（`player-v2-*.js`）里有 `TokenManager`：`expiresLimitSeconds:30`，
+每 ≤20 秒 POST `/api/token/generate` 换新 token，再用新 token 发每个分片——
+**它根本不靠地址里那枚 token 播到底**。所以只做「继承查询串」只能播约 30 秒。
+
+### 3. 改了哪两处
+1. **规则侧（鉴黄师 v19）**：playFn 取到 `initialSignedUrl` 后不再把 m3u8 存本地再返回
+   文件路径，改成返回地址 + 续签材料尾巴
+   `#fqtoken=<api>|<sessionId>|<movieId>|<guidId>|<apiSecret>|<issuedAt>|<playerPage>`。
+   （签名材料全部来自播放页 HTML，实测字段齐全。）
+2. **壳侧（本地代理）**：新增 `lib/services/token_signer.dart`
+   - `TokenSigner.parse()` 拆尾巴、`applyQuery()` 只换 token/expires/token_path；
+   - 换签：HMAC-SHA256(secret, `movieId|timestamp|sessionId`) → base64，
+     POST `{sessionId,movieId,guidId,apiSecretIssuedAt,timestamp,url,signature}`，
+     回包取 `data.token/expires/tokenPath`（实测一次 ~100ms）；
+   - `_sessions[token].signer` 挂会话；`register()` 拆尾巴；
+   - `/r/` 请求前 `_signedTarget()` 先换签（提前 10 秒换），403 再 `_retryWithFreshToken()` 强换一次；
+   - 预取 `_fetchSegment/_prefetchSegments` 同样换签（预取窗口在播放头前约 16 秒，不换必 403）。
+3. 播放桥（`haikuo_play_bridge` / `drama_site_play`）：地址带 `#fqtoken=` 时**强制过本地代理**
+   （原来只有带请求头的地址才过代理），否则换签没人做。
+
+### 4. 验证
+- `flutter test test/token_signer_test.dart`：6/6（解析、applyQuery、签名请求体、接口挂掉不抛错、
+  假 CDN 首请求被拒→换签→200→真取到分片字节）。
+- 回归 `cf_shield_fallback_test`（10）+ `hls_query_inherit_test`（2）全过，共 18/18。
+- `flutter analyze`（改动文件）：新代码 0 issue（剩两条 `flutter/material` 弃用 info 是基线）。
+- 真网：token 换签链（签名 API → 新 token → 任意分片 200）本轮真跑过，含 45 秒过期对照。
+
+### 5. 未验 / 已知
+- 真机点播放没验（沙箱无设备）。
+- 若用户把「本地代理」开关关掉，v19 规则会退化成只播约 30 秒——代理必须开（默认开）。
+- v19 规则不再本地存 m3u8，改由播放器直连代理地取变体（画质由播放器自适应选）。

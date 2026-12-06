@@ -11,6 +11,7 @@ import 'fixad_m3u8.dart';
 import 'hls_ad_filter.dart';
 import 'local_proxy_preferences.dart';
 import 'shell_proxy_url.dart';
+import 'token_signer.dart';
 
 /// 单个已取回的分片/密钥：整包字节 + 上游类型 + 状态码，供缓存直出。
 class _CachedSegment {
@@ -70,9 +71,13 @@ class LocalProxyResponse {
 typedef LocalProxyHandler = Future<LocalProxyResponse?> Function(Uri uri);
 
 class _ProxySession {
-  _ProxySession(this.headers, {this.handler});
+  _ProxySession(this.headers, {this.handler, this.signer});
 
   final Map<String, String> headers;
+
+  /// 短签名 token 的续签器（规则在地址尾巴上挂了 `#fqtoken=` 才有）。
+  /// 没挂的会话行为与以前完全一致。
+  final TokenSigner? signer;
 
   /// 非空时为蜘蛛本地代理会话：不再向上游取数，改调蜘蛛的 localProxy。
   final LocalProxyHandler? handler;
@@ -285,8 +290,15 @@ class LocalMediaProxy {
     if (!enabled) return targetUrl;
     final started = await ensureStarted();
     if (!started) return targetUrl;
+    // 规则把续签材料挂在地址尾巴（`#fqtoken=…`）：拆出来存进会话，
+    // 真正的上游地址去掉尾巴。没挂的原样走老路。
+    final described = TokenSigner.parse(targetUrl);
+    final effectiveUrl = described?.url ?? targetUrl;
     final token = _randomToken();
-    _sessions[token] = _ProxySession(Map<String, String>.from(headers));
+    _sessions[token] = _ProxySession(
+      Map<String, String>.from(headers),
+      signer: described?.signer,
+    );
     _order.add(token);
     while (_order.length > 200) {
       _sessions.remove(_order.removeAt(0));
@@ -298,13 +310,13 @@ class LocalMediaProxy {
     // 密钥地址不走这里（_rewritePlaylist 直接调 _proxyUrl，不探不加）。
     String? detectedSuffix;
     try {
-      if (await _isHlsTarget(targetUrl, headers)) {
+      if (await _isHlsTarget(effectiveUrl, headers)) {
         detectedSuffix = '.m3u8';
       }
     } catch (_) {
       detectedSuffix = null;
     }
-    return _proxyUrl(token, targetUrl, detectedSuffix: detectedSuffix);
+    return _proxyUrl(token, effectiveUrl, detectedSuffix: detectedSuffix);
   }
 
   /// 蜘蛛本地代理会话：播放器请求的路径与查询原样交给 handler（蜘蛛的
@@ -338,6 +350,37 @@ class LocalMediaProxy {
     if (uri.port != server.port) return false;
     return uri.pathSegments.isNotEmpty &&
         (uri.pathSegments.first == 'r' || uri.pathSegments.first == 'h');
+  }
+
+  /// 发上游前给目标地址换上当前可用的 token。
+  ///
+  /// 只有规则在地址尾巴挂了续签材料（`#fqtoken=…`）的会话才动地址；
+  /// 其余会话原样返回，行为与以前一字不差。
+  Future<String> _signedTarget(TokenSigner? signer, String target) async {
+    if (signer == null) return target;
+    final query = await signer.tokenQuery();
+    if (query == null) return target;
+    return TokenSigner.applyQuery(target, query);
+  }
+
+  /// 上游回 403 时强制换一枚 token 再取一次；仍失败回 null。
+  Future<http.Response?> _retryWithFreshToken(
+    TokenSigner signer,
+    String target,
+    Map<String, String> headers,
+  ) async {
+    final query = await signer.tokenQuery(force: true);
+    if (query == null) return null;
+    final retryUrl = TokenSigner.applyQuery(target, query);
+    if (retryUrl == target) return null;
+    try {
+      final res = await _client
+          .get(Uri.parse(retryUrl), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      return res.statusCode < 400 ? res : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _proxyUrl(String token, String targetUrl, {String? detectedSuffix}) {
@@ -537,13 +580,17 @@ class LocalMediaProxy {
     Map<String, String> headers,
     int epoch, {
     bool viaShield = false,
+    TokenSigner? signer,
   }) async {
     await _prefetchGate.acquire();
     try {
+      // 预取也要换上当前可用的 token：预取窗口在播放头前面 4 个分片
+      // （约 16 秒），不换签就会拿一枚快过期的 token 去预取，回 403。
+      final signedTarget = await _signedTarget(signer, target);
       // 这条会话已确认上游只认「能过盾的客户端」：预取也直接走通道，
       // 否则每个分片先白跑一趟 403，预取窗口永远追不上播放。
       if (viaShield) {
-        final cf = await CfFetchBridge.fetchBytes(target, headers);
+        final cf = await CfFetchBridge.fetchBytes(signedTarget, headers);
         if (cf == null || epoch != _epoch) return null;
         if (_isHlsContentType(cf.contentType) ||
             _startsWithExtM3u(cf.body)) {
@@ -551,9 +598,13 @@ class LocalMediaProxy {
         }
         return _CachedSegment(cf.body, cf.contentType, cf.status);
       }
-      final res = await _client
-          .get(Uri.parse(target), headers: headers)
+      var res = await _client
+          .get(Uri.parse(signedTarget), headers: headers)
           .timeout(const Duration(seconds: 30));
+      if (res.statusCode == HttpStatus.forbidden && signer != null) {
+        final retried = await _retryWithFreshToken(signer, target, headers);
+        if (retried != null) res = retried;
+      }
       if (res.statusCode != HttpStatus.ok) {
         // 盾站兜底：换个通道取一次，取到就照常进缓存。
         if (res.statusCode >= 400 &&
@@ -596,6 +647,7 @@ class LocalMediaProxy {
     List<String> targets,
     Map<String, String> headers, {
     bool viaShield = false,
+    TokenSigner? signer,
   }) {
     for (final target in targets) {
       if (_segmentCache.containsKey(target) ||
@@ -609,6 +661,7 @@ class LocalMediaProxy {
         headers,
         epoch,
         viaShield: viaShield,
+        signer: signer,
       );
       _segmentInflight[target] = future;
       future.then((cached) {
@@ -640,6 +693,7 @@ class LocalMediaProxy {
         list.sublist(index + 1, end),
         headers,
         viaShield: viaShield,
+        signer: _sessions[token]?.signer,
       );
     }
   }
@@ -1047,6 +1101,9 @@ class LocalMediaProxy {
         return;
       }
       final headers = Map<String, String>.from(session.headers);
+      // 短签名 token 的 CDN（javrate / avking）：请求上游前换上当前可用
+      // 的 token；过期前会自动换新的，不用等 403 才发现。
+      target = await _signedTarget(session.signer, target);
       final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
       if (rangeHeader != null) headers[HttpHeaders.rangeHeader] = rangeHeader;
       // 多线程拉流：媒体目标先查预取缓存，命中直接回（并滑动窗口往后
@@ -1137,7 +1194,7 @@ class LocalMediaProxy {
               if (shieldType.isNotEmpty) 'content-type': shieldType,
             }
           : upstream!.headers;
-      final upStatus = shieldBody != null ? shieldStatus : upstream!.statusCode;
+      var upStatus = shieldBody != null ? shieldStatus : upstream!.statusCode;
       final upstreamType = upHeaders['content-type'] ?? '';
       final upstreamLength =
           int.tryParse(upHeaders['content-length'] ?? '') ?? 0;
@@ -1164,16 +1221,35 @@ class LocalMediaProxy {
         await response.close();
         return;
       }
-      final body = shieldBody ?? await upstream!.stream.toBytes();
-      final isPlaylist = _isHlsContentType(upHeaders['content-type']) ||
+      var body = shieldBody ?? await upstream!.stream.toBytes();
+      var effectiveHeaders = upHeaders;
+      // token 过期（或刚好卡在换签窗口上）回的是 403：强制换一枚再取
+      // 一次。签名接口一次 ~100ms，比重启整段播放代价小得多。
+      if (upStatus == HttpStatus.forbidden && session.signer != null) {
+        final retried = await _retryWithFreshToken(
+          session.signer!,
+          target,
+          headers,
+        );
+        if (retried != null) {
+          body = retried.bodyBytes;
+          upStatus = retried.statusCode;
+          effectiveHeaders = {
+            if (retried.headers['content-type'] != null)
+              'content-type': retried.headers['content-type']!,
+            ...retried.headers,
+          };
+        }
+      }
+      final isPlaylist = _isHlsContentType(effectiveHeaders['content-type']) ||
           target.split('?').first.toLowerCase().endsWith('.m3u8') ||
           _startsWithExtM3u(body);
       response.statusCode = upStatus;
-      final contentRange = upHeaders['content-range'];
+      final contentRange = effectiveHeaders['content-range'];
       if (contentRange != null) {
         response.headers.set(HttpHeaders.contentRangeHeader, contentRange);
       }
-      final acceptRanges = upHeaders['accept-ranges'];
+      final acceptRanges = effectiveHeaders['accept-ranges'];
       if (acceptRanges != null) {
         response.headers.set(HttpHeaders.acceptRangesHeader, acceptRanges);
       }
@@ -1198,6 +1274,7 @@ class LocalMediaProxy {
             segmentTargets.take(_prefetchWindow).toList(),
             session.headers,
             viaShield: session.cfFallback,
+            signer: session.signer,
           );
         }
         final bytes = utf8.encode(rewritten);
@@ -1211,7 +1288,7 @@ class LocalMediaProxy {
         if (upStatus == HttpStatus.ok && _isCacheableTarget(target)) {
           _storeSegment(
             target,
-            _CachedSegment(body, upHeaders['content-type'], upStatus),
+            _CachedSegment(body, effectiveHeaders['content-type'], upStatus),
           );
           _prefetchFollowing(
             token,
@@ -1220,7 +1297,7 @@ class LocalMediaProxy {
             viaShield: session.cfFallback,
           );
         }
-        final contentType = upHeaders['content-type'];
+        final contentType = effectiveHeaders['content-type'];
         if (contentType != null) {
           response.headers.set(HttpHeaders.contentTypeHeader, contentType);
         }
