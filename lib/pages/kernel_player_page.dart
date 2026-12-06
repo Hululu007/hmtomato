@@ -209,6 +209,9 @@ class KernelPlayerPage extends StatelessWidget {
           forceExo: false,
         ),
         onSourceFailed: onSourceFailed,
+        // 红果弹幕（运维三件批件二）：与 EXO 页同一份取数闭包，
+        // MPV 页内自研弹幕层消费；非红果入口为 null、不画入口。
+        danmakuFetcher: danmakuFetcher,
       );
     }
     if (kernel == PlaybackKernel.mdk) {
