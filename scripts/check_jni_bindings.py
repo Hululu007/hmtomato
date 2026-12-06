@@ -110,9 +110,19 @@ def main() -> int:
         for fqcn in sorted(known):
             if fqcn in classes:
                 continue
+            # 候选类名表里明写的两种都放行：本 namespace 的类必须真实存在
+            # （tempo 桥把 SpeechTempo 写成 SpeechTempoProcessor 的前身就是
+            # 这么漏过去的）；别的 namespace 是同源 App 的宿主类，本地仓库
+            # 本来就没有它们的 Kotlin 源码，只要求写法合法即可。
+            if fqcn.startswith(namespace + "."):
+                failures.append(
+                    f"{path.relative_to(root)}: 候选类名 {fqcn} 在本仓库 Kotlin 侧不存在"
+                    f"（当前 namespace {namespace} 下的类名必须与 Kotlin 声明一致）"
+                )
+                continue
             slash = fqcn.replace(".", "/")
             if f'"{slash}"' in text:
-                continue  # 明写在候选类名表里，同源多 App 的合法候选
+                continue
             failures.append(f"{path.relative_to(root)}: {fqcn} 在 Kotlin 侧不存在，也不在候选表里")
 
         if not any(fqcn in classes for fqcn in known):
