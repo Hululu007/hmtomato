@@ -1016,6 +1016,14 @@ class HaikuoVarsStore {
 // 客户端
 // ---------------------------------------------------------------------------
 
+/// 首页信封缓存条目：信封本体 + 从它收割出的分类表。
+class _HaikuoHomeCacheEntry {
+  const _HaikuoHomeCacheEntry(this.envelope, this.categories);
+
+  final Map<String, dynamic> envelope;
+  final List<DramaSiteCategory> categories;
+}
+
 class HaikuoSiteContentClient extends DramaSiteContentClient {
   HaikuoSiteContentClient({
     required this.program,
@@ -1051,6 +1059,13 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 模块内分类的收割缓存(顶层未声明分类时才用,见 categories)。
   List<DramaSiteCategory>? _harvestedCategories;
 
+  /// 首页信封跨实例缓存（分类解析提速，文档对齐批补）：客户端
+  /// 每次打开都新建，实例级收割缓存活不过一次打开——同一规则、
+  /// 同一份变量状态下，首页脚本（cls 空、第一页、无筛选）只跑
+  /// 一次，categories 与首屏 catalog 共用同一份信封。键含规则
+  /// 原文指纹与变量指纹：规则更新或变量变了就自动失效。
+  static final Map<String, _HaikuoHomeCacheEntry> _homeEnvelopeCache = {};
+
   /// fyIndex 定位表：目录/搜索映射时按 (programId, 条目地址) 记
   /// 下标，详情脚本里的 fyIndex 占位符按它替换（官方文档：fyIndex
   /// 是「当前详情在上级列表中的序号」）。静态跨实例，查不到回 0。
@@ -1060,6 +1075,29 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 分类 id -> 那次点击要跑的代码。选分类时原样重放一遍。
   final Map<String, ({String code, String base})> _navTaps = {};
   int _navTapSeq = 0;
+
+  String _homeCacheKey(Map<String, dynamic> vars) {
+    final keys = vars.keys.toList()..sort();
+    final fingerprint = jsonEncode({
+      for (final k in keys) k: vars[k],
+    });
+    // 尾段是变量仓身份：工厂客户端按 programId 共享同一变量仓，
+    // 跨实例复用成立；自带变量仓的客户端（测试/直构）互不串扰，
+    // 不会吃到别人变量状态下产出的信封。
+    return '${program.id}|${program.rawJson.hashCode}|$fingerprint'
+        '|${identityHashCode(_varsStore)}';
+  }
+
+  List<DramaSiteCategory> _harvestCats(Map<String, dynamic> envelope) {
+    final cats = <DramaSiteCategory>[];
+    final seen = <String>{};
+    for (final raw in _itemsOf(envelope)) {
+      if (raw is! Map) continue;
+      final cat = _navCategoryOf(raw);
+      if (cat != null && seen.add(cat.id)) cats.add(cat);
+    }
+    return cats;
+  }
 
   void _rememberItemIndexes(List<DramaSiteItem> items) {
     for (var i = 0; i < items.length; i++) {
@@ -1296,6 +1334,15 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     var result = const [DramaSiteCategory('all', '全部')];
     try {
       final vars = await _varsStore.read();
+      final cacheKey = _homeCacheKey(vars);
+      final cached = _homeEnvelopeCache[cacheKey];
+      if (cached != null) {
+        result = cached.categories.isNotEmpty
+            ? cached.categories
+            : const [DramaSiteCategory('all', '全部')];
+        _harvestedCategories = result;
+        return result;
+      }
       final myUrl = haikuoCatalogUrl(rule, '', 1, vars: vars);
       final Map<String, dynamic> envelope;
       if (rule.isPagesForm) {
@@ -1324,13 +1371,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           type: 'home',
         );
       }
-      final cats = <DramaSiteCategory>[];
-      final seen = <String>{};
-      for (final raw in _itemsOf(envelope)) {
-        if (raw is! Map) continue;
-        final cat = _navCategoryOf(raw);
-        if (cat != null && seen.add(cat.id)) cats.add(cat);
-      }
+      final cats = _harvestCats(envelope);
+      _homeEnvelopeCache[cacheKey] = _HaikuoHomeCacheEntry(envelope, cats);
       if (cats.isNotEmpty) result = cats;
     } catch (_) {
       // 首页脚本跑不通时不拦站：分类面退声明值（没有就「全部」），
@@ -1531,8 +1573,24 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       year: year,
       sort: sort,
     );
+    // 首屏可复用首页信封：分类钮（navTap）先跑过 lazy 副作用才
+    // 能复用——它改了变量，键已含新变量状态；但为与合并树同口径
+    // （lazy 分类不复用），这里仍排除 navTap。
+    final reusableHome = cls.isEmpty &&
+        page == 1 &&
+        area.isEmpty &&
+        year.isEmpty &&
+        sort.isEmpty &&
+        !rule.isLinkForm &&
+        navTap == null;
+    final cacheKey = _homeCacheKey(vars);
+    final cachedHome = reusableHome
+        ? _homeEnvelopeCache[cacheKey]?.envelope
+        : null;
     final Map<String, dynamic> envelope;
-    if (rule.isLinkForm) {
+    if (cachedHome != null) {
+      envelope = cachedHome;
+    } else if (rule.isLinkForm) {
       envelope = await _runScript(
         script: '__hkRunLinkPage(${jsonEncode(rule.url)})',
         myUrl: rule.url,
@@ -1576,6 +1634,12 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         year: year,
         sort: sort,
         type: 'home',
+      );
+    }
+    if (reusableHome && cachedHome == null) {
+      _homeEnvelopeCache[cacheKey] = _HaikuoHomeCacheEntry(
+        envelope,
+        _harvestCats(envelope),
       );
     }
     final items = haikuoMapCatalogItems(
