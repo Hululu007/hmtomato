@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -18,8 +21,10 @@ import '../services/token_signer.dart';
 /// 3. 组装 [KernelPlayerPage] 起播：分集 = 规则给的 episodes，
 ///    每集的取流由运行页回调（走 JS 重走 lazy 解析）回填。
 ///
-/// 海阔弹幕一期不跟随：载荷里的 danmaku 地址不透传（番茄播放器有
-/// 自己的弹幕体系，海阔弹幕源格式不同，二期再议）。
+/// 海阔弹幕的播放器侧接法未定版：载荷里的 danmu/lyric/audioUrls
+/// 先随 [HaikuoPlayRequest] 承接下来（文档对齐批补，此前在桥里被
+/// 静默丢弃），播放器挂载点留二期；extra.id 同理先承接，用于
+/// 播放进度键的作品定位（见 openHaikuoPlayback）。
 
 /// 播放 JSON 的一条线路：名 + 地址 + 该条专用的头。
 /// JS 侧 `sendPlay` 组装 `payload.lines` 时下标对齐，缺名已补默认名。
@@ -96,6 +101,10 @@ class HaikuoPlayRequest {
     required this.episodes,
     required this.index,
     required this.subtitleUrl,
+    this.danmuUrl = '',
+    this.lyricUrl = '',
+    this.audioUrls = const [],
+    this.extraId = '',
   });
 
   /// 本集标题（缺省由调用方用规则名兜底后传入）。
@@ -123,6 +132,19 @@ class HaikuoPlayRequest {
   /// DramaPlaySource.subs 的结构化清单，海阔只给单个地址，映射
   /// 规则未定版前不硬塞）。
   final String subtitleUrl;
+
+  /// 弹幕地址（载荷 danmu），可空。先承接、播放器挂载留二期。
+  final String danmuUrl;
+
+  /// 歌词地址（载荷 lyric），可空。先承接、播放器挂载留二期。
+  final String lyricUrl;
+
+  /// 附带音频地址（载荷 audioUrls），可空。先承接。
+  final List<String> audioUrls;
+
+  /// 载荷 extra.id：规则给这部作品的稳定标识，进度键优先用它
+  /// 定位作品（见 openHaikuoPlayback 的 bookId 口径）。
+  final String extraId;
 }
 
 /// `play` 桥消息（已 jsonDecode 的 Map）→ [HaikuoPlayRequest]。
@@ -147,6 +169,12 @@ HaikuoPlayRequest haikuoPlayRequestFromPayload(
     final String s => int.tryParse(s) ?? 0,
     _ => 0,
   };
+  final extra = payload['extra'];
+  final extraId = extra is Map ? '${extra['id'] ?? ''}' : '';
+  final audioUrls = switch (payload['audioUrls']) {
+    final List list => <String>[for (final e in list) '$e'],
+    _ => const <String>[],
+  };
   return HaikuoPlayRequest(
     title: '${payload['title'] ?? fallbackTitle}',
     series: '${payload['series'] ?? ''}',
@@ -160,6 +188,10 @@ HaikuoPlayRequest haikuoPlayRequestFromPayload(
     episodes: episodes,
     index: index,
     subtitleUrl: '${payload['subtitle'] ?? ''}',
+    danmuUrl: '${payload['danmu'] ?? payload['danmaku'] ?? ''}',
+    lyricUrl: '${payload['lyric'] ?? ''}',
+    audioUrls: audioUrls,
+    extraId: extraId,
   );
 }
 
@@ -274,10 +306,26 @@ Future<void> openHaikuoPlayback(
     return source.toResponse();
   }
 
+  // 进度键的作品定位（文档对齐批补）：此前 bookId 只到规则级
+  // （hiker:<programId>），同规则不同作品的同序号集共用一个进度
+  // 键、互相串进度。改为作品级：优先载荷 extra.id，没有时用
+  // 剧名+集名+主地址的哈希兜底。
+  final workScope = request.extraId.isNotEmpty
+      ? request.extraId
+      : sha1
+            .convert(
+              utf8.encode(
+                '${request.series}|${request.title}|${request.url}',
+              ),
+            )
+            .toString()
+            .substring(0, 12);
+  final bookId = 'hiker:$programId:$workScope';
+
   await Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (_) => KernelPlayerPage(
-        bookId: 'hiker:$programId',
+        bookId: bookId,
         kind: 'video',
         title: request.series.isNotEmpty ? request.series : request.title,
         eps: chapters,
