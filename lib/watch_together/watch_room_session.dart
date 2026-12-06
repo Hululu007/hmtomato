@@ -61,6 +61,9 @@ class WatchRoomSession {
   void Function(RoomPlayState state)? onState;
   void Function()? onNeedState;
 
+  /// 房主下线（关页/断网/退房）：客人侧收到后不再跟播，自己接着播。
+  void Function(WatchRoomMember member)? onHostLeft;
+
   static String _newClientId() {
     final random = Random.secure();
     final value = random.nextInt(0xFFFFFF) * 0xFFFFFF +
@@ -348,8 +351,14 @@ class WatchRoomSession {
     final decoded = _decodeObject(payload);
     if (decoded == null) return;
     final online = decoded['on'] == true;
+    final previous = members[rawClientId];
     if (!online) {
       members.remove(rawClientId);
+      // 房主自己退出（不是本机）：通知页面切成「自己播」。
+      // 房主关 App / 断网时 broker 的遗嘱（will）也会把这条置 off。
+      if (previous != null && previous.isHost && rawClientId != clientId) {
+        onHostLeft?.call(previous);
+      }
     } else {
       members[rawClientId] = WatchRoomMember(
         clientId: rawClientId,

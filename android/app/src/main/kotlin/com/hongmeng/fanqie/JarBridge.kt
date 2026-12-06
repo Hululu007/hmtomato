@@ -612,10 +612,27 @@ object JarBridge {
         fun text(value: Any?): String = value as? String ?: ""
         return try {
             when (method) {
-                "homeContent" -> text(
-                    type.getMethod("homeContent", Boolean::class.javaPrimitiveType)
-                        .invoke(spider, args["filter"] as? Boolean ?: true)
-                )
+                "homeContent" -> {
+                    // 新旧两套 CatVod 契约都试：新 jar 是
+                    // homeContent(boolean filter)，老 jar 是
+                    // homeContent(JSONObject)/homeContent()。以前只试
+                    // 新版，老 jar 直接 NoSuchMethodException —— 站点
+                    // 还能出列表（homeVideoContent 正常），但首页返回
+                    // 不出来，分类条就只剩一颗「全部」。
+                    val filter = args["filter"] as? Boolean ?: true
+                    val raw: Any? = try {
+                        type.getMethod("homeContent", Boolean::class.javaPrimitiveType)
+                            .invoke(spider, filter)
+                    } catch (missing: NoSuchMethodException) {
+                        try {
+                            type.getMethod("homeContent", org.json.JSONObject::class.java)
+                                .invoke(spider, org.json.JSONObject().put("filter", filter))
+                        } catch (missing2: NoSuchMethodException) {
+                            type.getMethod("homeContent").invoke(spider)
+                        }
+                    }
+                    text(raw)
+                }
                 "homeVideoContent" -> text(type.getMethod("homeVideoContent").invoke(spider))
                 "categoryContent" -> {
                     val extend = HashMap<String, String>()

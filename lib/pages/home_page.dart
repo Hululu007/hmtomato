@@ -348,7 +348,13 @@ class _HomePageState extends ConsumerState<HomePage> {
           await SourceRegistry.instance.clientFor(siteId);
       if (client != null) {
         final fetched = await client.categories();
-        if (fetched.isNotEmpty) categories = fetched;
+        // 只拿「真有分类」的返回覆盖登记分类：客户端只回一颗「全部」
+        // 时（占位/取不到），别把站点登记里的真分类冲掉——上次就是
+        // 这里把影视区分类条冲成只剩「全部」。
+        final real = fetched.where(
+          (c) => c.id != 'all' || c.displayName.trim() != '全部',
+        );
+        if (real.isNotEmpty) categories = fetched;
       }
     } catch (_) {}
     if (!mounted || _readingSiteIdOf(zone) != siteId) return;

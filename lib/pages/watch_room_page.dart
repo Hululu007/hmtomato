@@ -58,6 +58,12 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   int _currentIndex = 0;
   String _currentTitle = '';
   String _playingUrl = '';
+  /// 房主已经离开房间：客人这边不再跟播，自己接着播（房主走了
+  /// 不代表这场就散了——这是用户明确定下的口径）。
+  bool _hostLeft = false;
+
+  /// 能不能自己控播放：房主本来就能控；客人要等房主走了才接管。
+  bool get _canControl => widget.isHost || _hostLeft;
   bool _showChat = true;
 
   @override
@@ -86,6 +92,20 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     _session.onPause = _onGuestPause;
     _session.onResume = _onGuestResume;
     _session.onSync = _onGuestSync;
+    _session.onHostLeft = (member) {
+      if (!mounted || widget.isHost || _hostLeft) return;
+      setState(() {
+        _hostLeft = true;
+        _chats.add(
+          RoomChat(
+            name: '系统',
+            text: '房主 ${member.name} 离开了，你这边继续播，可以自己暂停和拖进度',
+            system: true,
+          ),
+        );
+      });
+      _scrollChatToEnd();
+    };
     unawaited(_boot());
   }
 
@@ -324,10 +344,10 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     final position = controller.value.position.inMilliseconds;
     if (controller.value.isPlaying) {
       unawaited(controller.pause());
-      _session.sendPause(position);
+      if (widget.isHost) _session.sendPause(position);
     } else {
       unawaited(controller.play());
-      _session.sendResume(position);
+      if (widget.isHost) _session.sendResume(position);
     }
     setState(() {});
   }
@@ -336,13 +356,14 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     unawaited(controller.seekTo(position));
-    _session.sendSeek(position.inMilliseconds);
+    if (widget.isHost) _session.sendSeek(position.inMilliseconds);
     setState(() {});
   }
 
   void _hostSwitchEpisode(int index) {
-    if (!widget.isHost) return;
-    unawaited(_loadEpisode(index, announce: true));
+    if (!_canControl) return;
+    // 房主在的时候切集要广播给全房；房主走了客人自己切，不广播。
+    unawaited(_loadEpisode(index, announce: widget.isHost));
   }
 
   // ---------------- 弹幕 ----------------
@@ -412,7 +433,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
               backgroundColor: const Color(0xFF1A0F2B),
               side: const BorderSide(color: Color(0x55B14BFF)),
               label: Text(
-                widget.isHost ? '房主' : '跟播',
+                widget.isHost ? '房主' : (_hostLeft ? '自己播' : '跟播'),
                 style: const TextStyle(fontSize: 11, color: Color(0xFFD9CDEF)),
               ),
             ),
@@ -446,69 +467,123 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     );
   }
 
+  /// 画面铺满（默认，少黑边、画面大）/ 完整画面（不裁切）两档。
+  bool _fillScreen = true;
+
   Widget _playerArea() {
     final controller = _controller;
     final ready = controller != null && controller.value.isInitialized;
+    final media = MediaQuery.of(context);
+    final landscape = media.size.width > media.size.height;
+    // 画面区自适应屏幕：竖屏吃 46% 屏高（原来死守 16:9 只占 26%，
+    // 下面空一大块），横屏吃满整屏；视频按自身宽高比铺进这块区域。
+    final areaHeight = landscape
+        ? media.size.height
+        : media.size.height * 0.46;
+    final size = controller?.value.size;
+    final hasSize = ready && size != null && size.width > 0 && size.height > 0;
+    final ratio = hasSize ? size.width / size.height : 16 / 9;
     return Container(
       color: Colors.black,
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Stack(
-          alignment: Alignment.center,
-          children: <Widget>[
-            if (ready)
-              VideoPlayer(controller)
-            else if (_loadingVideo || _connecting)
-              const Center(
-                child: SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
-                ),
-              )
-            else
-              const Center(
-                child: Text(
-                  '等待房主开播…',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-              ),
-            if (_error != null)
-              Container(
-                padding: const EdgeInsets.all(16),
-                color: Colors.black54,
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ),
-            IgnorePointer(
-              child: SizedBox.expand(
-                child: Stack(
-                  children: <Widget>[
-                    for (final item in _danmaku)
-                      Positioned(
-                        top: 12.0 + item.row * 26,
-                        right: 8,
-                        child: Text(
-                          item.text,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            shadows: <Shadow>[
-                              Shadow(color: Colors.black, blurRadius: 3),
-                            ],
-                          ),
-                        ),
+      width: double.infinity,
+      height: areaHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          if (ready)
+            Positioned.fill(
+              // 默认 cover：铺满整块画面区，横屏片在竖屏手机上左右略裁，
+              // 但换来画面大一倍；想看不裁的原画面点右上角切换。
+              child: _fillScreen && hasSize
+                  ? FittedBox(
+                      fit: BoxFit.cover,
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: size.width,
+                        height: size.height,
+                        child: VideoPlayer(controller),
                       ),
-                  ],
+                    )
+                  : Center(
+                      child: AspectRatio(
+                        aspectRatio: ratio,
+                        child: VideoPlayer(controller),
+                      ),
+                    ),
+            )
+          else if (_loadingVideo || _connecting)
+            const Center(
+              child: SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(strokeWidth: 2.4),
+              ),
+            )
+          else
+            const Center(
+              child: Text(
+                '等待房主开播…',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            ),
+          if (_error != null)
+            Container(
+              padding: const EdgeInsets.all(16),
+              color: Colors.black54,
+              child: Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+          if (ready)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: GestureDetector(
+                key: const ValueKey('watch-room-fit-toggle'),
+                onTap: () => setState(() => _fillScreen = !_fillScreen),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _fillScreen ? '完整画面' : '铺满',
+                    style: const TextStyle(fontSize: 11, color: Colors.white),
+                  ),
                 ),
               ),
             ),
-            if (ready) _controls(controller),
-          ],
-        ),
+          IgnorePointer(
+            child: SizedBox.expand(
+              child: Stack(
+                children: <Widget>[
+                  for (final item in _danmaku)
+                    Positioned(
+                      top: 12.0 + item.row * 26,
+                      right: 8,
+                      child: Text(
+                        item.text,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          shadows: <Shadow>[
+                            Shadow(color: Colors.black, blurRadius: 3),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (ready) _controls(controller),
+        ],
       ),
     );
   }
@@ -537,10 +612,10 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
           children: <Widget>[
             IconButton(
               iconSize: 20,
-              onPressed: widget.isHost ? _hostTogglePlay : null,
+              onPressed: _canControl ? _hostTogglePlay : null,
               icon: Icon(
                 value.isPlaying ? Icons.pause : Icons.play_arrow,
-                color: widget.isHost ? Colors.white : Colors.white38,
+                color: _canControl ? Colors.white : Colors.white38,
               ),
             ),
             Expanded(
@@ -558,7 +633,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                   activeColor: const Color(0xFFB14BFF),
                   inactiveColor: Colors.white24,
                   // 客人只读：onChanged 为 null 时 Slider 不吃手势。
-                  onChanged: widget.isHost
+                  onChanged: _canControl
                       ? (v) => _hostSeekTo(Duration(milliseconds: v.round()))
                       : null,
                 ),
@@ -571,10 +646,10 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
             IconButton(
               iconSize: 20,
               tooltip: '选集',
-              onPressed: widget.isHost ? _showEpisodeSheet : null,
+              onPressed: _canControl ? _showEpisodeSheet : null,
               icon: Icon(
                 Icons.list,
-                color: widget.isHost ? Colors.white : Colors.white38,
+                color: _canControl ? Colors.white : Colors.white38,
               ),
             ),
           ],

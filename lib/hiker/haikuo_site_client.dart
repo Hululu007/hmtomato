@@ -469,6 +469,54 @@ bool haikuoIsMediaUrl(String url) {
   ).hasMatch(u);
 }
 
+/// 海阔/TVBox 的页面旗标名（与壳内运行时的 PAGE_FLAG_RE 同一份口径）。
+const haikuoPageFlags = <String>{
+  'noLoading',
+  'noHistory',
+  'noRecordHistory',
+  'noRefresh',
+  'noPre',
+  'autoPage',
+  'autoCache',
+  'cacheOnly',
+  'background',
+  'pre',
+  'immersiveTheme',
+  'fullTheme',
+  'readTheme',
+  'gameTheme',
+  'originalSize',
+  'ignoreVideo=true',
+  'isVideo=true',
+  'ignoreImg=true',
+  'isMusic=true',
+  'ignoreMusic=true',
+  'ignoreM3U8',
+  'isM3u8',
+  'm3u8',
+};
+
+/// 把地址里的页面旗标（`#isVideo=true#`、`#immersiveTheme#` 等）剥掉。
+///
+/// 旗标只影响壳内渲染，不是地址的一部分；带着它们去取流会让播放器
+/// 把 `#` 之后的签名参数当锚点丢掉。只认 [haikuoPageFlags] 里的名字，
+/// 地址自身的哈希锚点保持原样。
+({String url, Set<String> flags}) haikuoSplitPageFlags(String raw) {
+  final flags = <String>{};
+  var url = raw.trim();
+  if (url.isEmpty || !url.contains('#')) return (url: url, flags: flags);
+  final re = RegExp(r'#([A-Za-z][A-Za-z0-9_]*)(?:=([^#]*))?#');
+  url = url.replaceAllMapped(re, (m) {
+    final name = m.group(1) ?? '';
+    final value = m.group(2);
+    final key = value == null ? name : '$name=$value';
+    if (!haikuoPageFlags.contains(key)) return m.group(0)!;
+    flags.add(key);
+    return '';
+  });
+  return (url: url.trim(), flags: flags);
+}
+
 /// 播放 JSON（{urls:[...]} 形态）解析；不是该形态回 null。
 Map<String, dynamic>? haikuoParsePlayJson(String text) {
   final t = text.trim();
@@ -781,8 +829,13 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 简介加载器共用，与 openDramaSiteItem 的缓存口径一致）。
   final Map<String, DramaSiteDetail> _detailCache = {};
 
-  /// 模块内分类的收割缓存（顶层未声明分类时才用，见 categories）。
+  /// 模块内分类的收割缓存(顶层未声明分类时才用,见 categories)。
   List<DramaSiteCategory>? _harvestedCategories;
+
+  /// 「点一下换分类」型分类钮(地址里没有分类 id,动作全靠 lazyRule):
+  /// 分类 id -> 那次点击要跑的代码。选分类时原样重放一遍。
+  final Map<String, ({String code, String base})> _navTaps = {};
+  int _navTapSeq = 0;
 
   Future<Map<String, dynamic>> _runScript({
     required String script,
@@ -790,6 +843,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     required int page,
     required String cls,
     String keyword = '',
+    String lazyCode = '',
+    String lazyInput = '',
     String area = '',
     String year = '',
     String sort = '',
@@ -807,6 +862,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       ua: rule.ua,
       preRule: rule.preRule,
       mainScript: script,
+      lazyCode: lazyCode,
+      lazyInput: lazyInput,
       pages: rule.pages,
       area: area,
       year: year,
@@ -928,26 +985,86 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   DramaSiteCategory? _navCategoryOf(Map item) {
     final url = haikuoItemUrl(item);
     if (url.contains('@rule=')) return null;
-    if (!url.startsWith('hiker://empty##')) return null;
-    final segs = url.split('##');
-    if (segs.length < 2) return null;
-    final cls = segs[1].trim();
-    if (cls.isEmpty || cls == 'fypage' || cls == 'fyclass') return null;
-    final col = haikuoItemColType(item);
-    const navCols = {
-      '',
-      'scroll_button',
-      'flex_button',
-      'text_1',
-      'input',
-      'search_bar',
-      'icon_1_search',
-      'avatar',
-    };
-    if (!navCols.contains(col)) return null;
+    // `$('#...').lazyRule(fn, arg)` 型的分类钮:地址里没有分类 id,
+    // 换分类全靠点一下跑函数(putMyVar 改分类 + 刷新)。Jable 这类
+    // 小程序的一级分类全是这个形态,以前整条被判成「不是分类入口」,
+    // 分类条就只剩一颗「全部」。这里把那次点击的动作存下来,
+    // 选分类时原样重放。
+    final tap = _lazyTapOf(url);
+    if (tap != null) {
+      if (_navCardCols.contains(haikuoItemColType(item).trim())) return null;
+      final tapName = haikuoItemTitle(item)
+          .replaceFirst(RegExp(r'^[\u2713\u2714\u221A]\s*'), '')
+          .trim();
+      if (tapName.isEmpty) return null;
+      final tapId = 'hknav:${_navTapSeq++}';
+      _navTaps[tapId] = tap;
+      return DramaSiteCategory(tapId, tapName);
+    }
+    String? cls;
+    if (url.startsWith('hiker://empty##')) {
+      // hiker://empty##<分类id> / ##<分类id>##<分页>
+      final segs = url.split('##');
+      if (segs.length < 2) return null;
+      cls = segs[1].trim();
+    } else if (url.contains('?')) {
+      // 链接型的分类入口：hiker://page/xx?cls=yy、hiker://empty?class=yy
+      // （规则里写 tid/type/category 的也认）。以前只认 ## 形态，
+      // 这类规则的真实分类全被漏掉，分类条只剩一颗「全部」。
+      final query = url.substring(url.indexOf('?') + 1);
+      for (final pair in query.split('&')) {
+        final eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        final key = pair.substring(0, eq).trim().toLowerCase();
+        if (const {'cls', 'class', 'category', 'type', 'tid'}.contains(key)) {
+          cls = pair.substring(eq + 1).trim();
+          break;
+        }
+      }
+    }
+    if (cls == null) return null;
+    cls = Uri.decodeComponent(cls).trim();
+    if (cls.isEmpty || cls == 'fypage' || cls == 'fyclass' || cls == 'all') {
+      return null;
+    }
+    final col = haikuoItemColType(item).trim();
+    if (_navCardCols.contains(col)) return null;
     final name = haikuoItemTitle(item);
     if (name.isEmpty) return null;
     return DramaSiteCategory(cls, name);
+  }
+
+  /// 卡片型列不可能是分类入口(那些是内容格子):黑名单比白名单稳,
+  /// 规则里分类按钮的型五花八门(button/text/grid/自定义名),
+  /// 白名单会把它们全挡掉。
+  static const Set<String> _navCardCols = {
+    'movie_1',
+    'movie_2',
+    'movie_3',
+    'movie_4',
+    'list',
+    'video_1',
+    'video_2',
+    'pic_1',
+    'pic_2',
+    'pic_3',
+    'grid_1',
+    'grid_2',
+    'grid_3',
+    'long_text',
+  };
+
+  /// 从 `<flags>@lazyRule=.js:(function(s){...})("0")` 里取出可重放的代码。
+  /// 前缀旗标(`#noLoading####noRecordHistory#`)原样留作 input。
+  ({String code, String base})? _lazyTapOf(String url) {
+    final idx = url.indexOf('@lazyRule=');
+    if (idx <= 0) return null;
+    final base = url.substring(0, idx).trim();
+    var code = url.substring(idx + '@lazyRule='.length).trim();
+    if (code.startsWith('.js:')) code = code.substring(4).trim();
+    if (code.startsWith('js:')) code = code.substring(3).trim();
+    if (code.isEmpty) return null;
+    return (code: code, base: base);
   }
 
   /// 筛选组（与 XBPQ 客户端同签名，壳网格共用一套筛选行）：
@@ -982,6 +1099,40 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) =>
       catalogFiltered(categoryId, page, const {});
 
+  /// 重放一次分类钮点击:跑它的 lazyRule(改 myVar + 刷新),跑完
+  /// 变量由 _runScript 写回,后续列表请求就按新分类取。
+  /// 翻页时顺手把规则里「页码」形态的变量推到目标页——这类规则
+  /// 的分页也是读自己的 myVar,不推的话永远停在第 1 页。
+  Future<void> _runCategoryTap(
+    ({String code, String base}) tap,
+    int page,
+  ) async {
+    try {
+      await _runScript(
+        script: '',
+        myUrl: tap.base,
+        page: page,
+        cls: '',
+        lazyCode: tap.code,
+        lazyInput: tap.base,
+        timeoutMs: 20000,
+      );
+      if (page > 1) {
+        final vars = await _varsStore.read();
+        var touched = false;
+        for (final key in vars.keys.toList()) {
+          if (RegExp(r'(^|_)page$').hasMatch(key)) {
+            vars[key] = '$page';
+            touched = true;
+          }
+        }
+        if (touched) await _varsStore.write(vars);
+      }
+    } catch (e) {
+      debugPrint('海阔分类钮执行失败(${program.name}):$e');
+    }
+  }
+
   /// 带筛选的列表：每次选择都把筛选值回灌进规则请求——分段序
   /// MY_URL（##分类##页##排序##地区##年份）、fyarea/fyyear/
   /// fysort 全局与模板代入三路同源（haikuoCatalogUrl＋组装脚本）。
@@ -993,7 +1144,12 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     if (rule.isHghubx) {
       return const DramaSiteCatalogPage(items: [], hasMore: false);
     }
-    final cls = categoryId == 'all' ? '' : categoryId;
+    // 分类钮型分类:没有能拼的地址,先把那次点击跑一遍(规则里是
+    // 改 myVar 换分类 + 刷新,刷新在壳里是空实现),再按新的变量
+    // 跑列表。这是 Jable 这类小程序唯一的换分类方式。
+    final navTap = _navTaps[categoryId];
+    if (navTap != null) await _runCategoryTap(navTap, page);
+    final cls = categoryId == 'all' || navTap != null ? '' : categoryId;
     final area = filters['area'] ?? '';
     final year = filters['year'] ?? '';
     var sort = filters['sort'] ?? '';
@@ -1388,6 +1544,26 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       // 一期 WebView 内存 lazyMap 的产物：离开运行页无从解析。
       throw StateError('该集链接只在规则原页面里有效');
     }
+    // 页面旗标（`#isVideo=true#`、`#immersiveTheme#`、`#m3u8#` 等）只是
+    // 渲染提示，不属于地址本身。原样交给播放器会把直链读坏（取流层
+    // 按整串做 URL，`#` 之后被当锚点丢掉时签名 query 也跟着错位），
+    // 更会把「视频页」判成未知协议。Jable 这类小程序的选集正是
+    // `https://…/x.m3u8#isVideo=true#` 与 `video://<播放页>` 两种形态。
+    final flagSplit = haikuoSplitPageFlags(raw);
+    if (flagSplit.url != raw) {
+      raw = flagSplit.url;
+      if (raw.isEmpty) throw StateError('该集没有播放地址');
+    }
+
+    // TVBox 内部协议：`video://` 只表示「后面这是视频页/直链」。
+    // 剥掉前缀接着按地址走：直链直接播，视频页进下面的二次解析。
+    if (raw.startsWith('video://')) {
+      final inner = raw.substring('video://'.length).trim();
+      if (inner.isEmpty) throw StateError('该集没有播放地址');
+      if (depth >= 2) throw StateError('解析跳转太深，放弃');
+      return _resolvePlayPayload(inner, depth: depth + 1);
+    }
+
     if (haikuoIsMediaUrl(raw)) {
       return DramaPlaySource(url: raw, headers: headers);
     }

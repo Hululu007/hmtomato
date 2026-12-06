@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/media_item.dart';
 import '../pages/watch_room_page.dart';
@@ -80,11 +81,24 @@ class _WatchTogetherDialog extends StatefulWidget {
 }
 
 class _WatchTogetherDialogState extends State<_WatchTogetherDialog> {
+  /// 房主自己的房间号：第一次建出来后固定在本地，以后每次进来还是
+  /// 这个号——朋友记住一次就能随时回来，不用每次重新报号。
+  static const String _roomKey = 'watch_together_room_id';
+  static const String _nicknameKey = 'watch_together_nickname';
+
   final TextEditingController _nickname = TextEditingController();
   final TextEditingController _roomCode = TextEditingController();
   final TextEditingController _password = TextEditingController();
   String? _hint;
   bool _joinMode = false;
+  String _savedRoom = '';
+  bool _restored = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restore());
+  }
 
   @override
   void dispose() {
@@ -94,16 +108,47 @@ class _WatchTogetherDialogState extends State<_WatchTogetherDialog> {
     super.dispose();
   }
 
+  Future<void> _restore() async {
+    String room = '';
+    String name = '';
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      room = preferences.getString(_roomKey) ?? '';
+      name = preferences.getString(_nicknameKey) ?? '';
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _savedRoom = room.length == 6 ? room : '';
+      if (_nickname.text.isEmpty) _nickname.text = name;
+      _restored = true;
+    });
+  }
+
+  Future<void> _remember(String room) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(_roomKey, room);
+      final name = _nickname.text.trim();
+      if (name.isNotEmpty) {
+        await preferences.setString(_nicknameKey, name);
+      }
+    } catch (_) {}
+  }
+
   String get _name {
     final value = _nickname.text.trim();
     return value.isEmpty ? '房客' : value;
   }
 
-  void _create() {
+  /// 建房：有存过的号就用存的，第一次才现生成，生成后立刻落盘。
+  Future<void> _create() async {
+    final room = _savedRoom.isNotEmpty ? _savedRoom : WatchRoomSession.newRoomId();
+    await _remember(room);
+    if (!mounted) return;
     Navigator.pop(
       context,
       _RoomIntent(
-        roomId: WatchRoomSession.newRoomId(),
+        roomId: room,
         nickname: _name,
         isHost: true,
         password: _password.text.trim(),
@@ -111,11 +156,27 @@ class _WatchTogetherDialogState extends State<_WatchTogetherDialog> {
     );
   }
 
+  /// 换一个房间号：只在用户明确要换时才换，换完照样记下来。
+  Future<void> _rotateRoom() async {
+    final room = WatchRoomSession.newRoomId();
+    setState(() => _savedRoom = room);
+    await _remember(room);
+  }
+
   void _join() {
     final code = _roomCode.text.trim();
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
       setState(() => _hint = '房号是 6 位数字，问一嘴房主');
       return;
+    }
+    final name = _nickname.text.trim();
+    if (name.isNotEmpty) {
+      unawaited(() async {
+        try {
+          final preferences = await SharedPreferences.getInstance();
+          await preferences.setString(_nicknameKey, name);
+        } catch (_) {}
+      }());
     }
     Navigator.pop(
       context,
@@ -154,13 +215,62 @@ class _WatchTogetherDialogState extends State<_WatchTogetherDialog> {
                 ),
               ),
               const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _create,
-                  child: const Text('新建房间'),
+              if (_restored && _savedRoom.isNotEmpty) ...<Widget>[
+                // 固定房号：老用户进来直接看到自己的号，一键回房。
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E1233),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF3A2A55)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Text(
+                        '我的房间号（固定不变）',
+                        style: TextStyle(fontSize: 11, color: Color(0xFF9C8FB5)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _savedRoom,
+                        key: const ValueKey('watch-together-saved-room'),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          letterSpacing: 5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFFF7AC0),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const ValueKey('watch-together-enter-room'),
+                    onPressed: _create,
+                    child: Text('进我的房间 ${_savedRoom}'),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('watch-together-rotate-room'),
+                  onPressed: _rotateRoom,
+                  child: const Text('换一个房间号', style: TextStyle(fontSize: 12)),
+                ),
+              ] else
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _restored ? _create : null,
+                    child: const Text('新建房间'),
+                  ),
+                ),
               const SizedBox(height: 6),
               TextButton(
                 onPressed: () => setState(() => _joinMode = true),

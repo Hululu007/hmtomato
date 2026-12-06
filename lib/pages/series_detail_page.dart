@@ -1577,8 +1577,12 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                       padding: const EdgeInsets.only(top: 8),
                       child: SizedBox(
                         width: double.infinity,
-                        child: OutlinedButton.icon(
+                        // 与「加入追剧」同一套粉紫渐变 + 同样高度圆角，
+                        // 两颗按钮并排看着是一套；图标换成影院座椅。
+                        child: MoyiGradientButton(
                           key: const ValueKey('film-detail-watch-together'),
+                          label: '一起看',
+                          icon: Icons.theaters_outlined,
                           onPressed: () => openWatchTogether(
                             context,
                             title: _titleText,
@@ -1589,8 +1593,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                             ),
                             resolver: _resolveWatchTogetherSource,
                           ),
-                          icon: const Icon(Icons.groups_outlined, size: 18),
-                          label: const Text('一起看'),
                         ),
                       ),
                     ),
