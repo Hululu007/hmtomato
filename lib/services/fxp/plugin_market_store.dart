@@ -12,6 +12,8 @@ import '../egress_http.dart';
 import '../idj_plugin_store.dart';
 import '../jar_bridge.dart';
 import '../source_registry.dart';
+import '../../hiker/haikuo_store.dart';
+import '../../hiker/hiker_sites.dart';
 import 'fxp_package.dart';
 
 /// 市场下载统一走 Dart 出口工厂（内置代理一期）：索引与包下载都
@@ -105,7 +107,8 @@ class MarketPluginEntry {
   String get fxpKind => isFxp ? fxpKindOfPluginId(pluginId) : '';
 
   /// 本树能不能真的用上：判定看包内形态——py 站点包与 jar 站点
-  /// 包都有完整分发路（py 登记、jar 落盘＋登记），idj 文本包由
+  /// 包都有完整分发路（py 登记、jar 落盘＋登记），hiker 海阔规则
+  /// 包走 HaikuoStore.importBytes 入账进扩展区，idj 文本包由
   /// idj 运行时接管；其余形态没有消费端，条目级就判不可装并给
   /// 原因，不许类目对得上就假绿放行、让用户下载完才撞墙。
   bool get installable {
@@ -113,6 +116,8 @@ class MarketPluginEntry {
     return switch (fxpKind) {
       'py' => const {'影视', '听书', '短剧', '小说', '漫画'}.contains(category),
       'jar' => true,
+      // 海阔条目 category 恒为 hiker，不设类目限制。
+      'hiker' => true,
       _ => false,
     };
   }
@@ -177,6 +182,10 @@ class PluginMarketStore {
   static const String _cacheKey = 'fxp_market_cache_v1';
   static const String _installedKey = 'fxp_market_installed_v1';
 
+  /// 海阔规则卸载反查 sidecar 键：pluginId → 装上的规则 program ids，
+  /// 与已装账同处 SharedPreferences。
+  static const String _hikerMarketKey = 'fxp_market_hiker_v1';
+
   /// 测试注入：非空时下载走它代替真实 HTTP。
   @visibleForTesting
   static Future<List<int>?> Function(MarketPluginEntry entry)?
@@ -211,6 +220,36 @@ class PluginMarketStore {
   Future<void> _writeInstalled(Map<String, String> value) async {
     final prefs = await _prefs;
     await prefs.setString(_installedKey, jsonEncode(value));
+  }
+
+  /// 读海阔卸载反查 sidecar：pluginId → 装上的规则 program ids。
+  /// 记录损坏当没有 sidecar（卸载走名匹配兜底），不卡在假记录上。
+  Future<Map<String, List<String>>> _readHikerMarketMap() async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_hikerMarketKey);
+    if (raw == null || raw.isEmpty) return <String, List<String>>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final result = <String, List<String>>{};
+        for (final entry in decoded.entries) {
+          if (entry.value is List) {
+            result['${entry.key}'] = [
+              for (final id in (entry.value as List)) '$id',
+            ];
+          }
+        }
+        return result;
+      }
+    } catch (_) {
+      // 记录损坏当没有 sidecar。
+    }
+    return <String, List<String>>{};
+  }
+
+  Future<void> _writeHikerMarketMap(Map<String, List<String>> value) async {
+    final prefs = await _prefs;
+    await prefs.setString(_hikerMarketKey, jsonEncode(value));
   }
 
   /// 读索引：优先缓存，[refresh] 时走网络；网络失败回退缓存。
@@ -402,7 +441,9 @@ class PluginMarketStore {
   }
 
   /// FXPK 包分发：py 行 → py 站点；jar 行 → jar 载荷落盘＋
-  /// jarImport 站行；其余行本版没有消费端，按不支持跳过并
+  /// jarImport 站行；hiker 载荷 → 规则 JSON 原文经
+  /// HaikuoStore.importBytes 入账（与口令导入同一条账）；
+  /// 其余行本版没有消费端，按不支持跳过并
   /// 如实计数。任一行落地即算装上，全落空才整单失败。
   Future<MarketInstallOutcome> _installFxpPackage(
     FxpManifest manifest,
@@ -447,6 +488,43 @@ class PluginMarketStore {
         skipped.add(row.name);
       }
     }
+    // hiker 载荷分支（市场海阔分发接线）：包内至多一段（格式层已验），
+    // 载荷＝规则 JSON 原文 → 与口令导入同一条账（HaikuoStore.importBytes）。
+    // hiker 包的 manifest.stations 为空，分支独立于 stations 循环。
+    var hikerAdded = 0;
+    if (manifest.hikerFile.isNotEmpty) {
+      final payload = files['$fxpHikerDir/${manifest.hikerFile}'];
+      if (payload == null) {
+        skipped.add(entry.name);
+      } else {
+        try {
+          final result = await HaikuoStore().importBytes(
+            payload,
+            origin: '市场：${entry.name}',
+          );
+          final programs = [...result.added, ...result.updated];
+          if (programs.isEmpty) {
+            skipped.add(entry.name);
+          } else {
+            hikerAdded = programs.length;
+            added += programs.length;
+            // 卸载反查：记 pluginId → program ids（sidecar）。
+            // 写 sidecar 失败不挡安装结论（规则已落账），卸载走名匹配兜底。
+            try {
+              final hikerMap = await _readHikerMarketMap();
+              hikerMap[entry.pluginId] = [
+                for (final program in programs) program.id,
+              ];
+              await _writeHikerMarketMap(hikerMap);
+            } catch (_) {
+              // sidecar 写失败：安装仍算成功。
+            }
+          }
+        } catch (_) {
+          skipped.add(entry.name);
+        }
+      }
+    }
     if (added == 0) {
       return MarketInstallOutcome(
         ok: false,
@@ -459,6 +537,15 @@ class PluginMarketStore {
     final installed = await installedVersions();
     installed[entry.pluginId] = entry.version;
     await _writeInstalled(installed);
+    if (hikerAdded > 0 && added == hikerAdded) {
+      return MarketInstallOutcome(
+        ok: true,
+        message: skipped.isEmpty
+            ? '已装好 $hikerAdded 条海阔规则'
+            : '已装好 $hikerAdded 条海阔规则，${skipped.length} 个跳过',
+        addedSites: added,
+      );
+    }
     return MarketInstallOutcome(
       ok: true,
       message: skipped.isEmpty
@@ -605,18 +692,58 @@ class PluginMarketStore {
     } catch (_) {
       // 落盘目录删失败不挡卸载结论：登记与已装账已经摘除。
     }
+    // 海阔规则卸载（市场海阔分发接线）：hiker 载荷不落盘、无目录
+    // 可删，只按 sidecar 反查 program ids 摘仓库规则；sidecar 项
+    // 随之删除。hiker 摘除失败不挡卸载结论。
+    var hikerRemoved = 0;
+    try {
+      final hikerMap = await _readHikerMarketMap();
+      final hikerIds = hikerMap[entry.pluginId];
+      if (hikerIds != null && hikerIds.isNotEmpty) {
+        hikerRemoved = await uninstallHikerSites(
+          [for (final id in hikerIds) 'hiker:$id'],
+        );
+        hikerMap.remove(entry.pluginId);
+        await _writeHikerMarketMap(hikerMap);
+      } else {
+        // 兜底（sidecar 缺失的老账）：规则名与仓库内规则 title 全等
+        // 匹配到唯一一条时摘除；匹配不到或多条时不猜。
+        final programs = await HaikuoStore().list();
+        final matches =
+            programs.where((program) => program.name == entry.name).toList();
+        if (matches.length == 1) {
+          hikerRemoved = await uninstallHikerSites(
+            ['hiker:${matches.single.id}'],
+          );
+        }
+      }
+    } catch (_) {
+      // 海阔摘除失败不挡卸载结论：登记与已装账已经摘除。
+    }
     final installed = await installedVersions();
     installed.remove(entry.pluginId);
     await _writeInstalled(installed);
-    if (removed.isEmpty) {
+    if (removed.isEmpty && hikerRemoved == 0) {
       return const MarketInstallOutcome(
         ok: true,
         message: '已从已装列表移除',
       );
     }
+    if (removed.isEmpty) {
+      return MarketInstallOutcome(
+        ok: true,
+        message: '已卸载 $hikerRemoved 条海阔规则',
+      );
+    }
+    if (hikerRemoved == 0) {
+      return MarketInstallOutcome(
+        ok: true,
+        message: '已卸载 ${removed.length} 个站点',
+      );
+    }
     return MarketInstallOutcome(
       ok: true,
-      message: '已卸载 ${removed.length} 个站点',
+      message: '已卸载 ${removed.length} 个站点、$hikerRemoved 条海阔规则',
     );
   }
 }
