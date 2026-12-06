@@ -411,17 +411,73 @@ String haikuoItemTitle(Map item) =>
 String haikuoItemDesc(Map item) =>
     _cleanText('${item['desc'] ?? item['remarks'] ?? item['note'] ?? ''}');
 
+String _haikuoItemPicRaw(Map item) =>
+    '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
+        .trim();
+
+/// 图片地址后缀解析（官方 help_link 图片后缀全集）：`@headers={JSON}`
+/// 与 `@Referer=`/`@User-Agent=`/`@Cookie=` 老式头（值到下一 `@`
+/// 标记或串尾）拆成头表；`@js=` 加工段原生侧无承接、只截断。
+/// 回 (净地址, 头表)。此前 [haikuoItemPic] 把后缀整段截掉、头
+/// 一并丢弃（带头回值承接修复批 2026-12-07 改为解析成表）。
+(String, Map<String, String>) haikuoSplitPicHeaders(String raw) {
+  var pic = raw.trim();
+  final headers = <String, String>{};
+  final headersIdx = pic.indexOf('@headers=');
+  if (headersIdx >= 0) {
+    final jsonStart = pic.indexOf('{', headersIdx);
+    if (jsonStart > 0) {
+      var depth = 0;
+      var end = -1;
+      for (var i = jsonStart; i < pic.length; i++) {
+        if (pic[i] == '{') depth++;
+        if (pic[i] == '}') {
+          depth--;
+          if (depth == 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+      if (end > jsonStart) {
+        try {
+          final decoded = jsonDecode(pic.substring(jsonStart, end + 1));
+          if (decoded is Map) {
+            for (final e in decoded.entries) {
+              headers['${e.key}'] = '${e.value}';
+            }
+          }
+        } catch (_) {}
+        pic = (pic.substring(0, headersIdx) + pic.substring(end + 1)).trim();
+      }
+    }
+  }
+  pic = pic.replaceAllMapped(RegExp(r'@(Referer|User-Agent|Cookie)=([^@]*)'), (
+    m,
+  ) {
+    final value = m.group(2)!.trim();
+    if (value.isNotEmpty) headers.putIfAbsent(m.group(1)!, () => value);
+    return '';
+  });
+  final jsIdx = pic.indexOf('@js=');
+  if (jsIdx > 0) pic = pic.substring(0, jsIdx);
+  return (haikuoStripFlags(pic).trim(), headers);
+}
+
 String haikuoItemPic(Map item) {
-  var pic = '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
-      .trim();
+  final pic = _haikuoItemPicRaw(item);
   if (pic.isEmpty) return '';
   if (pic.contains('#ignoreImg=true#')) return '';
-  // 图片地址可带 @headers= 等加工后缀与 # 标记：封面只取本体段。
-  final at = pic.indexOf('@');
-  if (at > 0 && pic.substring(at).startsWith('@headers=')) {
-    pic = pic.substring(0, at);
-  }
-  return pic;
+  return haikuoSplitPicHeaders(pic).$1;
+}
+
+/// 条目图片的请求头（`@headers=`/`@Referer=` 等后缀拆出，见
+/// [haikuoSplitPicHeaders]）：原生侧条目模型暂无图片头字段，
+/// 先在解析层成表可取，不再被整段丢弃。
+Map<String, String> haikuoItemPicHeaders(Map item) {
+  final pic = _haikuoItemPicRaw(item);
+  if (pic.isEmpty || pic.contains('#ignoreImg=true#')) return const {};
+  return haikuoSplitPicHeaders(pic).$2;
 }
 
 String haikuoItemUrl(Map item) => '${item['url'] ?? item['link'] ?? ''}'.trim();
