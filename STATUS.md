@@ -1,5 +1,24 @@
 # STATUS — 鸿蒙番茄（hmtomato-src）
 
+## 2026-12-06 · 12.39：tdtg（TG短剧）整套删除
+用户令：**删除 tdtg 所有东西**。已删干净的部分：
+- `assets/py_sites/tdtg_tg.py`（内置 py 站点源，整个 assets/py_sites 目录）
+- `assets/tdtg_pack/`（今天临时加的离线依赖，未进过任何正式包）
+- `android/app/src/main/jniLibs/arm64-v8a/libtdjson.so`（37MB）
+- `android/app/src/main/jniLibs/arm64-v8a/libmihomo.so`（62MB）
+- `pubspec.yaml` 里 `assets/py_sites/`、`assets/tdtg_pack/` 两条声明
+- `SourceRegistry` 的 `_ensureBundledPySites()` 注册与落地逻辑
+- 新增 `SourceRegistry._purgeLegacyTdtg()`：老版本已经写进持久化的
+  `tdtg_tg` 条目一次性摘掉、记墓碑、删掉 imported_py 里那份脚本
+- `android/app/build.gradle.kts` 里关于"随包内置 TDLib"的注释
+
+包体积影响：118MB → 预计 ~70MB（-99MB 原生库/资源）。
+闪退结论（供以后查）：录屏逐帧看，崩在「正在下载离线包 0%」之后不到 1 秒，
+进程级死亡（白屏→桌面）。两个可疑点都在 tdtg 自己的启动链上：运行时把
+4 个分包共 55MB base64 读进内存，以及 `subprocess` 拉外部二进制（壳里
+fork 会带走整个进程）。功能既然不要了，直接整块拔掉，不再赌哪一处。
+
+
 ## 这版换了底
 用户 2026-12-03 令：**凡人修仙版源码做底**，改成「鸿蒙番茄」。
 - 底：`fanren-src`（凡人 / fqapp，版本 2026.12.6+20261206）→ 派生 `hmtomato-src`
@@ -554,3 +573,32 @@ manifest 注册。前后台交接，不在后台硬 kill。
 - `com.hongmeng.fanqie` · 2026.12.37 / 20261237 · arm64 · 118.1MB ·
   签名 CN=Hmtomato `b32c4f7a…`（同 12.29–12.36，覆盖安装即可）。
 - **真机未验**：两台机同房的实际出画面（尤其第 4 条客人自取流）。
+
+## 2026.12.40（鉴黄师/皇帝影院一播就加载失败：带头发请求没有伪装通道）
+
+用户报「海阔还是不能播放鉴黄师」，截图是影视区详情页内嵌播放器「视频暂时无法播放 / 加载失败，请稍后重试」。
+
+### 定位（沙箱真网络实测，不是猜）
+- javrate（皇帝影院）整站在 Cloudflare 后面：OkHttp 直连首页 → **403 + 挑战页**；
+  `curl_cffi`（Chrome TLS 指纹）→ **200 / 296KB 真页面**。结论=站点按 TLS 指纹拦，不是反爬 cookie。
+- 顺着规则跑完整链：首页 200（296KB）→ 详情 200（230KB）→ 播放页 `/player/v2?payload=…` 200（13.6KB）
+  → 解出 `initialSignedUrl` 的 m3u8（`cloud-hot-1.avking.xyz/...playlist.m3u8?token=…`）。
+  m3u8 **裸取 200**、分片也不需要 Referer/UA —— **CDN 不防盗链，问题只在拿页面这一层**。
+- 壳侧：只有 `fetch(url)`（无头）有「直连失败 → Python curl_cffi 伪装指纹」兜底；
+  **`requestJson`（带规则请求头的、POST 的那条）没有**。规则 `fetchJina` 第一跳是
+  `fetch(url, {headers: 桌面 UA})` → 走的就是没有兜底的这条路 → 一律被盾 → `isBlocked` 为真
+  → 转 JINA（多半拿不到）→ 播放页取不到 → `initialSignedUrl` 空 → playFn 回 `toast://解析失败`
+  → `StateError` 在 `userFacingError` 里没有专门映射 → 兜底文案正好是「加载失败，请稍后重试」。
+
+### 改动 `android/.../QuickJSBridge.kt`
+1. `requestJson` 抽出 `requestDirect`（直连段，原逻辑不变），失败或被盾时补
+   `cfFetchWithHeaders` → `PyBridge.cfFetchSync(url, headersJson, method, body)`（curl_cffi 带规则头重取）；
+   仍被盾回 `CF_BLOCKED_MARKER + 正文`，让 JS 侧如实判断，不再静静回空串。
+2. 新增站点级记忆 `disguiseHosts`：某 host 一旦确认必须伪装，后续请求直接走 Python 通道，
+   不再先白跑一次注定被盾的直连（首页几十条 = 几十次往返，否则慢到像卡死）。
+3. `fetch` 同样接入这条记忆；`@JvmStatic` 注解位置修正（原来会挂在 private 方法上）。
+
+### 验证
+- `flutter build apk --release --target-platform android-arm64`：**成功**，82.7MB。
+- 签名 CN=Hmtomato `b32c4f7a…`，可覆盖安装。
+- **真机未验**：机上的 Chaquopy 首次调用耗时、以及盾站首页/详情是否还在走缓存。

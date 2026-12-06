@@ -156,10 +156,16 @@ class QuickJSBridge {
 
         @JvmStatic
         fun fetch(url: String): String? {
-            val direct = fetchDirect(url)
-            val directBlocked = direct != null && looksLikeCfChallenge(direct.first, direct.second)
-            if (direct != null && direct.second in 200..299 && !directBlocked) {
-                return direct.first
+            val host = hostOf(url)
+            val knownDisguise = host.isNotEmpty() && disguiseHosts.contains(host)
+            var direct: Pair<String, Int>? = null
+            var directBlocked = false
+            if (!knownDisguise) {
+                direct = fetchDirect(url)
+                directBlocked = direct != null && looksLikeCfChallenge(direct.first, direct.second)
+                if (direct != null && direct.second in 200..299 && !directBlocked) {
+                    return direct.first
+                }
             }
             // 非成功态或吃到挑战页：换 Python 那条（curl_cffi 伪装浏览器
             // TLS 指纹）再要一次。伪装后还是挑战页就回带标记的原文，让 JS
@@ -175,7 +181,10 @@ class QuickJSBridge {
                     val body = parsed.optString("body", "")
                     val status = parsed.optInt("status", 0)
                     val blocked = parsed.optBoolean("blocked", false)
-                    if (body.isNotEmpty() && status in 200..299 && !blocked) return body
+                    if (body.isNotEmpty() && status in 200..299 && !blocked) {
+                        if (host.isNotEmpty()) disguiseHosts.add(host)
+                        return body
+                    }
                     if (blocked) return CF_BLOCKED_MARKER + body
                 }
             }
@@ -183,23 +192,20 @@ class QuickJSBridge {
             return if (direct != null && direct.second in 200..299) direct.first else null
         }
 
-        @JvmStatic
-        fun requestJson(arg: String): String {
+        /// 一次直连取页：正文 + 状态码，连不上回 null。
+        /// [requestJson] 的直连段，与 [fetchDirect] 同口径（8MB 上限、
+        /// 按响应声明的字符集解码），区别是带规则给的请求头、可 POST。
+        private fun requestDirect(
+            url: String,
+            method: String,
+            headers: Map<String, String>,
+            bodyText: String,
+        ): Pair<String, Int>? {
             return try {
-                val json = JSONObject(arg)
-                val url = json.optString("url")
-                if (url.isEmpty()) return ""
-                val method = json.optString("method", "GET").ifEmpty { "GET" }.uppercase()
-                val headers = json.optJSONObject("headers")
-                val bodyText = json.optString("body", "")
                 val builder = Request.Builder().url(url)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", "*/*")
-                if (headers != null) {
-                    for (key in headers.keys()) {
-                        builder.header(key, headers.optString(key))
-                    }
-                }
+                for ((key, value) in headers) builder.header(key, value)
                 val request = if (method == "GET" || method == "HEAD") {
                     builder.method(method, null).build()
                 } else {
@@ -211,22 +217,108 @@ class QuickJSBridge {
                     // 'application/json'},body:JSON.stringify(...)})`）到服务端
                     // 就成了 form 体，服务端直接回错误 JSON，客户端解出零条。
                     // 现在：规则给了 Content-Type 就照它发文，没给才按表单。
-                    val declared = headers?.optString("Content-Type")?.trim().orEmpty()
+                    val declared = headers.entries
+                        .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                        ?.value?.trim().orEmpty()
                     val mediaType = (if (declared.isEmpty()) "application/x-www-form-urlencoded" else declared)
                         .toMediaTypeOrNull()
-                    val body = bodyText.toRequestBody(mediaType)
-                    builder.method(method, body).build()
+                    builder.method(method, bodyText.toRequestBody(mediaType)).build()
                 }
                 httpClient.newCall(request).execute().use { response ->
-                    val bytes = response.body?.bytes() ?: return ""
-                    val text = decodeBody(
-                        bytes.take(8 * 1024 * 1024).toByteArray(),
-                        response.header("Content-Type"),
-                    )
-                    text
+                    val bytes = response.body?.bytes() ?: return null
+                    if (bytes.size > 8 * 1024 * 1024) return null
+                    decodeBody(bytes, response.header("Content-Type")) to response.code
                 }
             } catch (error: Throwable) {
+                null
+            }
+        }
+
+        /// 已确认只能靠伪装指纹才通的站点（host）。命中后直接走 Python
+        /// 通道，不再先白跑一次注定被盾的直连——被盾的站每个请求都多
+        /// 一次往返，首页几十条就是几十次，慢到用户以为卡死。
+        private val disguiseHosts =
+            java.util.Collections.synchronizedSet(HashSet<String>())
+
+        private fun hostOf(url: String): String =
+            try {
+                java.net.URI(url).host?.lowercase().orEmpty()
+            } catch (error: Throwable) {
                 ""
+            }
+
+        @JvmStatic
+        fun requestJson(arg: String): String {
+            return try {
+                val json = JSONObject(arg)
+                val url = json.optString("url")
+                if (url.isEmpty()) return ""
+                val method = json.optString("method", "GET").ifEmpty { "GET" }.uppercase()
+                val headersObject = json.optJSONObject("headers")
+                val headerMap = LinkedHashMap<String, String>()
+                if (headersObject != null) {
+                    for (key in headersObject.keys()) {
+                        headerMap[key] = headersObject.optString(key)
+                    }
+                }
+                val bodyText = json.optString("body", "")
+                val host = hostOf(url)
+                val knownDisguise = host.isNotEmpty() && disguiseHosts.contains(host)
+
+                var direct: Pair<String, Int>? = null
+                var blocked = false
+                if (!knownDisguise) {
+                    direct = requestDirect(url, method, headerMap, bodyText)
+                    blocked = direct != null && looksLikeCfChallenge(direct.first, direct.second)
+                    if (direct != null && direct.second in 200..299 && !blocked &&
+                        direct.first.isNotBlank()
+                    ) {
+                        return direct.first
+                    }
+                }
+
+                // 2027-02 用户实报「鉴黄师/皇帝影院详情能出、一播就加载失败」
+                // 的根因：规则里的带头发请求（fetch(url,{headers})、get、
+                // post）原来只有 OkHttp 直连一条路 —— 站点在 Cloudflare
+                // 后面时一律被挡回挑战页，规则拿这页去正则必然解析失败，
+                // 而播放入口只会 toast://解析失败，用户看到的就是一句
+                // 「加载失败」。fetch(url) 无头那条早就有 curl_cffi 伪装
+                // 指纹兜底，这里把同一条晋升链补到带头发请求上。
+                val viaPython = cfFetch(url, method, headerMap, bodyText)
+                if (viaPython != null) {
+                    val body = viaPython.optString("body", "")
+                    val status = viaPython.optInt("status", 0)
+                    val stillBlocked = viaPython.optBoolean("blocked", false)
+                    if (body.isNotEmpty() && status in 200..299 && !stillBlocked) {
+                        if (host.isNotEmpty()) disguiseHosts.add(host)
+                        return body
+                    }
+                    if (stillBlocked) {
+                        return CF_BLOCKED_MARKER + body
+                    }
+                }
+                if (knownDisguise && host.isNotEmpty()) disguiseHosts.remove(host)
+                direct?.first ?: ""
+            } catch (error: Throwable) {
+                ""
+            }
+        }
+
+        /// Python 伪装指纹通道（curl_cffi）：带规则请求头重取一次。
+        /// 通道不可用、没装、或者请求本身失败时回 null。
+        private fun cfFetch(
+            url: String,
+            method: String,
+            headers: Map<String, String>,
+            bodyText: String,
+        ): JSONObject? {
+            return try {
+                val headersJson = JSONObject()
+                for ((key, value) in headers) headersJson.put(key, value)
+                val raw = PyBridge.cfFetchSync(url, headersJson.toString(), method, bodyText)
+                if (raw.isNullOrEmpty()) null else JSONObject(raw)
+            } catch (error: Throwable) {
+                null
             }
         }
 

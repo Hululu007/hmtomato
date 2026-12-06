@@ -559,14 +559,10 @@ class SourceRegistry {
     try {
       await SiteLibraryService.instance.load();
     } catch (_) {}
-    // 随包内置的 Python 站点源（今天只有 TG 短剧一条）：首次启动落地、
-    // 之后按 id 认领，用户删了不会再冒出来（墓碑同其他内置站）。
-    //
-    // 必须排在 _registerCustomSites() 之前（2026-12-06 修「tdtg 内置了
-    // 但看不见」）：先注册后落地，新装的首启那次这条站只写进了持久化，
-    // 没进本进程的站表，影视区列表里就没有；要等用户手动重启一次才出现。
+    // 2026-12-06 用户令：tdtg（TG短剧）整套下线——不再随包内置任何 py 站点
+    // 源，老版本已经写进持久化的那条条目这里一次性清掉，影视区不再出现。
     try {
-      await _ensureBundledPySites();
+      await _purgeLegacyTdtg();
     } catch (_) {}
     _registerCustomSites();
     await _autoClassifyMixedPy();
@@ -580,51 +576,26 @@ class SourceRegistry {
     unawaited(CloudDriveStations.refresh());
   }
 
-  /// 随包内置的 Python 站点源。
+  /// 2026-12-06 用户令：tdtg（TG短剧）整套下线。
   ///
-  /// 资产里放一份 py（`assets/py_sites/`），首次启动写到应用私有目录
-  /// 再登记成 pyImport 站，`extra.builtin` 置真——影视区把它当「内置
-  /// 导入站」显示。用户删掉后记进墓碑，不再自动回来。
-  Future<void> _ensureBundledPySites() async {
-    const spec = (
-      id: 'tdtg_tg',
-      name: 'TG短剧',
-      asset: 'assets/py_sites/tdtg_tg.py',
-      file: 'tdtg_tg.py',
-    );
-    if (_custom.any((entry) => entry.id == spec.id)) return;
-    if (_deletedSeeds.contains(spec.id)) return;
-    final String source;
+  /// 内置源不再随包，老版本已经写进持久化的那条 pyImport 条目在这里
+  /// 一次性摘掉（并记进墓碑，以后不会再冒出来）；导入目录里那份脚本
+  /// 也顺手删掉，不留残骸。
+  Future<void> _purgeLegacyTdtg() async {
+    const legacyId = 'tdtg_tg';
+    final hit =
+        _custom.any((entry) => entry.id == legacyId) ||
+        !_deletedSeeds.contains(legacyId);
+    if (!hit) return;
+    if (_custom.any((entry) => entry.id == legacyId)) {
+      _custom = _custom.where((entry) => entry.id != legacyId).toList();
+    }
+    _deletedSeeds = {..._deletedSeeds, legacyId};
     try {
-      source = await rootBundle.loadString(spec.asset);
-    } catch (_) {
-      return;
-    }
-    if (source.trim().isEmpty) return;
-    final directory = await getApplicationSupportDirectory();
-    final dir = Directory('${directory.path}/imported_py');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final file = File('${dir.path}/${spec.file}');
-    final existing = await file.exists() ? await file.readAsString() : '';
-    if (existing != source) {
-      await file.writeAsString(source, flush: true);
-    }
-    _custom = [
-      ..._custom,
-      SourceEntry(
-        id: spec.id,
-        name: spec.name,
-        kind: SourceKind.pyImport,
-        address: spec.file,
-        detail: 'Python 蜘蛛 · 随包内置',
-        extra: {
-          'path': file.path,
-          'ext': '',
-          'contentType': ContentType.video.key,
-          'builtin': true,
-        },
-      ),
-    ];
+      final directory = await getApplicationSupportDirectory();
+      final file = File('${directory.path}/imported_py/tdtg_tg.py');
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
     await _persist();
   }
 

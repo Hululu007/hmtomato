@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 2026.12.38 出包：书架影视收藏回影视播放 + 内置TG短剧首启注册 + 海阔Referer修复
+# 2026.12.38 出包：书架影视收藏回影视播放 + 海阔对象体请求 + 内置TG短剧首启注册
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TC="/var/deepbot/sessions/8766992921/ws/.toolchain"

@@ -26,9 +26,9 @@ chaquopy {
             install("cloudscraper")
             install("websocket-client")
             install("httpx")
-            // 注：tdtg 的登录走它自带的 TDLib（libtdjson，随包内置），
-            // 不需要 telethon；chaquopy 的 pip 装不了 telethon 依赖的
-            // pyaes（只有 sdist），所以这里不加，别再加回来。
+            // 注：2026-12-06 用户令，tdtg（TG短剧）整套下线——随包的
+            // libtdjson / libmihomo 和内置离线依赖都已移除，这里不需要
+            // telethon，别再加回来。
         }
     }
 }
