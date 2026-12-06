@@ -1805,34 +1805,9 @@ class _ActressListPageState extends State<ActressListPage> {
   /// 只服务独立模式。
   List<Widget> _toolbarActions() {
     return [
-              PopupMenuButton<ActressSiteFilter>(
-                key: const ValueKey('actress-site-filter'),
-                tooltip: '站点筛选',
-                initialValue: _source,
-                onSelected: _setSiteFilter,
-                itemBuilder: (_) => [
-                  for (final filter in _siteFilterOptions())
-                    PopupMenuItem(value: filter, child: Text(filter.label)),
-                ],
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.public_outlined,
-                      size: 18,
-                      color: AvStyle.dim,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      _source.label,
-                      style: const TextStyle(
-                        color: AvStyle.text,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            // 2027-01 用户令：左上角地球图标＋站点列表弹层删掉，
+            // 站点筛选不再有入口（_setSiteFilter/_siteFilterOptions
+            // 保留给别处调，不再摆按钮）。
             // 列数切换（2026-12-03）：2/3/4 列轮换。
             _gridToggleButton(),
             // 手动刷新（2026-11-30 列表缓存令）：名单平常

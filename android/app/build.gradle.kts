@@ -225,6 +225,9 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
 
     testImplementation("junit:junit:4.13.2")
+    // 海阔规则链的白盒单测要用真 JVM 版 org.json（android.jar 里的
+    // 那套在单测里只会抛 "not mocked"）。
+    testImplementation("org.json:json:20240303")
     testImplementation("org.mockito:mockito-core:5.23.0")
 }
 

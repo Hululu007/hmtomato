@@ -1422,9 +1422,11 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           Row(
             children: [
               // 女优 tab 的左上角信息（2026-11-29 版式令）：
-              // 「演员库/人数 + 地球站点筛选」从名单上方那行
-              // 挪到这里、跟搜索框同行平铺，搜索框相应往右
+              // 「演员库/人数」跟搜索框同行平铺，搜索框相应往右
               // 缩；只在女优 tab 且名单页已报到时出现。
+              // 2027-01 用户令：左上角地球图标弹出的站点列表
+              // 整个删掉（跟搜索框挨着、点开还串味），这里只剩
+              // 人数文字，站点筛选不再有入口。
               if (_tab == 1 && _actressLeading != null) ...[
                 Text(
                   _actressLeading!.countLabel,
@@ -1433,38 +1435,6 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                     color: AvStyle.text,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                PopupMenuButton<ActressSiteFilter>(
-                  key: const ValueKey('actress-site-filter'),
-                  tooltip: '站点筛选',
-                  initialValue: _actressLeading!.current,
-                  onSelected: _actressLeading!.onPick,
-                  itemBuilder: (_) => [
-                    for (final filter in _actressLeading!.options)
-                      PopupMenuItem(
-                        value: filter,
-                        child: Text(filter.label),
-                      ),
-                  ],
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.public_outlined,
-                        size: 18,
-                        color: AvStyle.dim,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        _actressLeading!.current.label,
-                        style: const TextStyle(
-                          color: AvStyle.text,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1740,6 +1710,9 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       embedded: true,
       repository: widget.repository,
       store: widget.store,
+      // 顶栏搜索框直通挂载库（2027-01 用户令：页里那条重复的
+      // 搜索栏已撤，搜索统一走顶上这一条）。
+      searchController: _search,
     );
   }
 

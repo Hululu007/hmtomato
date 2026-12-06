@@ -9,6 +9,7 @@ import 'actress_foreign_db.dart';
 import 'actress_generic_db.dart';
 import 'missav_categories.dart';
 import 'actress_models.dart';
+import 'actress_search_match.dart';
 import 'actress_mytv_bind.dart';
 import 'actress_working_db.dart';
 
@@ -1266,14 +1267,20 @@ class MountedLibraryReader {
     final whereArgs = [...where.$2];
     final q = query.trim();
     if (q.isNotEmpty) {
-      final likeCols = <String>[
-        _quoteIdent(titleCol),
-        if (codeCol != null) _quoteIdent(codeCol),
-      ];
-      final like = '%${q.replaceAll('%', '').replaceAll('_', '')}%';
-      whereSql += whereSql.isEmpty ? ' WHERE ' : ' AND ';
-      whereSql += '(${likeCols.map((c) => '$c LIKE ?').join(' OR ')})';
-      whereArgs.addAll([for (final _ in likeCols) like]);
+      // 多词 + 分隔符归一（2026-12-05 模糊搜索令）：`ssis 001`
+      // 能搜到 `SSIS-001`，`三上 悠亚` 能搜到 `三上悠亚`。
+      final clause = buildSearchMatch(
+        columns: [
+          _quoteIdent(titleCol),
+          if (codeCol != null) _quoteIdent(codeCol),
+        ],
+        query: q,
+      );
+      if (clause.sql.isNotEmpty) {
+        whereSql += whereSql.isEmpty ? ' WHERE ' : ' AND ';
+        whereSql += clause.sql;
+        whereArgs.addAll(clause.args);
+      }
     }
     try {
       final rows = await _db.rawQuery(

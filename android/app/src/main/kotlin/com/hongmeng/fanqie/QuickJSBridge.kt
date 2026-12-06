@@ -62,6 +62,56 @@ class QuickJSBridge {
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
 
+        /// 按响应头/meta 声明的字符集解码：不少老站（尤其国产影视站）
+        /// 还是 GBK/GB2312，硬按 UTF-8 解出来全是乱码，正则一个都
+        /// 匹配不到 —— 外观同样是「解析成功但零条」。这里先看响应头，
+        /// 再看页面 meta，认不出才回落 UTF-8。
+        private fun decodeBody(bytes: ByteArray, contentType: String?): String {
+            var charset = Charsets.UTF_8
+            var name = charsetOf(contentType)
+            if (name == null) {
+                val head = String(
+                    bytes.take(2048).toByteArray(),
+                    Charsets.ISO_8859_1,
+                ).lowercase()
+                val meta = Regex("charset\\s*=\\s*[\"']?([a-z0-9_\\-]+)")
+                    .find(head)?.groupValues?.get(1)
+                name = meta
+            }
+            if (name != null) {
+                val candidate = try {
+                    charsetForName(name)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (candidate != null) charset = candidate
+            }
+            return String(bytes, charset)
+        }
+
+        private fun charsetOf(contentType: String?): String? {
+            if (contentType.isNullOrBlank()) return null
+            return Regex("charset\\s*=\\s*[\"']?([a-z0-9_\\-]+)", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.get(1)
+        }
+
+        private fun charsetForName(name: String): java.nio.charset.Charset? {
+            val clean = name.trim().lowercase()
+            if (clean.isEmpty() || clean == "utf-8" || clean == "utf8") return Charsets.UTF_8
+            if (clean == "gbk" || clean == "gb2312" || clean == "gb18030" || clean == "gb_2312-80") {
+                return try {
+                    java.nio.charset.Charset.forName("GBK")
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            return try {
+                java.nio.charset.Charset.forName(clean)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
         @JvmStatic
         fun fetch(url: String): String? {
             return try {
@@ -79,7 +129,7 @@ class QuickJSBridge {
                     // 假装成功。
                     val bytes = response.body?.bytes() ?: return@use null
                     if (bytes.size > 8 * 1024 * 1024) return@use null
-                    String(bytes, Charsets.UTF_8)
+                    decodeBody(bytes, response.header("Content-Type"))
                 }
             } catch (error: Throwable) {
                 null
@@ -106,12 +156,26 @@ class QuickJSBridge {
                 val request = if (method == "GET" || method == "HEAD") {
                     builder.method(method, null).build()
                 } else {
-                    val body = bodyText.toRequestBody("application/x-www-form-urlencoded".toMediaTypeOrNull())
+                    // 2027-01 用户实报「海阔规则站暂无内容」的第二个根因：
+                    // 老实现无条件把请求体裁剪成 form-urlencoded，OkHttp 的
+                    // BridgeInterceptor 又会拿 Content-Type 覆盖规则自带的
+                    // 那个头 —— POST JSON 的规则（如 caoliu 系
+                    // `fetch(API,{method:'POST',headers:{'Content-Type':
+                    // 'application/json'},body:JSON.stringify(...)})`）到服务端
+                    // 就成了 form 体，服务端直接回错误 JSON，客户端解出零条。
+                    // 现在：规则给了 Content-Type 就照它发文，没给才按表单。
+                    val declared = headers?.optString("Content-Type")?.trim().orEmpty()
+                    val mediaType = (if (declared.isEmpty()) "application/x-www-form-urlencoded" else declared)
+                        .toMediaTypeOrNull()
+                    val body = bodyText.toRequestBody(mediaType)
                     builder.method(method, body).build()
                 }
                 httpClient.newCall(request).execute().use { response ->
                     val bytes = response.body?.bytes() ?: return ""
-                    val text = bytes.take(8 * 1024 * 1024).toByteArray().toString(Charsets.UTF_8)
+                    val text = decodeBody(
+                        bytes.take(8 * 1024 * 1024).toByteArray(),
+                        response.header("Content-Type"),
+                    )
                     text
                 }
             } catch (error: Throwable) {
@@ -119,11 +183,115 @@ class QuickJSBridge {
             }
         }
 
-        private fun splitRule(rule: String): Pair<String, String> {
+        /// 链尾的「取什么」词表：海阔/CatVod 规则里 `&&` 链最后一段
+        /// 是属性名或 Text/Html/OuterHtml 时按取值用，否则整条都是
+        /// 选择器链。
+        private val ATTR_TAILS = setOf(
+            "text", "html", "outerhtml", "outer", "innerhtml", "inner",
+            "href", "src", "data-src", "data-original", "data-original-src",
+            "data-echo", "data-lazy", "data-lazysrc", "data-url", "data-href",
+            "data-id", "data-vid", "data-name", "data-title", "data-pic",
+            "title", "alt", "onclick", "onlick", "style", "id", "class",
+            "key", "value", "poster", "content", "datetime", "url", "pic",
+            "name", "actor", "area", "year", "lang", "type", "dir", "num",
+            "sort", "remarks", "score", "vod_id", "author", "date", "width",
+            "height", "srcset", "data-srcset"
+        )
+
+        /// 常见 HTML 标签：链尾裸词命中这里就当选择器（`div.list&&li`），
+        /// 不命中就当属性名（`div.list&&data-src`）。
+        private val KNOWN_TAGS = setOf(
+            "html", "head", "body", "div", "span", "a", "img", "ul", "ol",
+            "li", "dl", "dt", "dd", "p", "h1", "h2", "h3", "h4", "h5", "h6",
+            "table", "tr", "td", "th", "tbody", "thead", "tfoot", "em",
+            "strong", "b", "i", "u", "s", "small", "big", "section",
+            "article", "header", "footer", "nav", "main", "aside", "video",
+            "audio", "source", "iframe", "script", "style", "form", "input",
+            "button", "select", "option", "textarea", "label", "br", "hr",
+            "figure", "figcaption", "picture", "time", "font", "center",
+            "pre", "code", "svg", "canvas", "amp-img", "ins", "sup", "sub"
+        )
+
+        /// 这一段是不是「取值词」（属性名 / Text 之类），而不是选择器。
+        private fun isAttrTail(part: String): Boolean {
+            val p = part.trim()
+            if (p.isEmpty()) return false
+            // 带任何 CSS 记号的一律是选择器（.class / #id / [attr] /
+            // :eq(0) / > 子选择 / 通配 / 逗号组 / 后接伪类）。
+            for (ch in p) {
+                if (!(ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == ':')) {
+                    return false
+                }
+            }
+            // `xxx:` 这种尾巴当伪类看，不当属性。
+            if (p.endsWith(":")) return false
+            val lower = p.lowercase()
+            if (lower in ATTR_TAILS) return true
+            if (lower.contains(':')) return false
+            return lower !in KNOWN_TAGS
+        }
+
+        /// 拆 `a&&b&&c[&&attr]`：返回（选择器链分段, 取值词）。
+        ///
+        /// 2027-01 用户实报「海阔规则站全灭、暂无内容」的根因就在这：
+        /// 老实现把最后一段**无条件**当属性，于是
+        /// `body&&div.vod-list&&li&&a` 变成 css=`body&&div.vod-list&&li`
+        /// 的非法选择器 —— Jsoup 直接抛错、被 catch 吞成 "" / []，
+        /// 客户端拿到的是「解析成功但零条」。现在按链尾词性判断，
+        /// 中间各段一律是逐级下钻的选择器。
+        private fun splitChain(rule: String): Pair<List<String>, String> {
             val parts = rule.split("&&")
-            if (parts.size == 1) return parts[0].trim() to "Text"
-            val last = parts.last().trim()
-            return parts.dropLast(1).joinToString("&&").trim() to last
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return emptyList<String>() to "Text"
+            if (parts.size == 1) return listOf(parts[0]) to "Text"
+            val last = parts.last()
+            return if (isAttrTail(last)) {
+                parts.dropLast(1) to last
+            } else {
+                parts to "Text"
+            }
+        }
+
+        /// 段尾 `=n` 取第 n 个（海阔规则里 `ul&&li=0&&a` 这种写法）。
+        private val INDEX_TAIL = Regex("^(.*?)=(\\d+)$")
+
+        /// 逐级下钻：每一段选择器都在上一段命中的元素下面再选。
+        private fun selectChain(doc: Element, selectors: List<String>): List<Element> {
+            var current: List<Element> = listOf(doc)
+            for (selector in selectors) {
+                var base = selector
+                var index = -1
+                val matched = INDEX_TAIL.matchEntire(selector)
+                if (matched != null) {
+                    base = matched.groupValues[1]
+                    index = matched.groupValues[2].toIntOrNull() ?: -1
+                }
+                val next = ArrayList<Element>()
+                for (element in current) {
+                    val hits: List<Element> = try {
+                        if (base.isEmpty()) listOf(element) else element.select(base)
+                    } catch (_: Throwable) {
+                        // 单段写坏不影响其它元素，整链空了自然回空。
+                        emptyList()
+                    }
+                    if (index >= 0) {
+                        if (index < hits.size) next.add(hits[index])
+                    } else {
+                        next.addAll(hits)
+                    }
+                }
+                if (next.isEmpty()) return emptyList()
+                current = next
+            }
+            return current
+        }
+
+        private fun firstMatch(html: String, rule: String): Pair<Element, String>? {
+            val (selectors, attr) = splitChain(rule)
+            val doc = Jsoup.parse(html)
+            val first = selectChain(doc, selectors).firstOrNull() ?: return null
+            return first to attr
         }
 
         private fun extract(element: Element, attr: String): String {
@@ -147,8 +315,9 @@ class QuickJSBridge {
         fun pdfaJson(arg: String): String {
             return try {
                 val (html, selector, _) = parseHtmlArgs(arg)
-                val (css, _) = splitRule(selector)
-                val elements = Jsoup.parse(html).select(css)
+                val (selectors, _) = splitChain(selector)
+                val doc = Jsoup.parse(html)
+                val elements = selectChain(doc, selectors)
                 val array = JSONArray()
                 for (element in elements) array.put(element.outerHtml())
                 array.toString()
@@ -161,9 +330,8 @@ class QuickJSBridge {
         fun pdfhJson(arg: String): String {
             return try {
                 val (html, selector, _) = parseHtmlArgs(arg)
-                val (css, attr) = splitRule(selector)
-                val first = Jsoup.parse(html).select(css).firstOrNull() ?: return ""
-                extract(first, attr)
+                val (element, attr) = firstMatch(html, selector) ?: return ""
+                extract(element, attr)
             } catch (error: Throwable) {
                 ""
             }
@@ -173,13 +341,16 @@ class QuickJSBridge {
         fun pdJson(arg: String): String {
             return try {
                 val (html, selector, attrArg) = parseHtmlArgs(arg)
-                val (css, attr) = if (attrArg.isNotEmpty()) {
-                    selector to attrArg
+                if (attrArg.isNotEmpty()) {
+                    // 属性单独给了：整条 selector 都是选择器链。
+                    val (selectors, _) = splitChain(selector)
+                    val doc = Jsoup.parse(html)
+                    val first = selectChain(doc, selectors).firstOrNull() ?: return ""
+                    extract(first, attrArg)
                 } else {
-                    splitRule(selector)
+                    val (element, attr) = firstMatch(html, selector) ?: return ""
+                    extract(element, attr)
                 }
-                val first = Jsoup.parse(html).select(css).firstOrNull() ?: return ""
-                extract(first, attr)
             } catch (error: Throwable) {
                 ""
             }

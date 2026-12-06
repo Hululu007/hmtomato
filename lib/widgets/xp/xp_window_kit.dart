@@ -213,6 +213,9 @@ class XpTitleBar extends StatelessWidget {
   final VoidCallback? onClose;
   final VoidCallback? onMinimize;
   final bool showMaximize;
+
+  /// 出不出「─」最小化键（2027-01：调用方可整体关掉这一颗）。
+  final bool showMinimize;
   final Key? minimizeButtonKey;
   final Key? closeButtonKey;
 
@@ -222,6 +225,7 @@ class XpTitleBar extends StatelessWidget {
     this.onClose,
     this.onMinimize,
     this.showMaximize = true,
+    this.showMinimize = true,
     this.minimizeButtonKey,
     this.closeButtonKey,
   });
@@ -249,11 +253,12 @@ class XpTitleBar extends StatelessWidget {
               ),
             ),
           ),
-          XpCaptionButton(
-            glyph: XpCaptionGlyph.minimize,
-            buttonKey: minimizeButtonKey,
-            onTap: onMinimize,
-          ),
+          if (showMinimize)
+            XpCaptionButton(
+              glyph: XpCaptionGlyph.minimize,
+              buttonKey: minimizeButtonKey,
+              onTap: onMinimize,
+            ),
           if (showMaximize)
             const XpCaptionButton(glyph: XpCaptionGlyph.maximize),
           XpCaptionButton(

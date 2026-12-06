@@ -30,6 +30,7 @@ class MountedLibraryBrowser extends StatefulWidget {
     required this.store,
     this.readerOpener,
     this.overlayStore,
+    this.searchController,
   });
 
   final MountedLibraryEntry entry;
@@ -39,6 +40,11 @@ class MountedLibraryBrowser extends StatefulWidget {
   // —— 测试注入口 ——
   final MountedReaderOpener? readerOpener;
   final MountedOverlayStore? overlayStore;
+
+  /// 外部搜索框（2027-01 用户令）：本页不再自带输入框，搜索栏
+  /// 用演员库顶栏那一条（宿主传进来同一个 controller），输入即
+  /// 防抖重查。不传时本页不出搜索框、也没有搜索能力。
+  final TextEditingController? searchController;
 
   @override
   State<MountedLibraryBrowser> createState() => _MountedLibraryBrowserState();
@@ -103,10 +109,14 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
   List<({String name, int count})> _actresses = const [];
   String? _selectedActress;
 
-  /// 搜索词（番号/标题/女优名，读取面三面搜）：回车提交
-  /// 才换词重查，不逐字打断翻页。
+  /// 搜索词（番号/标题/女优名，读取面三面搜）：2027-01 起
+  /// 输入框不再挂在本页（用户令：上面已有全局搜索栏，这里
+  /// 那条多余），改由宿主顶栏同一个 controller 传进来、边打
+  /// 边防抖重查。
   String _query = '';
-  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+
+  TextEditingController? get _externalSearch => widget.searchController;
 
   List<MountedLibraryItem> _items = const [];
   Map<String, MountedRowOverlay> _overlays = const {};
@@ -128,12 +138,31 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _externalSearch?.addListener(_onExternalSearchChanged);
     unawaited(_open());
+  }
+
+  /// 宿主顶栏搜索框变了：防抖 280ms 再查，边打边搜不打断输入
+  /// （用户令「要快」）。空词立刻回全量。
+  void _onExternalSearchChanged() {
+    final controller = _externalSearch;
+    if (controller == null) return;
+    final next = controller.text.trim();
+    _searchDebounce?.cancel();
+    if (next.isEmpty) {
+      if (_query.isEmpty) return;
+      unawaited(_submitSearch(''));
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 280), () {
+      unawaited(_submitSearch(next));
+    });
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _externalSearch?.removeListener(_onExternalSearchChanged);
+    _searchDebounce?.cancel();
     _scrollController.dispose();
     unawaited(_reader?.close() ?? Future<void>.value());
     super.dispose();
@@ -333,7 +362,8 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     setState(() => _pageLoading = false);
   }
 
-  /// 搜索提交（回车/点清除）：换词后从头查，筛选条件保留。
+  /// 搜索提交（顶栏输入防抖到点/点清除）：换词后从头查，筛选
+  /// 条件保留。
   Future<void> _submitSearch(String value) async {
     final query = value.trim();
     if (query == _query) return;
@@ -402,46 +432,43 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 搜索框（番号/标题/女优名三面，读取面统一口径）：
-        // 回车提交才重查；有词时出清除钮。
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-          child: TextField(
-            key: const ValueKey('mounted-search'),
-            controller: _searchController,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: '搜番号、标题或女优名',
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              border: const OutlineInputBorder(),
-              suffixIcon: _query.isEmpty
-                  ? const Icon(Icons.search, size: 20)
-                  : IconButton(
-                      icon: const Icon(Icons.clear, size: 20),
-                      onPressed: () {
-                        _searchController.clear();
-                        unawaited(_submitSearch(''));
-                      },
-                    ),
-            ),
-            onSubmitted: (value) => unawaited(_submitSearch(value)),
-          ),
-        ),
-        if (_categories.isNotEmpty)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        // 一级分类（2027-01 用户令改版）：原来是一整条横向
+        // 滑动分类片，分类一多滑起来卡、还找不到；改成一颗
+        // 「分类」按钮，点开弹窗四列网格挑。搜索框整条撤掉
+        // （上面演员库顶栏已有全局搜索栏，这里那条多余），
+        // 搜索改由顶栏同一个 controller 驱动本页重查。
+        if (_categories.isNotEmpty || _query.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
             child: Row(
               children: [
-                _categoryChip('全部', null),
-                for (final category in _categories)
-                  _categoryChip(
-                    '${category.name} ${category.count}',
-                    category.name,
+                OutlinedButton.icon(
+                  key: const ValueKey('mounted-category-open'),
+                  onPressed: () => unawaited(_openCategoryPicker()),
+                  icon: const Icon(Icons.grid_view_rounded, size: 16),
+                  label: Text(
+                    _selectedCategory == null
+                        ? '全部分类'
+                        : '${_selectedCategory!}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (_selectedCategory != null)
+                  TextButton(
+                    key: const ValueKey('mounted-category-clear'),
+                    onPressed: () => unawaited(_selectCategory(null)),
+                    child: const Text('回全部', style: TextStyle(fontSize: 12)),
+                  ),
+                const Spacer(),
+                if (_query.isNotEmpty)
+                  Flexible(
+                    child: Text(
+                      '搜“$_query”',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
               ],
             ),
@@ -509,14 +536,103 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     );
   }
 
-  Widget _categoryChip(String label, String? value) {
+  /// 一级分类弹窗（2027-01 用户令）：四列网格一次摊开，点一格直接
+  /// 切；不再横向滑动找分类。点「全部」回全量，右上角关掉不切。
+  Future<void> _openCategoryPicker() async {
+    final pick = await showDialog<_MountedCategoryPick>(
+      context: context,
+      builder: (dialogContext) {
+        final media = MediaQuery.of(dialogContext);
+        return Dialog(
+          backgroundColor: Theme.of(dialogContext).colorScheme.surface,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 460,
+              maxHeight: media.size.height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '选择分类',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('mounted-category-close'),
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: GridView.count(
+                      key: const ValueKey('mounted-category-grid'),
+                      crossAxisCount: 4,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 2.1,
+                      children: [
+                        _categoryGridCell(dialogContext, '全部', null),
+                        for (final category in _categories)
+                          _categoryGridCell(
+                            dialogContext,
+                            '${category.name} ${category.count}',
+                            category.name,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || pick == null) return;
+    unawaited(_selectCategory(pick.value));
+  }
+
+  /// 弹窗里一格：当前分类高亮，点了就带着分类名关窗。
+  Widget _categoryGridCell(
+    BuildContext dialogContext,
+    String label,
+    String? value,
+  ) {
+    final scheme = Theme.of(dialogContext).colorScheme;
     final selected = _selectedCategory == value;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => unawaited(_selectCategory(value)),
+    return OutlinedButton(
+      key: ValueKey('mounted-category-cell-${value ?? 'all'}'),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        backgroundColor: selected ? scheme.primary.withValues(alpha: 0.16) : null,
+        side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
+      ),
+      onPressed: () =>
+          Navigator.of(dialogContext).pop(_MountedCategoryPick(value)),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 12),
       ),
     );
   }
@@ -595,4 +711,12 @@ class _MountedWorkCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 分类弹窗的返回值：用独立类型区分「选了全部（value 为 null）」和
+/// 「关窗没选（pop 回 null）」——两者都可能是 null，不能共用。
+class _MountedCategoryPick {
+  const _MountedCategoryPick(this.value);
+
+  final String? value;
 }

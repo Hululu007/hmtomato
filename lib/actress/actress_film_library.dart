@@ -14,6 +14,7 @@ import 'actress_magnet_library.dart';
 import 'actress_magnet_play.dart';
 import 'actress_models.dart';
 import 'actress_online_detail.dart';
+import 'actress_search_match.dart';
 import 'actress_working_db.dart';
 import 'actress_neon.dart';
 import 'actress_nvku_cache.dart';
@@ -1284,18 +1285,21 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       }
       final q = query.trim();
       if (q.isNotEmpty) {
-        final like = '%${q.replaceAll('%', '').replaceAll('_', '')}%';
-        // 序号前缀兼容（2026-11-29）：输入带序号前缀时另加正番号
-        // 形的 vod_id 匹配——库存正番号行靠原样子串中不了带前缀
-        // 的查询词；反向（搜正番号找前缀行）原样子串本就包含。
+        // 多词 + 分隔符归一（2026-12-05 模糊搜索令：
+        // `ssis 001` 要能搜到 `SSIS-001`，`三上 悠亚` 要能搜到
+        // `三上悠亚`）。序号前缀兼容（2026-11-29）保留：带序号
+        // 前缀的词另补一记正番号 bare 形的 vod_id 匹配。
+        final clause = buildSearchMatch(
+          columns: const ['v.title', 'v.vod_id'],
+          query: q,
+        );
         final bare = avCodeBareForm(q);
         if (bare != null) {
-          final bareLike = '%${bare.toLowerCase()}%';
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like, bareLike]);
+          where.add('((${clause.sql}) OR v.vod_id LIKE ?)');
+          args.addAll([...clause.args, '%${bare.toLowerCase()}%']);
         } else {
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like]);
+          where.add('(${clause.sql})');
+          args.addAll(clause.args);
         }
       }
       // 2026-11-22 加载优化：原来一页 60 行也要先对 34 万行做
@@ -1394,16 +1398,21 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       }
       final q = query.trim();
       if (q.isNotEmpty) {
-        final like = '%${q.replaceAll('%', '').replaceAll('_', '')}%';
-        // 与 listFilms 同一过滤口径（含序号前缀 bare 形补强）。
+        // 多词 + 分隔符归一（2026-12-05 模糊搜索令：
+        // `ssis 001` 要能搜到 `SSIS-001`，`三上 悠亚` 要能搜到
+        // `三上悠亚`）。序号前缀兼容（2026-11-29）保留：带序号
+        // 前缀的词另补一记正番号 bare 形的 vod_id 匹配。
+        final clause = buildSearchMatch(
+          columns: const ['v.title', 'v.vod_id'],
+          query: q,
+        );
         final bare = avCodeBareForm(q);
         if (bare != null) {
-          final bareLike = '%${bare.toLowerCase()}%';
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like, bareLike]);
+          where.add('((${clause.sql}) OR v.vod_id LIKE ?)');
+          args.addAll([...clause.args, '%${bare.toLowerCase()}%']);
         } else {
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like]);
+          where.add('(${clause.sql})');
+          args.addAll(clause.args);
         }
       }
       // 2026-11-25 读库提速第二阶段：总数按“库指纹 + 过滤条件”
@@ -1509,16 +1518,21 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       }
       final q = query.trim();
       if (q.isNotEmpty) {
-        final like = '%${q.replaceAll('%', '').replaceAll('_', '')}%';
-        // 序号前缀兼容（2026-11-29）：与 listFilms 同口径补 bare 形。
+        // 多词 + 分隔符归一（2026-12-05 模糊搜索令：
+        // `ssis 001` 要能搜到 `SSIS-001`，`三上 悠亚` 要能搜到
+        // `三上悠亚`）。序号前缀兼容（2026-11-29）保留：带序号
+        // 前缀的词另补一记正番号 bare 形的 vod_id 匹配。
+        final clause = buildSearchMatch(
+          columns: const ['v.title', 'v.vod_id'],
+          query: q,
+        );
         final bare = avCodeBareForm(q);
         if (bare != null) {
-          final bareLike = '%${bare.toLowerCase()}%';
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like, bareLike]);
+          where.add('((${clause.sql}) OR v.vod_id LIKE ?)');
+          args.addAll([...clause.args, '%${bare.toLowerCase()}%']);
         } else {
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like]);
+          where.add('(${clause.sql})');
+          args.addAll(clause.args);
         }
       }
       // 排行榜走 JOIN：沿 video_ranking 的 rowid 顺序扫（就 50 行），
@@ -1616,16 +1630,21 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       }
       final q = query.trim();
       if (q.isNotEmpty) {
-        final like = '%${q.replaceAll('%', '').replaceAll('_', '')}%';
-        // 与 listLibraryFilms 同一过滤口径（含序号前缀 bare 形补强）。
+        // 多词 + 分隔符归一（2026-12-05 模糊搜索令：
+        // `ssis 001` 要能搜到 `SSIS-001`，`三上 悠亚` 要能搜到
+        // `三上悠亚`）。序号前缀兼容（2026-11-29）保留：带序号
+        // 前缀的词另补一记正番号 bare 形的 vod_id 匹配。
+        final clause = buildSearchMatch(
+          columns: const ['v.title', 'v.vod_id'],
+          query: q,
+        );
         final bare = avCodeBareForm(q);
         if (bare != null) {
-          final bareLike = '%${bare.toLowerCase()}%';
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like, bareLike]);
+          where.add('((${clause.sql}) OR v.vod_id LIKE ?)');
+          args.addAll([...clause.args, '%${bare.toLowerCase()}%']);
         } else {
-          where.add('(v.title LIKE ? OR v.vod_id LIKE ?)');
-          args.addAll([like, like]);
+          where.add('(${clause.sql})');
+          args.addAll(clause.args);
         }
       }
       if (rankedOnly) {

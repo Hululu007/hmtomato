@@ -33,6 +33,11 @@ class XpAlertDialog extends StatelessWidget {
     this.alignment,
     this.titleTextStyle,
     this.contentTextStyle,
+    this.onClose,
+    this.onMinimize,
+    this.showMinimize = true,
+    this.closeButtonKey,
+    this.minimizeButtonKey,
   });
 
   final Widget? title;
@@ -55,6 +60,19 @@ class XpAlertDialog extends StatelessWidget {
   final AlignmentGeometry? alignment;
   final TextStyle? titleTextStyle;
   final TextStyle? contentTextStyle;
+
+  /// 标题栏右上角两键（2027-01 用户实报「点了没反应」修复）：
+  /// 之前壳压根没给 [XpTitleBar] 传回调，两颗键画着却全是死键。
+  /// 现在默认：关闭 = 关掉本弹窗；最小化 = 把本弹窗收起（同一
+  /// 效果，XP 里「─」就是把窗收走），调用方要给后台任务留活口
+  /// 就自己传 [onMinimize]（收起窗、任务照跑）。
+  final VoidCallback? onClose;
+  final VoidCallback? onMinimize;
+
+  /// 出不出「─」最小化键（默认出，且默认能点）。
+  final bool showMinimize;
+  final Key? closeButtonKey;
+  final Key? minimizeButtonKey;
 
   /// 标题栏文字：`title` 是纯 Text 时取它的 data，否则用「提示」。
   /// （XP 标题栏必须有字，塞整块 widget 进标题栏会花掉。）
@@ -92,6 +110,12 @@ class XpAlertDialog extends StatelessWidget {
                 XpTitleBar(
                   title: _hasTitle ? _titleText : '提示',
                   showMaximize: false,
+                  showMinimize: showMinimize,
+                  closeButtonKey: closeButtonKey,
+                  minimizeButtonKey: minimizeButtonKey,
+                  onClose: onClose ?? () => Navigator.of(context).maybePop(),
+                  onMinimize: onMinimize ??
+                      () => Navigator.of(context).maybePop(),
                 ),
                 Flexible(
                   child: Padding(

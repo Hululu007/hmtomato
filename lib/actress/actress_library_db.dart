@@ -8,6 +8,7 @@ import '../services/import_debug_log.dart';
 import 'actress_database.dart' show applyActressDbReadPragmas;
 import 'actress_db_source.dart';
 import 'actress_library_version.dart';
+import 'actress_search_match.dart';
 import 'actress_magnet_library.dart' show backfillMagnetAutoRegistration;
 import 'actress_models.dart'
     show
@@ -97,6 +98,13 @@ class ActressLibraryDbFallback {
   /// 0.7–1.0 秒）。合并结果挂在本次开库上（库只读、开库内
   /// 不会变），翻页只切片；_reset 时清。
   List<Map<String, dynamic>>? _slimActressRosterCache;
+
+  /// 瘦身演员作品计数缓存（2026-12-05 全局搜索提速）：瘦身库
+  /// 没有 index_categories，计数只能 JOIN video_actress（60 万行）
+  /// 现算 GROUP BY。旧实现每敲一次搜索、每翻一页都跑一遍，
+  /// 是「搜索慢」的主因。库只读、开库内不变，算一次挂到本次
+  /// 开库上，_reset 时清。
+  Map<String, int>? _slimActressCountsCache;
 
   /// 分类面结果缓存（2026-12-05 加载优化）：categoryFacets
   /// 无入参、结果只取决于库内容，旧实现每次调用都全表扫一
@@ -201,6 +209,7 @@ class ActressLibraryDbFallback {
     _slimDetected = false;
     _slimTagCountsCache = null;
     _slimActressRosterCache = null;
+    _slimActressCountsCache = null;
     _categoryFacetsCache = null;
     _columnCache.clear();
   }
@@ -536,6 +545,35 @@ class ActressLibraryDbFallback {
     return {'ok': true, 'items': items};
   }
 
+  /// 搜索词的前缀拼写变体（2026-12-05 模糊搜索令）：用户敲
+  /// `ssis001`、`ssis 001`、`SSIS_001` 时，库里存的是
+  /// `SSIS-001`，前缀索引查不到。这里按字母/数字交界处补出
+  /// 常见分隔符拼写一起查（最多 4 条，全走主键前缀，很快）。
+  List<String> _searchPrefixVariants(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower.isEmpty) return const [];
+    final variants = <String>[];
+    void add(String value) {
+      if (value.isEmpty || variants.contains(value)) return;
+      if (variants.length >= 4) return;
+      variants.add(value);
+    }
+
+    add(lower);
+    // 抹掉分隔符后的连写、以及字母数字交界补 `-` / `_`。
+    final compact = normalizeSearchText(lower);
+    add(compact);
+    for (final base in [lower, compact]) {
+      final match = RegExp(r'^([a-z]+)[-_]?(\d+)$').firstMatch(base);
+      if (match == null) continue;
+      final letters = match.group(1)!;
+      final digits = match.group(2)!;
+      add('$letters-$digits');
+      add('${letters}_$digits');
+    }
+    return variants;
+  }
+
   int _cap(Object? value, {required int fallback, required int max}) {
     final parsed = int.tryParse('${value ?? ''}') ?? fallback;
     return parsed < 1 ? 1 : (parsed > max ? max : parsed);
@@ -592,17 +630,23 @@ class ActressLibraryDbFallback {
       // 多取候选给同名合并留余量；合并后仍超上限才算 hasMore，
       // 原始行取满请求数时也按有更多处理（合并只减不会增）。
       final want = (actressLimit + 1) * 2;
+      // 人名段也走多词 + 归一（2026-12-05 模糊搜索令：
+      // `三上 悠亚` 要能搜到 `三上悠亚`，`三上-悠亚` 同理）。
+      final nameClause = buildSearchMatch(
+        columns: ['a.name'],
+        query: raw,
+      );
       final rows = await query(
         'SELECT a.name AS name, a.avatar AS avatar'
         '${countExpr == null ? '' : ', $countExpr AS cnt'} '
         'FROM actresses a '
-        "WHERE a.name LIKE ? ESCAPE '\\' "
+        'WHERE ${nameClause.sql} '
         'ORDER BY CASE WHEN a.name = ? THEN 0 '
         "WHEN a.name LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END"
         '${countExpr == null ? ', a.name ASC' : ', cnt DESC, a.name ASC'} '
         'LIMIT ?',
         [
-          '%${_escapeLike(raw)}%',
+          ...nameClause.args,
           raw,
           '${_escapeLike(raw)}%',
           want,
@@ -637,18 +681,12 @@ class ActressLibraryDbFallback {
         // 瘦身没有 index_categories 计数：按人名从关联表现算
         // 补进合并结果（同键不同拼写相加，与 _actresses 同
         // 口径）。
-        final countRows = await query(
-          'SELECT a.name AS name, COUNT(*) AS c FROM video_actress va '
-          'JOIN actresses a ON a.cate_id = va.cate_id '
-          'GROUP BY a.name',
-        );
+        final rawCounts = await _slimActressCounts(query);
         final countsByKey = <String, int>{};
-        for (final row in countRows) {
-          final key = actressNameKey(row['name']?.toString() ?? '');
+        for (final entry in rawCounts.entries) {
+          final key = actressNameKey(entry.key);
           if (key.isEmpty) continue;
-          countsByKey[key] =
-              (countsByKey[key] ?? 0) +
-              ((row['c'] as num?)?.toInt() ?? 0);
+          countsByKey[key] = (countsByKey[key] ?? 0) + entry.value;
         }
         for (final entry in merged) {
           entry['count'] =
@@ -701,43 +739,50 @@ class ActressLibraryDbFallback {
         ),
       );
     }
-    // 第二段：vod_id 前缀（主键索引）。
-    final lower = raw.toLowerCase();
-    await stage(
-      (want) => _videoRows(
-        query,
-        tables,
-        where: "$_exclusionSql AND v.vod_id LIKE ? ESCAPE '\\'"
-            '${notInClause()}',
-        whereArgs: [
-          ..._exclusionArgs,
-          '${_escapeLike(lower)}%',
-          ...found,
-        ],
-        orderBy: 'v.vod_id ASC',
-        limit: want,
-        offset: 0,
-      ),
-    );
-    // 第三段：包含兜底（全表扫，只在没填满且词够长时跑）。
-    if (raw.length >= 2) {
+    // 第二段：vod_id 前缀（主键索引，快）。带分隔符的模糊写法
+    // （`ssis001` / `SSIS 001`）先补出 `ssis-001` 这类常见拼写
+    // 一起走前缀，命中就不用掉进下面的全表扫。
+    final prefixes = _searchPrefixVariants(raw);
+    if (prefixes.isNotEmpty) {
+      final ors = List.filled(prefixes.length, "v.vod_id LIKE ? ESCAPE '\\'");
       await stage(
         (want) => _videoRows(
           query,
           tables,
-          where: "$_exclusionSql AND (v.vod_id LIKE ? ESCAPE '\\' "
-              "OR v.title LIKE ? ESCAPE '\\')${notInClause()}",
+          where: "$_exclusionSql AND (${ors.join(' OR ')})"
+              '${notInClause()}',
           whereArgs: [
             ..._exclusionArgs,
-            '%${_escapeLike(lower)}%',
-            '%${_escapeLike(raw)}%',
+            for (final prefix in prefixes) '${_escapeLike(prefix)}%',
             ...found,
           ],
-          orderBy: _latestOrder,
+          orderBy: 'v.vod_id ASC',
           limit: want,
           offset: 0,
         ),
       );
+    }
+    // 第三段：模糊兜底（一次全表扫，只在没填满且词够长时跑）。
+    // 多词 AND + 分隔符归一（`ssis 001`、`三上 あや` 都算），
+    // 番号与标题两列的归一形一起比。
+    if (raw.length >= 2) {
+      final fuzzy = buildSearchMatch(
+        columns: ['v.vod_id', 'v.title'],
+        query: raw,
+      );
+      if (fuzzy.sql.isNotEmpty) {
+        await stage(
+          (want) => _videoRows(
+            query,
+            tables,
+            where: '$_exclusionSql AND ${fuzzy.sql}${notInClause()}',
+            whereArgs: [..._exclusionArgs, ...fuzzy.args, ...found],
+            orderBy: _latestOrder,
+            limit: want,
+            offset: 0,
+          ),
+        );
+      }
     }
     return {
       'ok': true,
@@ -845,15 +890,7 @@ class ActressLibraryDbFallback {
         '$where ORDER BY a.name ASC',
         [if (q.isNotEmpty) '%${_escapeLike(q)}%'],
       );
-      final countRows = await query(
-        'SELECT a.name AS name, COUNT(*) AS c FROM video_actress va '
-        'JOIN actresses a ON a.cate_id = va.cate_id '
-        'GROUP BY a.name',
-      );
-      final counts = <String, int>{
-        for (final row in countRows)
-          row['name']?.toString() ?? '': (row['c'] as num?)?.toInt() ?? 0,
-      };
+      final counts = await _slimActressCounts(query);
       final merged = <Map<String, dynamic>>[];
       final byKey = <String, Map<String, dynamic>>{};
       final countedNames = <String, Set<String>>{};
@@ -1041,6 +1078,26 @@ class ActressLibraryDbFallback {
       }
     }
     return {'ok': true, 'pool': merged.values.toList()};
+  }
+
+  /// 瘦身演员作品计数（2026-12-05 全局搜索提速）：按精确名
+  /// 聚合 video_actress 的行数，算一次挂本次开库（见
+  /// _slimActressCountsCache）。搜索、名单页共用这一份。
+  Future<Map<String, int>> _slimActressCounts(
+    ActressLibRawQuery query,
+  ) async {
+    final cached = _slimActressCountsCache;
+    if (cached != null) return cached;
+    final rows = await query(
+      'SELECT a.name AS name, COUNT(*) AS c FROM video_actress va '
+      'JOIN actresses a ON a.cate_id = va.cate_id '
+      'GROUP BY a.name',
+    );
+    final counts = <String, int>{
+      for (final row in rows)
+        row['name']?.toString() ?? '': (row['c'] as num?)?.toInt() ?? 0,
+    };
+    return _slimActressCountsCache = counts;
   }
 
   /// 瘦身标签计数：一遍扫 videos.tags（'|' 分隔文本）在

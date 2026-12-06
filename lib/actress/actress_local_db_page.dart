@@ -46,6 +46,7 @@ class ActressLocalDbPage extends StatefulWidget {
     this.effectivePath,
     this.mainLibrarySize,
     this.openManagePage,
+    this.searchController,
     this.embedded = false,
   });
 
@@ -71,6 +72,10 @@ class ActressLocalDbPage extends StatefulWidget {
 
   /// 进数据库管理页（测试注入；默认真页）。
   final Widget Function()? openManagePage;
+
+  /// 宿主顶栏的搜索框（演员库主页那一条）。2027-01 起挂载库
+  /// 自己那条搜索框撤了，改由这条全局搜索栏直接驱动挂载库重查。
+  final TextEditingController? searchController;
 
   @override
   State<ActressLocalDbPage> createState() => _ActressLocalDbPageState();
@@ -279,6 +284,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
               entry: active,
               repository: widget.repository,
               store: widget.store,
+              searchController: widget.searchController,
             ),
           ),
         ],

@@ -177,6 +177,10 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   // 的结果行由导入服务持有（见 _message/_error 合并读法）。
   String? _localMessage;
   String? _localError;
+
+  /// 「更换播放源码链接」窗是否还开着（2027-01）：开着时结果由
+  /// 窗自己报，宿主不重复报同一句；窗被小化/关掉后由宿主报。
+  var _hostSwapDialogVisible = false;
   String? _localUnifiedError;
   var _externalImporting = false;
 
@@ -444,7 +448,11 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       );
       return;
     }
-    LinkHostSwapOutcome? lastOutcome;
+    // 上一轮的结果先清掉（正在跑就不清，免得把进度抹了）。
+    LinkHostSwapHub.instance.clearResult();
+    // 窗开着的时候结果由窗自己报，宿主这边不重复再报一遍（同
+    // 一句「共改 N 行」在弹窗和列表页各出一次很吵）。
+    _hostSwapDialogVisible = true;
     await showDialog<void>(
       context: context,
       builder: (_) => _HostSwapDialog(
@@ -456,19 +464,45 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             probeLinkDbFormatName,
         onRun: widget.linkRewriteRunner ??
             const ActressDbLinkRewriter().swapWhosLegacyHost,
-        onSwapped: (outcome) => lastOutcome = outcome,
+        // 收尾回调落在宿主这边、不绑在窗上：窗小化/关掉了，
+        // 后台跑完照样回来刷新列表并落提示（2027-01 用户令）。
+        onSwapped: (outcome) => unawaited(
+          _afterLinkSwap(
+            name: name,
+            outcome: outcome,
+            isImported: isImported,
+          ),
+        ),
       ),
     );
+    _hostSwapDialogVisible = false;
     if (!mounted) return;
-    final outcome = lastOutcome;
-    if (outcome == null) return;
-    setState(() {
-      _localMessage = '「$name」已更换播放源码链接：'
-          '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
-          '共改 ${outcome.totalChanged} 行；'
-          '原库备份在 ${outcome.backupPath}';
-      _localError = null;
-    });
+    if (LinkHostSwapHub.instance.isRunningFor(dbPath)) {
+      // 带着任务把窗收走的：告诉用户还在跑，不用守着窗。
+      setState(() {
+        _localMessage = '「$name」的链接更换在后台继续跑，跑完这里出结果';
+        _localError = null;
+      });
+    }
+  }
+
+  /// 换完域名的收尾（宿主侧）：落结果提示，再按库类型刷新。
+  /// 小化/关窗后由后台任务回调进来，所以每条都先看 mounted。
+  Future<void> _afterLinkSwap({
+    required String name,
+    required LinkHostSwapOutcome outcome,
+    required bool isImported,
+  }) async {
+    if (!mounted) return;
+    if (!_hostSwapDialogVisible) {
+      setState(() {
+        _localMessage = '「$name」已更换播放源码链接：'
+            '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
+            '共改 ${outcome.totalChanged} 行；'
+            '原库备份在 ${outcome.backupPath}';
+        _localError = null;
+      });
+    }
     if (isImported) {
       // 导入库文件已变：让读库层按新文件重读（文件戳变了，
       // 强制重读一次最稳）。
@@ -1832,6 +1866,68 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   }
 }
 
+/// 「更换播放源码链接」的后台任务中心（2027-01 用户令：弹窗
+/// 右上角小化/关闭要真能用，小化之后转换得在后台接着跑）。
+///
+/// 病根是任务长在弹窗 State 里：窗一关 State 就没了，`await`
+/// 之后的收尾（报结果、刷新列表）全断，用户看到的就是「换个
+/// 域名还得盯着窗不许动」。这里把任务提到弹窗生命周期之外，
+/// 弹窗只是它的一个观察者——窗小化、关掉，写库照跑，跑完照
+/// 回调宿主收尾；再点进来还能看到上一次的结果。
+class LinkHostSwapHub extends ChangeNotifier {
+  LinkHostSwapHub._();
+
+  static final LinkHostSwapHub instance = LinkHostSwapHub._();
+
+  /// 正在跑的那份库（null = 空闲）。
+  String? runningDbPath;
+
+  /// 最近一次跑的是哪份库（跑完也留着，供弹窗回看结果）。
+  String? lastDbPath;
+
+  LinkHostSwapOutcome? outcome;
+  String? error;
+
+  bool get running => runningDbPath != null;
+
+  bool isRunningFor(String dbPath) => runningDbPath == dbPath;
+
+  /// 新一轮开跑前清掉上一轮结果（正在跑的时候不清）。
+  void clearResult() {
+    if (running) return;
+    lastDbPath = null;
+    outcome = null;
+    error = null;
+    notifyListeners();
+  }
+
+  /// 起一次换域名。同一时刻只跑一个（写库是单事务的活，
+  /// 并发跑会互相踩备份）。
+  Future<void> start({
+    required String dbPath,
+    required Future<LinkHostSwapOutcome> Function() run,
+    required void Function(LinkHostSwapOutcome outcome) onDone,
+  }) async {
+    if (running) return;
+    runningDbPath = dbPath;
+    lastDbPath = dbPath;
+    outcome = null;
+    error = null;
+    notifyListeners();
+    try {
+      final result = await run();
+      outcome = result;
+      // 先回宿主（刷新列表/落提示），关不关窗都照做。
+      onDone(result);
+    } catch (e) {
+      error = importFailureZh(e);
+    } finally {
+      runningDbPath = null;
+      notifyListeners();
+    }
+  }
+}
+
 /// 「更换播放源码链接」弹窗（2026-12-05 用户定版口径）：
 ///
 /// - 打开先盘点这份库的全部链接域名，逐个域名列「共 N 条
@@ -1874,16 +1970,52 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
   String? _runError;
   LinkHostSwapOutcome? _lastOutcome;
   var _scanning = true;
-  var _running = false;
+
+  /// 跑完要不要就地重新盘点一次（一次跑只盘一次）。
+  var _rescanQueued = false;
+
+  LinkHostSwapHub get _hub => LinkHostSwapHub.instance;
+
+  /// 转换本体在 [LinkHostSwapHub] 里跑，窗只是观察者：小化/
+  /// 关窗不会把它掐断（2027-01 用户令）。
+  bool get _running => _hub.isRunningFor(widget.dbPath);
 
   @override
   void initState() {
     super.initState();
+    _hub.addListener(_onHub);
+    // 上次跑过同一个库：进来先把结果摆上（后台跑完再点回来
+    // 也看得到）。
+    final hub = _hub;
+    if (hub.lastDbPath == widget.dbPath) {
+      _lastOutcome = hub.outcome;
+      _runError = hub.error;
+    }
     unawaited(_rescan());
+  }
+
+  void _onHub() {
+    if (!mounted) return;
+    final hub = _hub;
+    final mine =
+        hub.runningDbPath == widget.dbPath || hub.lastDbPath == widget.dbPath;
+    if (!mine) return;
+    setState(() {
+      _lastOutcome = hub.outcome;
+      _runError = hub.error == null
+          ? null
+          : '更换失败，原库没有改动：${hub.error}';
+    });
+    if (!hub.running && hub.outcome != null && !_rescanQueued) {
+      _rescanQueued = true;
+      // 换完不关窗：清单就地重新盘点（老域名应已消失）。
+      unawaited(_rescan());
+    }
   }
 
   @override
   void dispose() {
+    _hub.removeListener(_onHub);
     _controller.dispose();
     super.dispose();
   }
@@ -1935,30 +2067,24 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
       });
       return;
     }
+    final hub = _hub;
+    if (hub.running) return;
     setState(() {
-      _running = true;
       _runError = null;
+      _lastOutcome = null;
+      _rescanQueued = false;
     });
-    try {
-      final outcome = await widget.onRun(
+    // 起跑就撒手：任务挂在 hub 上跑，本窗小化/关掉都不影响。
+    unawaited(
+      hub.start(
         dbPath: widget.dbPath,
-        newHostInput: _controller.text,
-      );
-      if (!mounted) return;
-      widget.onSwapped(outcome);
-      setState(() {
-        _running = false;
-        _lastOutcome = outcome;
-      });
-      // 换完不关窗：清单就地重新盘点（老域名应已消失）。
-      await _rescan();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _running = false;
-        _runError = '更换失败，原库没有改动：${importFailureZh(e)}';
-      });
-    }
+        run: () => widget.onRun(
+          dbPath: widget.dbPath,
+          newHostInput: _controller.text,
+        ),
+        onDone: widget.onSwapped,
+      ),
+    );
   }
 
   @override
@@ -1966,6 +2092,13 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
     final legacy = _legacyStat;
     return XpAlertDialog(
       backgroundColor: Neon.surface,
+      // 小化 = 把窗收起、转换留在后台继续（2027-01 用户令）；
+      // 关闭同理：写库已经开始就让它跑完，宿主那边会报结果。
+      showMinimize: true,
+      minimizeButtonKey: const ValueKey('link-rewrite-minimize'),
+      closeButtonKey: const ValueKey('link-rewrite-close'),
+      onMinimize: () => Navigator.of(context).pop(),
+      onClose: () => Navigator.of(context).pop(),
       title: const Text(
         '更换播放源码链接',
         style: TextStyle(color: Neon.text),
@@ -2112,6 +2245,15 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     '原库备份在 ${_lastOutcome!.backupPath}',
                     key: const ValueKey('link-rewrite-result'),
                     style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                  ),
+                ],
+                if (_running) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    '正在换，这一步在后台跑：小化或关掉这个窗都不影响，'
+                    '跑完这里会出结果。',
+                    key: ValueKey('link-rewrite-running-hint'),
+                    style: TextStyle(color: Neon.textDim, fontSize: 12),
                   ),
                 ],
                 if (_runError != null) ...[
