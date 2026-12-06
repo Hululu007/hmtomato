@@ -448,7 +448,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
       final emptyText = _flipEnabled && !searching
           ? switch (_zoneIndex) {
               1 => '导入区还没有站，点右上角 + 导入一个',
-              2 => '插件区还没有站，去小程序「插件」tab 安装一个',
+              2 => '扩展区还没有站，去小程序「插件」tab 安装一个',
               _ => '没有匹配的站点',
             }
           : '没有匹配的站点';
@@ -487,7 +487,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
 
   /// 区签栏：内置区 / 导入区 / 插件区（带站数），最小集是即时切换。
   Widget _zoneTabs(ThemeData theme, ColorScheme colors) {
-    const labels = ['内置区', '导入区', '插件区'];
+    const labels = ['内置区', '导入区', '扩展区'];
     const keys = [
       'site-picker-zone-builtin',
       'site-picker-zone-import',

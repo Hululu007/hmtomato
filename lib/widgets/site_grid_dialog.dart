@@ -34,7 +34,7 @@ extension SiteGridZoneLabel on SiteGridZone {
   String get label => switch (this) {
     SiteGridZone.builtin => '内置区',
     SiteGridZone.import => '导入区',
-    SiteGridZone.plugin => '插件区',
+    SiteGridZone.plugin => '扩展区',
   };
 }
 

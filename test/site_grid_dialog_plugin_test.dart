@@ -126,7 +126,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('site-grid-zone-import')), findsOneWidget);
     expect(find.byKey(const ValueKey('site-grid-zone-plugin')), findsOneWidget);
-    expect(find.text('插件区（0）'), findsOneWidget);
+    expect(find.text('扩展区（0）'), findsOneWidget);
     // 管理职能已搬走：没有插件添加「+」、没有添加面板入口。
     expect(find.byKey(const ValueKey('site-grid-add')), findsNothing);
     expect(find.byKey(const ValueKey('plugin-add-local')), findsNothing);
@@ -149,6 +149,25 @@ void main() {
       find.byKey(const ValueKey('plugin-market-row-com.idj.ext.demo')),
       findsNothing,
     );
+  });
+
+  testWidgets('改名回归：区签叫「扩展区」，改名前已装的插件仍在原区显示', (
+    tester,
+  ) async {
+    // 改名只是显示名：内部登记键/区枚举不动，故改名前装好的插件
+    // 必须原样出现在改名后的同一个区里，一条不少。
+    await tester.runAsync(() => store.installBundleText(bundleText()));
+    await openDialog(tester, initialZone: SiteGridZone.plugin);
+    await pumpUntilFound(
+      tester,
+      find.byKey(const ValueKey('site-grid-row-idj_demo')),
+    );
+    // 区签已改名且计数含既有条目；旧名全弹窗不再出现。
+    expect(find.text('扩展区（1）'), findsOneWidget);
+    expect(find.textContaining('插件区'), findsNothing);
+    // 既有条目仍在原区成卡显示。
+    expect(find.byKey(const ValueKey('site-grid-row-idj_demo')), findsOneWidget);
+    expect(find.text('演示插件'), findsWidgets);
   });
 
   testWidgets('点插件站卡能选中：弹窗返回该站 id', (tester) async {
