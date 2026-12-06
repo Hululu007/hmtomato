@@ -769,6 +769,8 @@ DramaSiteDetail haikuoMapDetailItems(
   final stills = <String>[];
   final lines = <String>[];
   final episodes = <DramaSiteEpisode>[];
+  final episodeLines = <String?>[];
+  var currentLine = '';
 
   void noteLine(String name) {
     final cleaned = name
@@ -776,6 +778,7 @@ DramaSiteDetail haikuoMapDetailItems(
         .replaceFirst(RegExp(r'^线路\s*[：:]?\s*'), '')
         .trim();
     if (cleaned.isEmpty) return;
+    currentLine = cleaned;
     if (!lines.contains(cleaned)) lines.add(cleaned);
   }
 
@@ -815,6 +818,7 @@ DramaSiteDetail haikuoMapDetailItems(
       episodes.add(
         DramaSiteEpisode(videoId: url, title: epTitle, seriesId: fallbackId),
       );
+      episodeLines.add(currentLine.isEmpty ? null : currentLine);
       continue;
     }
   }
@@ -830,17 +834,29 @@ DramaSiteDetail haikuoMapDetailItems(
           seriesId: fallbackId,
         ),
       );
+      episodeLines.add(currentLine.isEmpty ? null : currentLine);
     }
   }
 
   // 多线路时集名拼「线路-集名」（与 TVBox 详情解析同口径，
-  // 标准详情页按此前缀与 play_from 展示线路）。
+  // 标准详情页按此前缀与 play_from 展示线路）。归属在收集期
+  // 随 noteLine/playlist 时序维护（episodeLines 与 episodes 对齐）；
+  // 单线路或归属未知时保持原名，避免误标。
   var namedEpisodes = episodes;
   if (lines.length > 1) {
-    // 选集在收集时已按出现顺序归属线路；此处只在集名未带线路名
-    // 时补前缀——归属信息已随 noteLine 的时序丢失，改在收集期处理
-    // 不现实，故多线路集名保持原样、线路名只进 play_from 展示。
-    namedEpisodes = episodes;
+    namedEpisodes = [
+      for (var i = 0; i < episodes.length; i++)
+        if (i < episodeLines.length && episodeLines[i] != null)
+          DramaSiteEpisode(
+            videoId: episodes[i].videoId,
+            title: episodes[i].title.startsWith(episodeLines[i]!)
+                ? episodes[i].title
+                : '${episodeLines[i]}-${episodes[i].title}',
+            seriesId: episodes[i].seriesId,
+          )
+        else
+          episodes[i],
+    ];
   }
 
   return DramaSiteDetail(
