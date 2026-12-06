@@ -35,6 +35,9 @@ class MqttWsClient {
   final StreamController<MqttMessage> _messages =
       StreamController<MqttMessage>.broadcast();
 
+  /// 链路自己断了（不是我们 close 的）：由房间会话排重连。
+  void Function()? onDisconnected;
+
   /// 收到的 PUBLISH（主题 + 正文）。
   Stream<MqttMessage> get messages => _messages.stream;
 
@@ -44,9 +47,12 @@ class MqttWsClient {
   Future<bool> connect() async {
     _closed = false;
     try {
-      final socket = await WebSocket.connect(brokerUri).timeout(
-        const Duration(seconds: 20),
-      );
+      // broker 只认 `mqtt` 子协议；不带这个头有的 broker 会直接
+      // 断握手，或按文本帧回，帧解析就全乱。
+      final socket = await WebSocket.connect(
+        brokerUri,
+        protocols: const <String>['mqtt'],
+      ).timeout(const Duration(seconds: 20));
       socket.pingInterval = const Duration(seconds: 20);
       _socket = socket;
       socket.listen(
@@ -274,7 +280,11 @@ class MqttWsClient {
   void _teardown() {
     _pingTimer?.cancel();
     _pingTimer = null;
+    final hadSocket = _socket != null;
     _socket = null;
+    if (!_closed && hadSocket) {
+      onDisconnected?.call();
+    }
     final ack = _connAck;
     if (ack != null && !ack.isCompleted) ack.complete(false);
     if (!_closed && !_messages.isClosed) {

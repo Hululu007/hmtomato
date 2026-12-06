@@ -96,6 +96,7 @@ class WatchRoomSession {
       }
       _brokerIndex = (_brokerIndex + attempt) % brokers.length;
       _client = client;
+      client.onDisconnected = notifyDisconnected;
       _sub = client.messages.listen(_onMessage);
       client.subscribe(<String>[msgTopic, 'xc/room/$roomId/p/+', stateTopic]);
       _publishPresence(true);
@@ -103,6 +104,8 @@ class WatchRoomSession {
       return true;
     }
     onConnectionChanged?.call(false);
+    // 一次都没连上（弱网/地区限制）也排重连，别让房间死在首屏。
+    _scheduleReconnect();
     return false;
   }
 
@@ -387,9 +390,6 @@ class WatchRoomSession {
     }
     return const <String, String>{};
   }
-
-  // 连接断了就排重连（房间会话自己管，不靠上层轮询）。
-  void watchConnection(MqttMessage _) {}
 
   /// 由页面在链路异常时调用，排队重连。
   void notifyDisconnected() {
