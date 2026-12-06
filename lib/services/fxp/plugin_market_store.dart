@@ -8,10 +8,22 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../egress_http.dart';
 import '../idj_plugin_store.dart';
 import '../jar_bridge.dart';
 import '../source_registry.dart';
 import 'fxp_package.dart';
+
+/// 市场下载统一走 Dart 出口工厂（内置代理一期）：索引与包下载都
+/// 经当前出口（手动＞系统＞直连），每次新建、用完即关。
+Future<http.Response> _marketGet(Uri url, {required Duration timeout}) async {
+  final client = EgressHttp.createClient();
+  try {
+    return await client.get(url).timeout(timeout);
+  } finally {
+    client.close();
+  }
+}
 
 /// 插件市场（鸿蒙口径的市场界面 + 凡人自己的落地方式）。
 ///
@@ -270,9 +282,10 @@ class PluginMarketStore {
       for (final proxy in kPluginMarketProxies) '$proxy$kPluginMarketIndexUrl',
     ]) {
       try {
-        final res = await http
-            .get(Uri.parse(url))
-            .timeout(const Duration(seconds: 20));
+        final res = await _marketGet(
+          Uri.parse(url),
+          timeout: const Duration(seconds: 20),
+        );
         if (res.statusCode == 200 && res.body.length > 64) return res.body;
       } catch (_) {
         // 换下一个前缀，直连失败才用加速。
@@ -347,9 +360,10 @@ class PluginMarketStore {
     ]) {
       try {
         onProgress?.call(0.1, '正在下载…');
-        final res = await http
-            .get(Uri.parse(url))
-            .timeout(const Duration(seconds: 45));
+        final res = await _marketGet(
+          Uri.parse(url),
+          timeout: const Duration(seconds: 45),
+        );
         if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
           onProgress?.call(0.5, '下载完成');
           return res.bodyBytes;
