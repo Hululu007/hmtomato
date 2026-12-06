@@ -1453,12 +1453,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 来时返回空串（就不带 referer，只带 UA）。
   String _siteOrigin() {
     for (final candidate in [program.host, program.url, rule.url]) {
-      final text = candidate.trim();
-      if (text.isEmpty) continue;
-      final uri = Uri.tryParse(text);
-      if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
-        return '${uri.scheme}://${uri.host}/';
-      }
+      final origin = _haikuoOriginOf(candidate);
+      if (origin.isNotEmpty) return origin;
     }
     return '';
   }
@@ -1734,4 +1730,37 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
     evalFn: evalFn,
     varsStore: varsStore,
   );
+}
+
+/// 从规则里的地址推导站点 origin（`scheme://host/`），推导不出回空串。
+///
+/// 2026-12-06 修：绝大多数规则（备份库里 2431/2943 条）地址是
+/// `hiker://empty##https://站点/…` 这种虚拟页前缀。旧实现直接
+/// `Uri.tryParse` 拿到的是 `hiker` 协议 + `empty` 主机，于是给播放器
+/// 补出来的 Referer 是 `hiker://empty/`——一个不存在的地址，盗链 CDN
+/// 见到直接 403。表现就是「分类和列表都正常，一点播放就死」。
+/// 这里只认真正的 http(s)：`##` 后面嵌着的真地址优先，裸域名补 https。
+final RegExp _haikuoHttpInText = RegExp(r'''https?://[^\\s#'"]+''');
+
+String _haikuoOriginOf(String raw) {
+  var text = raw.trim();
+  if (text.isEmpty) return '';
+  if (!text.contains('://') &&
+      RegExp(
+        r'^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(:\d+)?(/|$)',
+      ).hasMatch(text)) {
+    text = 'https://$text';
+  }
+  if (text.startsWith('hiker://') ||
+      text.startsWith('pics://') ||
+      text.startsWith('video://')) {
+    final embedded = _haikuoHttpInText.firstMatch(text);
+    if (embedded == null) return '';
+    text = embedded.group(0)!;
+  }
+  final uri = Uri.tryParse(text);
+  if (uri == null) return '';
+  if (uri.scheme != 'http' && uri.scheme != 'https') return '';
+  if (uri.host.isEmpty) return '';
+  return '${uri.scheme}://${uri.host}/';
 }

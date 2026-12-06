@@ -559,12 +559,16 @@ class SourceRegistry {
     try {
       await SiteLibraryService.instance.load();
     } catch (_) {}
-    _registerCustomSites();
     // 随包内置的 Python 站点源（今天只有 TG 短剧一条）：首次启动落地、
     // 之后按 id 认领，用户删了不会再冒出来（墓碑同其他内置站）。
+    //
+    // 必须排在 _registerCustomSites() 之前（2026-12-06 修「tdtg 内置了
+    // 但看不见」）：先注册后落地，新装的首启那次这条站只写进了持久化，
+    // 没进本进程的站表，影视区列表里就没有；要等用户手动重启一次才出现。
     try {
       await _ensureBundledPySites();
     } catch (_) {}
+    _registerCustomSites();
     await _autoClassifyMixedPy();
     await syncIdjPluginSites();
     // 走对账本体不走共飞口：本体开头会 await load()，若这里走

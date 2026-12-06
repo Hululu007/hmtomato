@@ -517,3 +517,40 @@ manifest 注册。前后台交接，不在后台硬 kill。
   签名 CN=Hmtomato `b32c4f7a…`（与 12.29–12.34 同一把，可覆盖安装）·
   libtdjson/libmihomo/libfqapi_core 都在、assets/py_sites 在。
 - **真机未验**：TG 登录、代理拉起、导入 5000 条规则的实机耗时，都要装上看。
+
+## 2026.12.37（一起看：功能按钮 + 客人看不到画面）
+
+用户报两件事：①房间页播放器下面那排按钮（对比另一版界面）没了；②别人进房间看不见画面。
+
+### 1. 播放器下面补一排功能按钮
+`WatchRoomPage` 在播放器下方加了 `_statusStrip()`（连接/跟随/房主进度一行）+ `_actionBar()`：
+
+- 声音（静音切换 `setVolume 0/1`）、全屏（横屏全屏页 `_RoomFullscreenPage`）、
+  比例（铺满/完整画面，和画面右上角那颗同一个 `_fillScreen`）、自动（自动连播下一集）、退出房间；
+- 客人多一个「跟随房主」（关掉就不再被 seek 校正，自己播；状态条会写明）、
+  房主位置换成「选集」；全房都有「弹幕」开关。
+
+### 2. 客人看不见画面 —— 四个原因逐个修掉
+1. **丢请求头**：`_onGuestSync` 重起播传的是空 headers，盗链 CDN 直接 403。
+   现在 `_onGuestState`/`_onGuestPlay` 把 `headers` 存进 `_guestHeaders`，每次重起播都带上。
+2. **失败后永久卡死**：起播失败时 `_playingUrl` 已经是那个坏地址，后面的 sync
+   因为「url 没变」不再重试。现在失败走 `_guestFailCount` + `_guestRetryTimer`
+   （2/4/6…秒退避，最多 6 次），成功后归零。
+3. **没有回话链路**：客人播不动就发 `urlfail`（会话层同时认 `needurl`/`reload`/`refresh`），
+   房主收到重新取流再推；客人还会发 `requestState()`。
+   房主侧：`needstate` + 地址超过 20 秒就顺手重取一帧给新人。
+   `_refreshHostSource({restartSelf})` 默认**不重启房主自己的画面**——有人进房不能把
+   房主正在看的片重启；只有房主自己播放器报错才 `restartSelf: true`。
+4. **IP/token 绑房主**：房主地址对客人天然无效（同一 CDN 只认房主出口）。客人失败两次后
+   用**自己这边**的 resolver 按标题取同名那一集（`_resolveSameEpisode`，标题对不上就不放，
+   宁可等房主换地址也不放错集）。错误浮层加了「重新要地址」按钮（`_retryGuestSource`）。
+
+### 3. 其它
+- `_hostLeft` 后客人自己控进度；`_autoNext` 只在有下一集且到片尾才切。
+- 退出房间 = `Navigator.maybePop()`，`dispose()` 里 `_session.leave()` 照旧发 bye。
+
+### 验证
+- `dart analyze lib/pages/watch_room_page.dart lib/watch_together/watch_room_session.dart`：0 error。
+- `com.hongmeng.fanqie` · 2026.12.37 / 20261237 · arm64 · 118.1MB ·
+  签名 CN=Hmtomato `b32c4f7a…`（同 12.29–12.36，覆盖安装即可）。
+- **真机未验**：两台机同房的实际出画面（尤其第 4 条客人自取流）。

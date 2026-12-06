@@ -120,6 +120,14 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       await openEngineShelfItem(context, item, ref: engineRef);
       return;
     }
+    // 旧版本存的影视收藏没记来源站：id 是站点自带地址（hiker://… /
+    // 播放页链接），再往下走就掉进书籍详情页，拿番号去请求书城接口，
+    // 用户看到「简介加载失败 / 该书不存在或已停止合作」。这里先按影视
+    // 条目接管，认出站就回影视播放，认不出也明说，不再当书打开。
+    if (_videoKind(item.kind) &&
+        await openOrphanedVideoShelfItem(context, item)) {
+      return;
+    }
     if (ImportedBookStore.isLocalBookId(item.id)) {
       await _openLocalBook(item);
       return;
@@ -155,6 +163,10 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     }
     await openBookDetail(context, item, entry: BookOpenEntry.shelf);
   }
+
+  /// 影视类条目（短剧 / 影视 / 漫剧）——这些不该走书籍详情链。
+  static bool _videoKind(String kind) =>
+      kind == 'video' || kind == 'film' || kind == 'manju';
 
   Future<void> _openLocalBook(MediaItem item) async {
     final store = ImportedBookStore.instance;

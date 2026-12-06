@@ -114,6 +114,7 @@ class SeriesDetailPage extends StatefulWidget {
     this.siteSearchLoader,
     this.filmFillLoader,
     this.engineSiteId = '',
+    this.shelfSiteId = '',
     this.shelfKind = 'video',
     this.javdbClient,
     this.playerFactory,
@@ -135,6 +136,14 @@ class SeriesDetailPage extends StatefulWidget {
 
   /// 引擎站（导入站）详情页：收藏写引擎书架条目，否则沿用原短剧收藏。
   final String engineSiteId;
+
+  /// 收藏绑定的来源站 id（2026-12-06 补）：`engineSiteId` 只对「导入站」
+  /// 形态置真，内置影视站 / MacCMS 站是空的——那种站进来的片子收藏后
+  /// 条目 id 就只剩一串站点地址，书架点开时认不出来源站，掉进书籍详情
+  /// 页去请求书城接口，用户看到「简介加载失败 / 该书不存在或已停止合作」。
+  /// 这里单独记站点，凡是站点进来的都绑上，收藏条目一律是
+  /// `engine:<站>:<书目>`，书架点开才能直接回影视播放。
+  final String shelfSiteId;
 
   /// 引擎站收藏进书架分区用的 kind（video 进影视架，其余进书架）。
   final String shelfKind;
@@ -1288,12 +1297,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       playLabel: _playLabel,
       playEnabled: _playable,
       onPlay: () => _play(_currentIndex),
-      saved: ShelfStore.instance.contains(
-        widget.shelfKind,
-        widget.engineSiteId.isEmpty
-            ? widget.seriesId
-            : 'engine:${widget.engineSiteId}:${widget.seriesId}',
-      ),
+      saved: ShelfStore.instance.contains(widget.shelfKind, _shelfItemId),
       shelfEnabled: widget.seriesId.isNotEmpty,
       shelfBusy: _shelfBusy,
       onToggleShelf: _toggleShelf,
@@ -2118,9 +2122,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       builder: (context, _, _) {
         final saved = ShelfStore.instance.contains(
           widget.shelfKind,
-          widget.engineSiteId.isEmpty
-              ? widget.seriesId
-              : 'engine:${widget.engineSiteId}:${widget.seriesId}',
+          _shelfItemId,
         );
         return MoyiGradientButton(
           key: const ValueKey('film-detail-follow'),
@@ -2384,6 +2386,22 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
 
   // ---- 收藏 ----
 
+  /// 收藏绑定的来源站 id（`engine:<站>`）；没有来源站时为空串——
+  /// 内置短剧那种确实没有站点，才退回纯 seriesId 收藏。
+  String get _shelfSourceId {
+    final site = widget.shelfSiteId.isNotEmpty
+        ? widget.shelfSiteId
+        : widget.engineSiteId;
+    return site.isEmpty ? '' : 'engine:$site';
+  }
+
+  /// 收藏条目的 id：有来源站就是 `engine:<站>:<书目>`，书架点开时能直接
+  /// 认出站来回影视播放；没有来源站才退回 seriesId。
+  String get _shelfItemId {
+    final source = _shelfSourceId;
+    return source.isEmpty ? widget.seriesId : '$source:${widget.seriesId}';
+  }
+
   Future<void> _toggleShelf() async {
     if (_shelfBusy) return;
     final shelf = ShelfStore.instance;
@@ -2395,22 +2413,22 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     }
     setState(() => _shelfBusy = true);
     try {
-      final isEngine = widget.engineSiteId.isNotEmpty;
+      final isEngine = _shelfSourceId.isNotEmpty;
       final added = await shelf.toggle(
         MediaItem(
-          id: isEngine
-              ? 'engine:${widget.engineSiteId}:${widget.seriesId}'
-              : widget.seriesId,
+          id: _shelfItemId,
           seriesId: widget.seriesId,
           title: _titleText,
           cover: _coverText,
           author: '',
           badge: isEngine
-              ? (widget.engineSiteId.startsWith('localdb:') ? '本地库' : '')
+              ? (_shelfSourceId.startsWith('engine:localdb:')
+                    ? '本地库'
+                    : '')
               : '短剧',
           ep: _detail.episodeLabel,
           kind: widget.shelfKind,
-          source: isEngine ? 'engine:${widget.engineSiteId}' : '',
+          source: _shelfSourceId,
         ),
       );
       if (!mounted) return;

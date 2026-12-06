@@ -1235,6 +1235,10 @@ Future<void> _openDramaSiteItem(
         // 都走 onPlaySelection → openDramaSitePlayback 的分流。
         inlineVideoPlayback: !isReadingSite,
         engineSiteId: isEngineSite ? siteId : '',
+        // 收藏一律绑来源站（含内置影视站 / MacCMS 站）：旧版只对导入站
+        // 绑，其它站的收藏条目点开认不出来源站，会掉进书籍详情页报
+        // 「简介加载失败 / 该书不存在或已停止合作」（2026-12-06 实报）。
+        shelfSiteId: siteId,
         shelfKind: entry == null
             ? switch (coreReadingKinds[siteId]) {
                 'comic' => 'manga',
@@ -1357,4 +1361,97 @@ Future<void> _openDramaSiteItem(
       ),
     ),
   );
+}
+
+/// 书架里的影视条目「认不出来源站」时的兜底（2026-12-06 用户实报
+/// 「书架收藏不能播放」）。
+///
+/// 旧版本存收藏只给「导入站」绑 `engine:<站>`，内置影视站 / MacCMS 站
+/// 进来的片子收藏后只剩一串站点地址。书架点开时认不出站，就掉进了
+/// 书籍详情页——拿番号去请求书城接口，用户看到的是
+/// 「简介加载失败 / 该书不存在或已停止合作 / 书评操作失败」，
+/// 明明是个片子却当书打开。
+///
+/// 这里认三种残缺形态：
+/// - `adultdrama:<站>:<书目>`：前缀里就带着来源站，直接回影视播放；
+/// - `hiker://…` / `http(s)://…`：站点自带地址形态，按标题在影视站里
+///   找同名（同一条片子各站的标题基本一致）；
+/// - 其它形态不管，交回原来的书籍链。
+///
+/// 返回 true 表示已经接管（用户看到了影视播放页或明确的提示）。
+Future<bool> openOrphanedVideoShelfItem(
+  BuildContext context,
+  MediaItem item,
+) async {
+  final id = item.id.trim();
+  const adultPrefix = 'adultdrama:';
+  if (id.startsWith(adultPrefix)) {
+    final rest = id.substring(adultPrefix.length);
+    final sep = rest.indexOf(':');
+    if (sep > 0) {
+      final siteId = rest.substring(0, sep);
+      final seriesId = rest.substring(sep + 1);
+      if (siteId.isNotEmpty && seriesId.isNotEmpty) {
+        await openDramaSitePlayback(
+          context,
+          siteId: siteId,
+          seriesId: seriesId,
+          title: item.title,
+          cover: item.cover,
+        );
+        return true;
+      }
+    }
+  }
+  final looksLikeSiteItem =
+      id.startsWith('hiker://') ||
+      id.contains('@rule=') ||
+      id.startsWith('http://') ||
+      id.startsWith('https://');
+  if (!looksLikeSiteItem) return false;
+  final title = item.title.trim();
+  if (title.isEmpty) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('这条收藏缺来源站信息，请回影视区重新收藏')),
+      );
+    }
+    return true;
+  }
+  // 按标题在影视站里找同名：只查登记为影视内容的站，阅读站（小说 /
+  // 漫画 / 听书）的「集」是章节，拿来播只会再错一次。
+  final candidates = SourceRegistry.instance.custom
+      .where((entry) => entry.enabled && entry.contentType == ContentType.video)
+      .toList();
+  DramaSiteItem? hitItem;
+  String hitSiteId = '';
+  for (final entry in candidates) {
+    if (!context.mounted) return true;
+    try {
+      final client = await SourceRegistry.instance.clientFor(entry.id);
+      if (client == null) continue;
+      final results = await client
+          .search(title)
+          .timeout(const Duration(seconds: 12));
+      if (results.isEmpty) continue;
+      hitItem = results.first;
+      hitSiteId = entry.id;
+      break;
+    } catch (_) {
+      continue;
+    }
+  }
+  if (hitItem == null) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('这条收藏是旧版本存的、没记来源站，按标题也没找到同名片子，回影视区重新收藏一次就好'),
+        ),
+      );
+    }
+    return true;
+  }
+  if (!context.mounted) return true;
+  await openDramaSiteItem(context, hitSiteId, hitItem);
+  return true;
 }

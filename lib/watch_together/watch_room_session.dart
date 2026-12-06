@@ -59,7 +59,12 @@ class WatchRoomSession {
   void Function(int positionMs)? onResume;
   void Function(RoomSync sync)? onSync;
   void Function(RoomPlayState state)? onState;
+
+  /// 有人进房 / 重连，想要一帧当前状态（房主侧顺手补一帧）。
   void Function()? onNeedState;
+
+  /// 客人说「这一帧放不出来，给我个新地址」。
+  void Function()? onUrlFail;
 
   /// 房主下线（关页/断网/退房）：客人侧收到后不再跟播，自己接着播。
   void Function(WatchRoomMember member)? onHostLeft;
@@ -252,6 +257,17 @@ class WatchRoomSession {
     _publishMessage(<String, dynamic>{'t': 'needstate'});
   }
 
+  /// 客人：这一帧放不出来，向房主要新地址（房主会重新取流）。
+  void sendUrlFail() {
+    _publishMessage(<String, dynamic>{'t': 'urlfail'});
+  }
+
+  /// 房主：把当前状态原样再推一遍（客人重连 / 要地址时用）。
+  void resendState() {
+    final state = hostState;
+    if (state != null) sendState(state);
+  }
+
   void _touchState(int positionMs, bool playing, {bool publish = true}) {
     final state = hostState;
     if (state == null) return;
@@ -339,8 +355,17 @@ class WatchRoomSession {
         );
         break;
       case 'needstate':
+        // 新人进房 / 重连：把 retain 的那一帧再推一遍就够，不必重新取流。
         if (isHost && hostState != null) sendState(hostState!);
         onNeedState?.call();
+        break;
+      // 客人播不动要新地址：不同客户端叫法不一样（needurl / urlfail /
+      // reload / refresh），统一进同一个口，房主那边重新取流再推。
+      case 'needurl':
+      case 'urlfail':
+      case 'reload':
+      case 'refresh':
+        if (isHost) onUrlFail?.call();
         break;
       default:
         break;

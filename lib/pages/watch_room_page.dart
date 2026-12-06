@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/media_item.dart';
@@ -58,6 +59,10 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   int _currentIndex = 0;
   String _currentTitle = '';
   String _playingUrl = '';
+
+  /// 当前这个播放地址是几点拿到的：CDN token 放久了就废，房主侧据此
+  /// 决定要不要重新取流再推。
+  DateTime _playingUrlAt = DateTime.fromMillisecondsSinceEpoch(0);
   /// 房主已经离开房间：客人这边不再跟播，自己接着播（房主走了
   /// 不代表这场就散了——这是用户明确定下的口径）。
   bool _hostLeft = false;
@@ -65,6 +70,33 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   /// 能不能自己控播放：房主本来就能控；客人要等房主走了才接管。
   bool get _canControl => widget.isHost || _hostLeft;
   bool _showChat = true;
+
+  // ---- 播放器下面那排功能按钮的状态 ----
+  bool _muted = false;
+  bool _showDanmaku = true;
+
+  /// 客人：是否跟着房主的进度走（关掉就自己播，聊天照旧）。
+  bool _followHost = true;
+
+  /// 自动连播下一集（房主开着才有意义；房主走了客人自己也能用）。
+  bool _autoNext = false;
+  bool _endHandled = false;
+
+  // ---- 客人侧取流的兜底 ----
+  /// 房主给的地址 + 请求头（重起播必须一起带上，少了 referer/UA
+  /// 盗链 CDN 直接 403——之前就是这么把客人卡在「看不了」上的）。
+  String _guestUrl = '';
+  Map<String, String> _guestHeaders = const <String, String>{};
+  int _guestFailCount = 0;
+  Timer? _guestRetryTimer;
+  DateTime _lastUrlFailAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 房主侧重新取流的节流时间。
+  DateTime _lastHostRefreshAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 客人收到的最后一帧房主进度（状态条用）。
+  int _hostPositionMs = 0;
+  bool _hostPlaying = false;
 
   @override
   void initState() {
@@ -92,6 +124,18 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     _session.onPause = _onGuestPause;
     _session.onResume = _onGuestResume;
     _session.onSync = _onGuestSync;
+    _session.onNeedState = () {
+      if (!mounted || !widget.isHost) return;
+      // 新人进房：状态帧会话自己会补；地址放久了（>20s，CDN token 一般
+      // 撑不了多久）顺手重取一次，省得新进来的客人拿到死链。
+      if (DateTime.now().difference(_playingUrlAt).inSeconds >= 20) {
+        unawaited(_refreshHostSource());
+      }
+    };
+    _session.onUrlFail = () {
+      if (!mounted || !widget.isHost) return;
+      unawaited(_refreshHostSource());
+    };
     _session.onHostLeft = (member) {
       if (!mounted || widget.isHost || _hostLeft) return;
       setState(() {
@@ -128,6 +172,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
 
   void _startHostSync() {
     _syncTimer?.cancel();
+    var ticks = 0;
     _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       final controller = _controller;
       if (controller == null || !controller.value.isInitialized) return;
@@ -135,7 +180,53 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
         positionMs: controller.value.position.inMilliseconds,
         playing: controller.value.isPlaying,
       );
+      // 每 15 秒把 retain 的状态帧再刷一遍：中途进房的人（包括别的
+      // 客户端写的客人端）靠这一帧拿地址 + 请求头。
+      if (++ticks % 5 == 0) _session.resendState();
     });
+  }
+
+  /// 房主重新取一次当前集的流，把新地址推给房间。
+  ///
+  /// 触发：客人报「播不了 / 要新地址」、客人进房时地址已经放旧了、
+  /// 房主自己的播放器报错（这种才连自己一起重启）。
+  /// [restartSelf] 为 false 时，房主自己的画面不动——地址换一份新的给
+  /// 客人就够，不能因为有人进房就把房主正在看的片子重启一遍。
+  Future<void> _refreshHostSource({bool restartSelf = false}) async {
+    if (!widget.isHost) return;
+    final now = DateTime.now();
+    if (now.difference(_lastHostRefreshAt).inMilliseconds < 4000) return;
+    _lastHostRefreshAt = now;
+    if (widget.eps.isEmpty) return;
+    final index = _currentIndex.clamp(0, widget.eps.length - 1);
+    final episode = widget.eps[index];
+    final positionMs = _controller?.value.position.inMilliseconds ?? 0;
+    final playing = _controller?.value.isPlaying ?? true;
+    try {
+      final source = await widget.resolver(episode);
+      if (!mounted || index != _currentIndex) return;
+      if (restartSelf) {
+        final ok = await _startPlayer(
+          source,
+          index,
+          episode.title,
+          positionMs,
+          autoplay: playing,
+        );
+        if (!mounted || !ok) return;
+      }
+      _playingUrl = source.url;
+      _playingUrlAt = DateTime.now();
+      _session.sendPlay(
+        url: source.url,
+        title: episode.title,
+        positionMs: positionMs,
+        headers: source.headers,
+        episodeIndex: index,
+      );
+    } catch (_) {
+      // 取不到就静默留着上一帧，等下一轮客人再要。
+    }
   }
 
   Future<void> _loadEpisode(int index, {bool announce = false}) async {
@@ -147,11 +238,14 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
       _currentIndex = index;
       _currentTitle = episode.title;
     });
+    _endHandled = false;
     try {
       final source = await widget.resolver(episode);
       if (!mounted) return;
+      final ok = await _startPlayer(source, index, episode.title, 0);
+      if (!mounted || !ok) return;
       _playingUrl = source.url;
-      await _startPlayer(source, index, episode.title, 0);
+      _playingUrlAt = DateTime.now();
       if (announce) {
         _session.sendPlay(
           url: source.url,
@@ -170,15 +264,22 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     }
   }
 
-  Future<void> _startPlayer(
+  /// 起播一集。返回是否真的初始化成功——客人侧要拿这个结果决定
+  /// 要不要找房主要新地址，不能再像以前那样失败了也当起好了。
+  Future<bool> _startPlayer(
     EpisodeSource source,
     int index,
     String title,
-    int positionMs,
-  ) async {
+    int positionMs, {
+    bool autoplay = true,
+  }) async {
     final old = _controller;
     _controller = null;
-    await old?.dispose();
+    try {
+      await old?.dispose();
+    } catch (_) {
+      // 旧核已经烂掉了，dispose 报错不影响新的。
+    }
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(source.url),
       httpHeaders: source.headers,
@@ -186,28 +287,91 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     try {
       await controller.initialize();
     } catch (_) {
-      await controller.dispose();
-      if (!mounted) return;
+      try {
+        await controller.dispose();
+      } catch (_) {}
+      if (!mounted) return false;
       setState(() {
         _loadingVideo = false;
-        _error = '视频加载失败，可能是这条线路暂时不可用';
       });
-      return;
+      return false;
     }
     if (!mounted) {
-      await controller.dispose();
-      return;
+      try {
+        await controller.dispose();
+      } catch (_) {}
+      return false;
     }
     _controller = controller;
+    controller.addListener(_onPlayerTick);
     if (positionMs > 0) {
-      await controller.seekTo(Duration(milliseconds: positionMs));
+      try {
+        await controller.seekTo(Duration(milliseconds: positionMs));
+      } catch (_) {}
     }
-    await controller.play();
+    if (autoplay) {
+      try {
+        await controller.play();
+      } catch (_) {}
+    }
+    final volume = _muted ? 0.0 : 1.0;
+    try {
+      await controller.setVolume(volume);
+    } catch (_) {}
     setState(() {
       _loadingVideo = false;
+      _error = null;
       _currentIndex = index;
       _currentTitle = title;
     });
+    return true;
+  }
+
+  /// 播放器状态变化：自动连播 + 播到一半报错（地址过期）时自动救一次。
+  void _onPlayerTick() {
+    final controller = _controller;
+    if (controller == null || !mounted) return;
+    final value = controller.value;
+    if (!value.isInitialized) return;
+
+    if (value.hasError) {
+      final now = DateTime.now();
+      if (now.difference(_lastUrlFailAt).inSeconds <= 6) return;
+      _lastUrlFailAt = now;
+      if (widget.isHost) {
+        unawaited(_refreshHostSource(restartSelf: true));
+      } else {
+        _session.sendUrlFail();
+        _session.requestState();
+        unawaited(
+          _startGuestSource(
+            _guestUrl,
+            _guestHeaders,
+            _currentIndex,
+            _currentTitle,
+            value.position.inMilliseconds,
+            true,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!_autoNext) return;
+    final duration = value.duration.inMilliseconds;
+    if (duration <= 0) return;
+    final position = value.position.inMilliseconds;
+    if (position < 500) {
+      _endHandled = false;
+      return;
+    }
+    if (position < duration - 800) return;
+    if (_endHandled) return;
+    _endHandled = true;
+    if (!_canControl) return;
+    if (_currentIndex + 1 < widget.eps.length) {
+      _hostSwitchEpisode(_currentIndex + 1);
+    }
   }
 
   // ---------------- 客人侧：跟着房主走 ----------------
@@ -228,12 +392,24 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
       setState(() => _error = '房间密码不对，进不去这个房间');
       return;
     }
-    if (state.url.isEmpty || state.url == _playingUrl) return;
-    _playingUrl = state.url;
+    if (state.headers.isNotEmpty && state.url.isNotEmpty) {
+      _guestHeaders = state.headers;
+    }
+    if (state.url.isEmpty) return;
+    if (!_followHost) return;
+    final ready = _controller?.value.isInitialized ?? false;
+    if (state.url == _playingUrl && ready) {
+      // 同一集：只补状态，不重起播（重起播会闪一下黑屏）。
+      if (!state.playing && (_controller?.value.isPlaying ?? false)) {
+        unawaited(_controller!.pause());
+      }
+      return;
+    }
+    _guestUrl = state.url;
     unawaited(
       _startGuestSource(
         state.url,
-        state.headers,
+        state.headers.isEmpty ? _guestHeaders : state.headers,
         state.episodeIndex ?? _currentIndex,
         state.title,
         state.positionMs,
@@ -242,6 +418,10 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     );
   }
 
+  /// 客人起播房主给的地址。
+  ///
+  /// 失败不再是一锤子买卖：告诉房主要新地址（房主会重新取流推送），
+  /// 自己也排队重试几次，直到画面出来或者次数用完。
   Future<void> _startGuestSource(
     String url,
     Map<String, String> headers,
@@ -250,23 +430,105 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     int positionMs,
     bool playing,
   ) async {
-    if (mounted) setState(() => _loadingVideo = true);
-    await _startPlayer(
-      EpisodeSource(url, '', const [], null, const [], headers),
+    if (!mounted) return;
+    _guestRetryTimer?.cancel();
+    _guestRetryTimer = null;
+    _guestUrl = url;
+    if (headers.isNotEmpty) _guestHeaders = headers;
+    final effective = headers.isNotEmpty ? headers : _guestHeaders;
+    setState(() => _loadingVideo = true);
+    final ok = await _startPlayer(
+      EpisodeSource(url, '', const [], null, const [], effective),
       index,
       title.isEmpty ? _currentTitle : title,
       positionMs,
+      autoplay: playing,
     );
-    final controller = _controller;
-    if (controller != null && !playing) {
-      await controller.pause();
+    if (!mounted) return;
+    if (ok) {
+      _guestFailCount = 0;
+      setState(() {
+        _error = null;
+        _loadingVideo = false;
+      });
+      return;
+    }
+    _guestFailCount++;
+    _session.sendUrlFail();
+    _session.requestState();
+    setState(() {
+      _loadingVideo = false;
+      _error = '画面还没取到，正在向房主要新地址…（第 $_guestFailCount 次）';
+    });
+    // 房主给的地址可能是绑了房主 IP / token 的（盗链 CDN 常见），
+    // 连着两次不行就用客人自己的线路再取一次同名的这一集。
+    if (_guestFailCount >= 2) {
+      final selfSource = await _resolveSameEpisode(index, title);
+      if (!mounted) return;
+      if (selfSource != null) {
+        final picked = await _startPlayer(
+          selfSource,
+          index,
+          title.isEmpty ? _currentTitle : title,
+          positionMs,
+          autoplay: playing,
+        );
+        if (!mounted) return;
+        if (picked) {
+          _guestFailCount = 0;
+          setState(() {
+            _loadingVideo = false;
+            _error = null;
+          });
+          return;
+        }
+      }
+    }
+    if (_guestFailCount >= 6) {
+      setState(() {
+        _error = '这条线路的地址取不到，让房主换一集试试';
+      });
+      return;
+    }
+    final seconds = (2 * _guestFailCount).clamp(2, 10);
+    _guestRetryTimer = Timer(Duration(seconds: seconds), () {
+      if (!mounted || widget.isHost) return;
+      unawaited(
+        _startGuestSource(url, effective, index, title, positionMs, playing),
+      );
+    });
+  }
+
+  /// 客人用自己这边的线路取「同一集」的流：房主给的地址失效、又绑了
+  /// 房主 IP 的时候，这是唯一能出画面的路。按标题对集，对不上就不用
+  /// （宁可等房主换地址，也不能放错集）。
+  Future<EpisodeSource?> _resolveSameEpisode(int index, String title) async {
+    if (widget.eps.isEmpty) return null;
+    Chapter? match;
+    final want = title.trim();
+    if (want.isNotEmpty) {
+      for (final episode in widget.eps) {
+        if (episode.title.trim() == want) {
+          match = episode;
+          break;
+        }
+      }
+    }
+    if (match == null) return null;
+    try {
+      return await widget.resolver(match);
+    } catch (_) {
+      return null;
     }
   }
 
   void _onGuestPlay(RoomPlayCommand command) {
     if (!mounted || widget.isHost) return;
     if (command.url.isEmpty) return;
+    if (command.headers.isNotEmpty) _guestHeaders = command.headers;
+    if (!_followHost) return;
     _playingUrl = command.url;
+    _guestUrl = command.url;
     unawaited(
       _startGuestSource(
         command.url,
@@ -280,14 +542,14 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   }
 
   void _onGuestSeek(int positionMs) {
-    if (widget.isHost) return;
+    if (widget.isHost || !_followHost) return;
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     unawaited(controller.seekTo(Duration(milliseconds: positionMs)));
   }
 
   void _onGuestPause(int positionMs) {
-    if (widget.isHost) return;
+    if (widget.isHost || !_followHost) return;
     final controller = _controller;
     if (controller == null) return;
     unawaited(controller.pause());
@@ -297,7 +559,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   }
 
   void _onGuestResume(int positionMs) {
-    if (widget.isHost) return;
+    if (widget.isHost || !_followHost) return;
     final controller = _controller;
     if (controller == null) return;
     if (positionMs > 0) {
@@ -309,12 +571,20 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   /// 位置差超过 1500ms 才校正；状态不一致才跟着切（协议原口径）。
   void _onGuestSync(RoomSync sync) {
     if (!mounted || widget.isHost) return;
+    setState(() {
+      _hostPositionMs = sync.positionMs;
+      _hostPlaying = sync.playing;
+    });
+    if (!_followHost) return;
     if (sync.url.isNotEmpty && sync.url != _playingUrl) {
       _playingUrl = sync.url;
+      _guestUrl = sync.url;
+      // 这里的 headers 必须用房主之前给的（sync 报文里没有头），
+      // 传空表会被盗链 CDN 403 掉——这是「别人进来看不见」的老病根。
       unawaited(
         _startGuestSource(
           sync.url,
-          const <String, String>{},
+          _guestHeaders,
           sync.episodeIndex ?? _currentIndex,
           _currentTitle,
           sync.positionMs,
@@ -324,7 +594,23 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
       return;
     }
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
+    if (controller == null || !controller.value.isInitialized) {
+      // 之前起播失败过、地址又没变：sync 到一次就再试一次。
+      if (sync.url.isNotEmpty && _guestFailCount > 0 && _guestRetryTimer == null) {
+        unawaited(
+          _startGuestSource(
+            sync.url,
+            _guestHeaders,
+            sync.episodeIndex ?? _currentIndex,
+            _currentTitle,
+            sync.positionMs,
+            sync.playing,
+          ),
+        );
+      }
+      return;
+    }
+    if (controller.value.hasError) return;
     final current = controller.value.position.inMilliseconds;
     if ((current - sync.positionMs).abs() > 1500) {
       unawaited(controller.seekTo(Duration(milliseconds: sync.positionMs)));
@@ -396,6 +682,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   void dispose() {
     _syncTimer?.cancel();
     _danmakuTimer?.cancel();
+    _guestRetryTimer?.cancel();
     unawaited(_session.leave());
     _controller?.dispose();
     _chatInput.dispose();
@@ -460,6 +747,8 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
               ),
             ),
           _playerArea(),
+          _statusStrip(),
+          _actionBar(),
           if (_members.isNotEmpty) _memberStrip(),
           if (_showChat) Expanded(child: _chatArea()),
         ],
@@ -470,8 +759,219 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   /// 画面铺满（默认，少黑边、画面大）/ 完整画面（不裁切）两档。
   bool _fillScreen = true;
 
+  /// 播放器下面那一条状态：连没连上、跟不跟房主、房主播到哪儿。
+  Widget _statusStrip() {
+    final ready = _controller?.value.isInitialized ?? false;
+    String text;
+    Color color = const Color(0xFF9C8DBB);
+    if (_connecting) {
+      text = '正在连接房间…';
+    } else if (!_connected) {
+      text = '连接断开，正在重连…';
+      color = const Color(0xFFFFB4D5);
+    } else if (widget.isHost) {
+      text = '你是房主 · 进度每 3 秒同步给房间';
+    } else if (_hostLeft) {
+      text = '房主已离开，你可以自己控进度';
+    } else if (!_followHost) {
+      text = '已关闭跟随 · 自己播，点「跟随房主」重新同步';
+    } else if (!ready) {
+      text = '已连接 · 等房主把画面推过来…';
+    } else {
+      final pos = _fmt(Duration(milliseconds: _hostPositionMs));
+      text = '已连接 · 跟随房主 · 房主进度 $pos ${_hostPlaying ? '播放中' : '已暂停'}';
+    }
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF0E0819),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: _connected
+                  ? const Color(0xFF3BE38B)
+                  : const Color(0xFFFF7AA8),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 播放器下面那排功能按钮：声音 / 全屏 / 比例 / 自动 / 退出房间，
+  /// 客人多一个「跟随房主」，全房都有「弹幕」。
+  Widget _actionBar() {
+    final ready = _controller?.value.isInitialized ?? false;
+    return Container(
+      color: const Color(0xFF0E0819),
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            _RoomActionButton(
+              key: const ValueKey('watch-room-sound'),
+              icon: _muted
+                  ? Icons.volume_off_rounded
+                  : Icons.volume_up_rounded,
+              label: '声音',
+              active: !_muted,
+              onTap: _toggleMute,
+            ),
+            _RoomActionButton(
+              key: const ValueKey('watch-room-fullscreen'),
+              icon: Icons.fullscreen_rounded,
+              label: '全屏',
+              enabled: ready,
+              onTap: _openFullscreen,
+            ),
+            _RoomActionButton(
+              key: const ValueKey('watch-room-fit'),
+              icon: Icons.aspect_ratio_rounded,
+              label: '比例',
+              active: _fillScreen,
+              onTap: () => setState(() => _fillScreen = !_fillScreen),
+            ),
+            _RoomActionButton(
+              key: const ValueKey('watch-room-auto'),
+              icon: Icons.playlist_play_rounded,
+              label: '自动',
+              active: _autoNext,
+              onTap: () {
+                setState(() => _autoNext = !_autoNext);
+                _endHandled = false;
+              },
+            ),
+            _RoomActionButton(
+              key: const ValueKey('watch-room-exit'),
+              icon: Icons.logout_rounded,
+              label: '退出房间',
+              onTap: _exitRoom,
+            ),
+            if (!widget.isHost)
+              _RoomActionButton(
+                key: const ValueKey('watch-room-follow'),
+                icon: _followHost
+                    ? Icons.waving_hand_rounded
+                    : Icons.pan_tool_alt_outlined,
+                label: '跟随房主',
+                active: _followHost,
+                onTap: _toggleFollowHost,
+              )
+            else
+              _RoomActionButton(
+                key: const ValueKey('watch-room-episodes'),
+                icon: Icons.video_library_outlined,
+                label: '选集',
+                onTap: _showEpisodeSheet,
+              ),
+            _RoomActionButton(
+              key: const ValueKey('watch-room-danmaku'),
+              icon: Icons.subtitles_rounded,
+              label: '弹幕',
+              active: _showDanmaku,
+              onTap: () => setState(() => _showDanmaku = !_showDanmaku),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 手动再要一次：先把失败计数归零，然后重新起播 + 喊房主刷新地址。
+  void _retryGuestSource() {
+    if (widget.isHost) return;
+    _guestFailCount = 0;
+    _session.sendUrlFail();
+    _session.requestState();
+    if (_guestUrl.isEmpty) {
+      setState(() => _error = '还没收到房主的播放地址，稍等一下');
+      return;
+    }
+    unawaited(
+      _startGuestSource(
+        _guestUrl,
+        _guestHeaders,
+        _currentIndex,
+        _currentTitle,
+        0,
+        true,
+      ),
+    );
+  }
+
+  void _toggleMute() {
+    final next = !_muted;
+    setState(() => _muted = next);
+    final controller = _controller;
+    if (controller != null) {
+      unawaited(controller.setVolume(next ? 0 : 1));
+    }
+  }
+
+  void _toggleFollowHost() {
+    final next = !_followHost;
+    setState(() => _followHost = next);
+    if (next) {
+      _guestFailCount = 0;
+      _session.requestState();
+    }
+  }
+
+  void _exitRoom() {
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _openFullscreen() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _RoomFullscreenPage(
+          controller: controller,
+          title: _currentTitle.isEmpty ? widget.title : _currentTitle,
+          canControl: _canControl,
+          muted: _muted,
+          onTogglePlay: _hostTogglePlay,
+          onSeek: _hostSeekTo,
+        ),
+      ),
+    );
+    await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (mounted) setState(() {});
+  }
+
   Widget _playerArea() {
     final controller = _controller;
+    if (controller == null) return _playerSurface(null);
+    // 跟着播放器状态重建：进度条/时间/出错提示才会实时动。
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, _, _) => _playerSurface(controller),
+    );
+  }
+
+  Widget _playerSurface(VideoPlayerController? controller) {
     final ready = controller != null && controller.value.isInitialized;
     final media = MediaQuery.of(context);
     final landscape = media.size.width > media.size.height;
@@ -530,10 +1030,30 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
             Container(
               padding: const EdgeInsets.all(16),
               color: Colors.black54,
-              child: Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                  if (!widget.isHost) ...<Widget>[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: const ValueKey('watch-room-retry-url'),
+                      onPressed: _retryGuestSource,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text(
+                        '重新要地址',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           if (ready)
@@ -559,11 +1079,12 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                 ),
               ),
             ),
-          IgnorePointer(
-            child: SizedBox.expand(
-              child: Stack(
-                children: <Widget>[
-                  for (final item in _danmaku)
+          if (_showDanmaku)
+            IgnorePointer(
+              child: SizedBox.expand(
+                child: Stack(
+                  children: <Widget>[
+                    for (final item in _danmaku)
                     Positioned(
                       top: 12.0 + item.row * 26,
                       right: 8,
@@ -837,4 +1358,232 @@ class _Danmaku {
   final String text;
   final int row;
   final DateTime at;
+}
+
+/// 播放器下面那排按钮的一颗：图标 + 小字，选中态高亮。
+class _RoomActionButton extends StatelessWidget {
+  const _RoomActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = true,
+    this.enabled = true,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = !enabled
+        ? const Color(0xFF4A4059)
+        : active
+        ? const Color(0xFF33E1FF)
+        : const Color(0xFF9C8DBB);
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 62,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10.5, color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 横屏全屏页：复用房间页那一只 controller，进度/播放回调仍走房主的
+/// 那几个口，客人那边只读。
+class _RoomFullscreenPage extends StatefulWidget {
+  const _RoomFullscreenPage({
+    required this.controller,
+    required this.title,
+    required this.canControl,
+    required this.onTogglePlay,
+    required this.onSeek,
+    this.muted = false,
+  });
+
+  final VideoPlayerController controller;
+  final String title;
+  final bool canControl;
+  final VoidCallback onTogglePlay;
+  final void Function(Duration position) onSeek;
+  final bool muted;
+
+  @override
+  State<_RoomFullscreenPage> createState() => _RoomFullscreenPageState();
+}
+
+class _RoomFullscreenPageState extends State<_RoomFullscreenPage> {
+  bool _chromeVisible = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _chromeVisible = !_chromeVisible),
+        child: SafeArea(
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: widget.controller,
+                  builder: (context, value, _) {
+                    if (!value.isInitialized) {
+                      return const Center(
+                        child: Text(
+                          '画面加载中…',
+                          style: TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                      );
+                    }
+                    return Center(
+                      child: AspectRatio(
+                        aspectRatio: value.aspectRatio,
+                        child: VideoPlayer(widget.controller),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (_chromeVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: <Color>[Color(0xB3000000), Colors.transparent],
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        IconButton(
+                          tooltip: '退出全屏',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(
+                            Icons.fullscreen_exit_rounded,
+                            color: Colors.white,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        if (widget.muted)
+                          const Padding(
+                            padding: EdgeInsets.only(right: 10),
+                            child: Icon(
+                              Icons.volume_off_rounded,
+                              size: 16,
+                              color: Colors.white54,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (_chromeVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: <Color>[Color(0xCC000000), Colors.transparent],
+                      ),
+                    ),
+                    child: ValueListenableBuilder<VideoPlayerValue>(
+                      valueListenable: widget.controller,
+                      builder: (context, value, _) {
+                        final duration = value.duration;
+                        final maxMs = duration.inMilliseconds <= 0
+                            ? 1.0
+                            : duration.inMilliseconds.toDouble();
+                        return Row(
+                          children: <Widget>[
+                            IconButton(
+                              onPressed: widget.canControl
+                                  ? widget.onTogglePlay
+                                  : null,
+                              icon: Icon(
+                                value.isPlaying
+                                    ? Icons.pause
+                                    : Icons.play_arrow,
+                                color: widget.canControl
+                                    ? Colors.white
+                                    : Colors.white38,
+                              ),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: value.position.inMilliseconds
+                                    .clamp(0, maxMs.toInt())
+                                    .toDouble(),
+                                max: maxMs,
+                                activeColor: const Color(0xFFB14BFF),
+                                inactiveColor: Colors.white24,
+                                onChanged: widget.canControl
+                                    ? (v) => widget.onSeek(
+                                        Duration(milliseconds: v.round()),
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            Text(
+                              '${_WatchRoomPageState._fmt(value.position)} / '
+                              '${_WatchRoomPageState._fmt(duration)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
