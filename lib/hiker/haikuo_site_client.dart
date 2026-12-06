@@ -8,6 +8,7 @@ import '../services/drama_playback.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
 import '../services/js_bridge.dart';
+import '../services/local_media_proxy.dart';
 import '../services/xbpq_content.dart';
 import 'haikuo_js_prelude.dart';
 import 'haikuo_program.dart';
@@ -460,6 +461,30 @@ const defaultHaikuoPlayUa =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+/// saveFile 文件按扩展名给内容类型：与运行页 `_savedFileContentType`
+/// 同表（m3u8 给播放器、字幕/文本给文本、图片给图片），另补视频/
+/// 音频常见后缀，其余按字节流。
+String haikuoSavedFileMime(String name) {
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.m3u8')) return 'application/vnd.apple.mpegurl';
+  if (lower.endsWith('.json')) return 'application/json';
+  if (lower.endsWith('.srt') ||
+      lower.endsWith('.vtt') ||
+      lower.endsWith('.txt') ||
+      lower.endsWith('.lrc')) {
+    return 'text/plain';
+  }
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.ts')) return 'video/mp2t';
+  if (lower.endsWith('.mp3')) return 'audio/mpeg';
+  if (lower.endsWith('.m4a')) return 'audio/mp4';
+  return 'application/octet-stream';
+}
+
 /// 是不是媒体直链（路径段以常见媒体扩展名结尾，查询/标记前判定）。
 bool haikuoIsMediaUrl(String url) {
   var u = url.trim();
@@ -889,6 +914,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     HaikuoEvalFn? evalFn,
     HaikuoVarsStore? varsStore,
     String? cryptoFactorySource,
+    this._filesRoot,
   }) : _evalFn = evalFn ?? _defaultHaikuoEval,
        _varsStore = varsStore ?? HaikuoVarsStore(),
        _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource();
@@ -898,6 +924,16 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   final HaikuoEvalFn _evalFn;
   final HaikuoVarsStore _varsStore;
   final String _cryptoFactorySource;
+
+  /// saveFile 家族的落盘根（海阔存储根，与运行页 HaikuoSavedFiles
+  /// 同一个落点）；为空时只走本实例内存表（测试/无存储环境），
+  /// 同一客户端内的存→播链照样成立，跨实例不持久。
+  final Directory? _filesRoot;
+
+  /// 本实例已收走的 saveFile 内容（键→字节）：信封文件操作的第
+  /// 一落点，取址判定先查它、再查落盘（落盘是异步的，同一轮取址
+  /// 链里刚存的文件必须立即可见）。
+  final Map<String, Uint8List> _savedFileMemory = {};
 
   /// 详情缓存：同一客户端实例内 detail 只跑一次（详情页的目录与
   /// 简介加载器共用，与 openDramaSiteItem 的缓存口径一致）。
@@ -910,6 +946,101 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 分类 id -> 那次点击要跑的代码。选分类时原样重放一遍。
   final Map<String, ({String code, String base})> _navTaps = {};
   int _navTapSeq = 0;
+
+  /// 落盘文件注入快照（文件批）：小文件带内容、大文件只有名字。
+  /// 内容上限单件 256KB、总量 1MB——cookie/令牌/本地化清单都在
+  /// 这个量级；真有大件只登记名字（fileExist 准、readFile 回空，
+  /// 与运行页读不到文件时同口径）。内存表里的新存优先于落盘。
+  Future<({Map<String, String> contents, List<String> names})>
+  _savedFilesSeed() async {
+    final contents = <String, String>{
+      for (final e in _savedFileMemory.entries)
+        e.key: utf8.decode(e.value, allowMalformed: true),
+    };
+    final names = <String>{..._savedFileMemory.keys};
+    final root = _filesRoot;
+    if (root != null) {
+      var total = contents.values.fold(0, (sum, s) => sum + s.length);
+      for (final name in await HaikuoSavedFiles.listSavedFileNames(root)) {
+        if (!names.add(name)) continue;
+        if (total >= 1024 * 1024) continue;
+        final bytes = await HaikuoSavedFiles.readSavedFile(root, name);
+        if (bytes == null || bytes.length > 256 * 1024) continue;
+        total += bytes.length;
+        contents[name] = utf8.decode(bytes, allowMalformed: true);
+      }
+    }
+    return (contents: contents, names: names.toList()..sort());
+  }
+
+  /// saveFile 相对路径键校验（承接面补齐批）：垫片规范化后的键
+  /// 保留子路径（cache/xx.m3u8、rules/xx.txt、data/xx），信封来自
+  /// 求值、落盘前再防一手——段非空、无 '.'/'..'、无反斜杠。
+  static bool _isSavedFileKey(String name) {
+    if (name.isEmpty || name.contains('\\')) return false;
+    for (final seg in name.split('/')) {
+      if (seg.isEmpty || seg == '.' || seg == '..') return false;
+    }
+    return true;
+  }
+
+  /// 收走信封里的文件操作（saveFile/deleteFile 的 Dart 侧落点）：
+  /// 先记本实例内存表（同一轮取址链立即可见），再落盘到与运行页
+  /// 共用的 saved_files（跨求值/跨实例靠它＋注入快照接续）。
+  /// 内存键保留子路径（与垫片规范化键一致）；落盘层
+  /// HaikuoSavedFiles 内部仍按 basename 找文件，两路各自自洽。
+  Future<void> _applyEnvelopeFiles(Map<String, dynamic> envelope) async {
+    final ops = envelope['files'];
+    if (ops is! List) return;
+    for (final op in ops) {
+      if (op is! Map) continue;
+      final name = '${op['name'] ?? ''}';
+      if (!_isSavedFileKey(name)) continue;
+      final root = _filesRoot;
+      if (op['op'] == 'delete') {
+        _savedFileMemory.remove(name);
+        if (root != null) await HaikuoSavedFiles.deleteSavedFile(root, name);
+      } else {
+        final bytes = Uint8List.fromList(utf8.encode('${op['content'] ?? ''}'));
+        _savedFileMemory[name] = bytes;
+        if (root != null) {
+          await HaikuoSavedFiles.writeSavedFile(root, name, bytes);
+        }
+      }
+    }
+  }
+
+  /// 按名读 saveFile 文件：内存表优先（全路径键→basename 键两级，
+  /// 兼容跨形态引用），落盘兜底（命中回填内存）。
+  Future<Uint8List?> _readSavedFile(String name) async {
+    var hit = _savedFileMemory[name];
+    if (hit == null && name.contains('/')) {
+      hit = _savedFileMemory[name.split('/').last];
+    }
+    if (hit != null) return hit;
+    final root = _filesRoot;
+    if (root == null) return null;
+    final bytes = await HaikuoSavedFiles.readSavedFile(root, name);
+    if (bytes != null) _savedFileMemory[name] = bytes;
+    return bytes;
+  }
+
+  /// 把 saveFile 文件经本地媒体代理出给播放器：与运行页 /__files/
+  /// 同口径（本地 http 地址、尾巴带文件名，播放器凭后缀认流
+  /// 类型）。本地代理被用户关掉时 registerHandler 抛中文
+  /// StateError，原样往上抛、不静默假播。
+  Future<String> _serveSavedFile(String name, Uint8List bytes) async {
+    final base = await LocalMediaProxy.instance.registerHandler(
+      handler: (uri) async => LocalProxyResponse(
+        status: 200,
+        mime: haikuoSavedFileMime(name),
+        body: bytes,
+      ),
+    );
+    // 地址尾巴只带 basename：子路径键（cache/xx.m3u8）的斜杠不进
+    // URL，播放器凭尾巴后缀判类型、代理按 handler 出字节。
+    return '$base/${Uri.encodeComponent(name.split('/').last)}';
+  }
 
   Future<Map<String, dynamic>> _runScript({
     required String script,
@@ -925,6 +1056,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     int timeoutMs = 30000,
   }) async {
     final vars = await _varsStore.read();
+    final seed = await _savedFilesSeed();
     final assembled = buildHaikuoEvalScript(
       cryptoFactorySource: _cryptoFactorySource,
       vars: vars,
@@ -942,6 +1074,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       area: area,
       year: year,
       sort: sort,
+      savedFiles: seed.contents,
+      savedFileNames: seed.names,
     );
     dynamic result;
     try {
@@ -980,6 +1114,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         for (final e in newVars.entries) '${e.key}': e.value,
       });
     }
+    // saveFile/deleteFile 的信封回传（文件批补）：落盘＋记内存表，
+    // 后续求值靠注入快照读回、取址判定靠 hiker://files/ 解析。
+    await _applyEnvelopeFiles(envelope);
     // setError/toast 的信封回传（文档对齐批补）：规则主动报错且
     // 没有产出任何条目/lazy 时，把规则的话当失败原因抛出，不再
     // 吞成「没有数据」；toast 只记日志（壳内无全局 toast 通道）。
@@ -1648,6 +1785,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         throw StateError('该集是选择器解析，壳内暂不支持');
       }
       final vars = await _varsStore.read();
+      final seed = await _savedFilesSeed();
       final assembled = buildHaikuoEvalScript(
         cryptoFactorySource: _cryptoFactorySource,
         vars: vars,
@@ -1660,6 +1798,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         lazyCode: code,
         lazyInput: base,
         pages: rule.pages,
+        savedFiles: seed.contents,
+        savedFileNames: seed.names,
       );
       dynamic result;
       try {
@@ -1676,6 +1816,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           for (final e in newVars.entries) '${e.key}': e.value,
         });
       }
+      // lazy 里 saveFile 的文件先落点，再递归解析返回值——返回值
+      // 常正是 getPath 的 hiker://files/ 址，落点慢一步就解析不到。
+      await _applyEnvelopeFiles(envelope);
       final lazy = envelope['lazy'];
       if (lazy is Map) {
         final urls = lazy['urls'];
@@ -1697,12 +1840,40 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           subs: next.subs,
         );
       }
+      // 无返回值但规则 toast 了：原版归一成 toast://<文案> 交
+      // 原生侧出提示，这里同口径把文案当失败原因抛出。
+      final lazyToasts = envelope['toasts'];
+      if (lazyToasts is List && lazyToasts.isNotEmpty) {
+        throw StateError('${lazyToasts.first}');
+      }
       throw StateError('播放解析没有返回地址');
     }
 
     if (raw.startsWith('hiker://lazy#')) {
       // 一期 WebView 内存 lazyMap 的产物：离开运行页无从解析。
       throw StateError('该集链接只在规则原页面里有效');
+    }
+    if (raw.startsWith('hiker://files/')) {
+      // saveFile 本地化文件的取址（文件批补）：规则把处理好的
+      // 清单/文件以 getPath 的 hiker://files/<名> 交回来（cacheM3u8
+      // 形态尾巴还带 ##原址，一并摘掉），壳按名取落盘字节、经
+      // 本地代理出给播放器。此前原生路没有这一支：地址会被当成
+      // 普通媒体址原样塞给播放器、必然播不了。
+      var name = raw.substring('hiker://files/'.length);
+      final hashAt = name.indexOf('#');
+      if (hashAt >= 0) name = name.substring(0, hashAt);
+      // 垫片规范化后键保留子路径：整段相对路径作键（内存全路径
+      // 键优先、落盘层按 basename 兜底，见 _readSavedFile）。
+      final key = Uri.decodeComponent(name).trim();
+      if (!_isSavedFileKey(key)) {
+        throw StateError('该集链接无法解析播放');
+      }
+      final bytes = await _readSavedFile(key);
+      if (bytes == null) {
+        throw StateError('规则存下的本地文件找不到了：$key');
+      }
+      final served = await _serveSavedFile(key, bytes);
+      return DramaPlaySource(url: served, headers: headers);
     }
     // 页面旗标（`#isVideo=true#`、`#immersiveTheme#`、`#m3u8#` 等）只是
     // 渲染提示，不属于地址本身。原样交给播放器会把直链读坏（取流层
@@ -1817,16 +1988,23 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
   if (program == null) return null;
 
   var varsStore = _haikuoVarsStores[program.id];
+  Directory? storeRoot;
   if (varsStore == null) {
     File? varsFile;
     try {
-      final root = await store.root;
-      varsFile = File('${root.path}/site_vars/${program.id}.json');
+      storeRoot = await store.root;
+      varsFile = File('${storeRoot.path}/site_vars/${program.id}.json');
     } catch (_) {
       varsFile = null;
     }
     varsStore = HaikuoVarsStore(file: varsFile);
     _haikuoVarsStores[program.id] = varsStore;
+  } else {
+    try {
+      storeRoot = await store.root;
+    } catch (_) {
+      storeRoot = null;
+    }
   }
   if (program.ruleType == 'hghubX') {
     final manifest = HghubxManifest.tryParse(program);
@@ -1845,6 +2023,7 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
     rule: rule,
     evalFn: evalFn,
     varsStore: varsStore,
+    filesRoot: storeRoot,
   );
 }
 

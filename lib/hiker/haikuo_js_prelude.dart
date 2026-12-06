@@ -1969,6 +1969,11 @@ String buildHaikuoEvalScript({
   String area = '',
   String year = '',
   String sort = '',
+  // 文件批：落盘文件的注入快照（saveFile 家族的跨求值读面）：
+  // 小文件带内容进 __HK_FILES_SEED、大文件只有名字进
+  // __HK_FILE_NAMES_SEED（fileExist 准、readFile 回空）。
+  Map<String, String> savedFiles = const {},
+  List<String> savedFileNames = const [],
   // 逆向 LeeHikeView 那套运行时里的 DOM 层（DOM.js + HTMLParser.js）：
   // 只有规则自己 new DOMParser() 时才由调用方传进来，没用到就是空串。
   String runtimeSource = '',
@@ -1977,6 +1982,8 @@ String buildHaikuoEvalScript({
     ..writeln('var __HK_NATIVE = { setResult: setResult, fetch: fetch, '
         'request: request, pdfa: pdfa, pdfh: pdfh, pd: pd };')
     ..writeln('var __HK_VARS = ${jsonEncode(vars)};')
+    ..writeln('var __HK_FILES_SEED = ${jsonEncode(savedFiles)};')
+    ..writeln('var __HK_FILE_NAMES_SEED = ${jsonEncode(savedFileNames)};')
     ..writeln('var __HK_UA = ${jsonEncode(ua)};')
     ..writeln('var __HK_CTX = { cls: ${jsonEncode(cls)}, '
         'page: $page, keyword: ${jsonEncode(keyword)}, '
@@ -2006,9 +2013,14 @@ String buildHaikuoEvalScript({
       ..writeln('var input = ${jsonEncode(lazyInput)};')
       ..writeln('var __HK_LAZY_SET = false;')
       ..writeln('var __HK_LAZY_VALUE = undefined;')
+      ..writeln('var __HK_INPUT0 = input;')
       ..writeln('try { __HK_LAZY_VALUE = (0, eval)(${jsonEncode(lazyCode)}); '
           '__HK_LAZY_SET = true; } catch (e) { '
-          'throw new Error("lazy 解析失败：" + e); }');
+          'throw new Error("lazy 解析失败：" + e); }')
+      // 原版 lazy 归一：无返回值但 input 被改写时，新 input
+      // 即地址（文件批按深挖报告第六节补齐）。
+      ..writeln('if (__HK_LAZY_VALUE === undefined && '
+          'input !== __HK_INPUT0) __HK_LAZY_VALUE = input;');
   } else {
     // 主代码包一层 try/catch：原版宿主里 setResult 是即时交付——
     // 规则先出条目、尾巴再抛错（典型：详情代码末尾调模板 autoPage
@@ -2032,6 +2044,7 @@ String buildHaikuoEvalScript({
   if (typeof __HK_LAZY_SET !== 'undefined' && __HK_LAZY_SET) env.lazy = __HK_LAZY_VALUE;
   if (typeof __HK_ERROR !== 'undefined' && __HK_ERROR) env.error = __HK_ERROR;
   if (typeof __HK_TOASTS !== 'undefined' && __HK_TOASTS && __HK_TOASTS.length) env.toasts = __HK_TOASTS;
+  if (typeof __HK_FILE_OPS !== 'undefined' && __HK_FILE_OPS && __HK_FILE_OPS.length) env.files = __HK_FILE_OPS;
   __HK_NATIVE.setResult(env);
 })();''');
   return buffer.toString();

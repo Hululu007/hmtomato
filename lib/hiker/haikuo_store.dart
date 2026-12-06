@@ -1151,6 +1151,21 @@ abstract final class HaikuoSavedFiles {
     }
   }
 
+  static Future<List<String>> listSavedFileNames(Directory root) async {
+    final dir = Directory(p.join(root.path, _dirName));
+    try {
+      if (!await dir.exists()) return const [];
+      final names = <String>[];
+      await for (final entity in dir.list()) {
+        if (entity is File) names.add(p.basename(entity.path));
+      }
+      names.sort();
+      return names;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<void> deleteSavedFile(Directory root, String fileName) async {
     final base = _safeBaseName(fileName);
     if (base == null) return;
