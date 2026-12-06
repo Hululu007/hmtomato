@@ -190,26 +190,20 @@ void main() {
       expect(rule.classes, isEmpty, reason: '顶层 class_name/class_url 全空');
     });
 
-    test('能力探针：pages 子页框架——壳内五面不接、回落运行页', () {
-      expect(haikuoShellBlockReason(_xingsebaProgram()), contains('子页框架'));
+    test('形态说明：pages 子页框架——三期零回落起进壳原生打开、不回落运行页', () {
+      expect(haikuoFormNote(_xingsebaProgram()), contains('子页框架'));
     });
 
-    test('仓库工厂：clientFor 出 null（此规则根本不进 HaikuoSiteContentClient）', () async {
+    test('仓库工厂：三期零回落——clientFor 出客户端（子页框架也进壳）', () async {
       final rootDir = await Directory.systemTemp.createTemp('hk_samecheck');
       addTearDown(() => rootDir.delete(recursive: true));
       final store = HaikuoStore(rootOverride: rootDir);
       final result = await store.addAll([_xingsebaProgram()]);
       expect(result.added, hasLength(1));
       final siteId = hikerSiteIdOf(result.added.single);
-      expect(
-        await haikuoClientForSiteId(siteId, store: store),
-        isNull,
-        reason: '现行版此规则走一期运行页，DS 两症状无从在壳内网格发生',
-      );
-      expect(
-        await haikuoShellBlockReasonForSiteId(siteId, store: store),
-        contains('子页框架'),
-      );
+      final client = await haikuoClientForSiteId(siteId, store: store);
+      expect(client, isNotNull);
+      expect(client, isA<HaikuoSiteContentClient>());
     });
   });
 

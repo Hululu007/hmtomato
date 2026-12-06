@@ -149,7 +149,7 @@ void main() {
       final program = _fixtureProgram();
       expect(program.ruleType, 'hghubX');
       expect(program.name, '黄果短剧');
-      expect(haikuoShellBlockReason(program), isNull);
+      expect(hghubxShellBlockReason(program), isNull);
 
       final manifest = HghubxManifest.tryParse(program);
       expect(manifest, isNotNull);
@@ -176,7 +176,7 @@ void main() {
       });
       final program = HaikuoCodec.parseText(text).single;
       expect(program.ruleType, 'hghubX');
-      expect(haikuoShellBlockReason(program), contains('没有影视浏览能力'));
+      expect(hghubxShellBlockReason(program), contains('没有影视浏览能力'));
     });
   });
 
@@ -188,13 +188,6 @@ void main() {
       final program = _fixtureProgram();
       await store.addAll([program]);
       final fake = _stockedEval();
-      expect(
-        await haikuoShellBlockReasonForSiteId(
-          hikerSiteIdOf(program),
-          store: store,
-        ),
-        isNull,
-      );
       final client = await haikuoClientForSiteId(
         hikerSiteIdOf(program),
         store: store,

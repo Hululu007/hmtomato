@@ -130,28 +130,30 @@ HaikuoSiteContentClient _client(_FakeEval fake) {
 }
 
 void main() {
-  group('能力探针：可映射与兜底', () {
-    test('红果式声明规则可壳内一体化（探针回 null）', () {
-      expect(haikuoShellBlockReason(_fixtureProgram()), isNull);
+  group('零回落：全形态都进壳（探针已删）', () {
+    test('红果式 JS 规则：形态判定为 JS 驱动型', () {
+      final rule = HaikuoRuleData.tryParse(_fixtureProgram())!;
+      expect(rule.findRuleIsJs, isTrue);
+      expect(haikuoFormNote(_fixtureProgram()), contains('JS 驱动型'));
     });
 
-    test('选择器链 find_rule 映射不了：回中文原因', () {
+    test('选择器链 find_rule：三期走声明式求值，不再挡回', () {
       final json = jsonDecode(_fixtureJson()) as Map<String, dynamic>;
       json['find_rule'] = r'$.list&&$.item';
       final program = HaikuoCodec.parseText(jsonEncode(json)).single;
-      final reason = haikuoShellBlockReason(program);
-      expect(reason, isNotNull);
-      expect(reason, contains('选择器'));
+      final rule = HaikuoRuleData.tryParse(program)!;
+      expect(rule.findRuleIsSelector, isTrue);
+      expect(haikuoFormNote(program), contains('选择器链'));
     });
 
-    test('非影视类型映射不了', () {
+    test('非影视类型：站点照常打开，只标形态', () {
       final json = jsonDecode(_fixtureJson()) as Map<String, dynamic>;
       json['type'] = 'novel';
       final program = HaikuoCodec.parseText(jsonEncode(json)).single;
-      expect(haikuoShellBlockReason(program), contains('不是影视类'));
+      expect(haikuoFormNote(program), contains('非影视类型'));
     });
 
-    test('pages 小程序型映射不了', () {
+    test('pages 小程序型：入口页摊平为数据面', () {
       final rawJson = jsonEncode({
         'title': '小程序型',
         'type': 'video',
@@ -164,10 +166,12 @@ void main() {
         name: '小程序型',
         rawJson: rawJson,
       );
-      expect(haikuoShellBlockReason(program), contains('pages'));
+      final rule = HaikuoRuleData.tryParse(program)!;
+      expect(rule.isPagesForm, isTrue);
+      expect(haikuoFormNote(program), contains('小程序型'));
     });
 
-    test('子页框架型：入口委托子页 → 路由运行页（不判死）', () {
+    test('子页框架型：入口委托子页 → \$.require 本地子页执行', () {
       // 瓜子影视样本的形态：薄委托入口 + pages 子页引擎。
       final rawJson = jsonEncode({
         'title': '子页框架型',
@@ -191,19 +195,21 @@ void main() {
         name: '子页框架型',
         rawJson: rawJson,
       );
-      expect(haikuoShellBlockReason(program), contains('子页框架'));
+      final rule = HaikuoRuleData.tryParse(program)!;
+      expect(rule.pages.keys, containsAll(['gz', 'uir']));
+      expect(haikuoFormNote(program), contains('子页框架'));
     });
 
-    test('类型标记不标准：放宽放行、不在选站处判死', () {
+    test('类型标记不标准：照常打开、不在选站处判死', () {
       final json = jsonDecode(_fixtureJson()) as Map<String, dynamic>;
       json['type'] = 'video-plus';
       final program = HaikuoCodec.parseText(jsonEncode(json)).single;
-      expect(haikuoShellBlockReason(program), isNull);
+      expect(haikuoFormNote(program), contains('JS 驱动型'));
     });
   });
 
   group('瓜子影视真样本（技能包写法，报告 §13）', () {
-    test('导入入列、探针路由运行页、插件区可见', () async {
+    test('导入入列、三期出客户端、插件区可见', () async {
       final text = File(
         'test/fixtures/hiker_guazi_sample.json',
       ).readAsStringSync();
@@ -211,7 +217,7 @@ void main() {
       expect(programs, hasLength(1));
       final program = programs.single;
       expect(program.name, '瓜子影视');
-      expect(haikuoShellBlockReason(program), contains('子页框架'));
+      expect(haikuoFormNote(program), contains('子页框架'));
 
       final rootDir = await Directory.systemTemp.createTemp('hk2_guazi');
       addTearDown(() => rootDir.delete(recursive: true));
@@ -220,9 +226,11 @@ void main() {
       expect(result.added, hasLength(1));
       final entries = await hikerPluginZoneEntries(store: store);
       expect(entries.map((e) => e.name), contains('瓜子影视'));
+      // 三期零回落：子页框架型也出客户端（入口经 $.require 本地
+      // 子页执行），不再回 null 挡回运行页。
       expect(
         await haikuoClientForSiteId(hikerSiteIdOf(program), store: store),
-        isNull,
+        isNotNull,
       );
     });
   });
@@ -344,7 +352,9 @@ void main() {
       expect(programs.single.version, '1.2.1');
       expect(programs.single.ruleType, 'hghubX');
       expect(programs.single.script, contains('module.exports'));
-      expect(haikuoShellBlockReason(programs.single), isNull);
+
+      expect(haikuoFormNote(programs.single), contains('HGhubX'));
+
     });
   });
 
@@ -361,7 +371,7 @@ void main() {
       if (rootDir.existsSync()) rootDir.deleteSync(recursive: true);
     });
 
-    test('可映射规则：clientForSiteId 出客户端、壳内站名单含它', () async {
+    test('JS 规则：clientForSiteId 出客户端、壳内站名单含它', () async {
       final result = await store.importText(_fixtureJson());
       final siteId = hikerSiteIdOf(result.added.single);
       final client = await haikuoClientForSiteId(
@@ -373,11 +383,9 @@ void main() {
       expect(await client!.categories(), hasLength(3));
       expect(await hikerShellSiteIds(store: store), contains(siteId));
       expect(await isHikerShellSiteId(siteId, store: store), isTrue);
-      expect(await haikuoShellBlockReasonForSiteId(siteId, store: store),
-          isNull);
     });
 
-    test('映射不了的规则：客户端回 null、名单不含、探针给原因', () async {
+    test('选择器链规则：三期同样出客户端、名单含它', () async {
       final json = jsonDecode(_fixtureJson()) as Map<String, dynamic>;
       json['title'] = '选择器站';
       json['find_rule'] = r'$.list&&$.item';
@@ -385,14 +393,10 @@ void main() {
       final siteId = hikerSiteIdOf(result.added.single);
       expect(
         await haikuoClientForSiteId(siteId, store: store),
-        isNull,
+        isNotNull,
       );
-      expect(await hikerShellSiteIds(store: store), isNot(contains(siteId)));
-      expect(await isHikerShellSiteId(siteId, store: store), isFalse);
-      expect(
-        await haikuoShellBlockReasonForSiteId(siteId, store: store),
-        contains('选择器'),
-      );
+      expect(await hikerShellSiteIds(store: store), contains(siteId));
+      expect(await isHikerShellSiteId(siteId, store: store), isTrue);
     });
   });
 

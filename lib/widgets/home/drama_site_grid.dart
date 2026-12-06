@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../hiker/haikuo_site_client.dart';
 import '../../models/media_item.dart';
 import '../../services/backend_transport.dart';
 import '../../services/drama_site_content.dart';
@@ -136,6 +137,12 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
     if (xbpq != null && _filters.isNotEmpty) {
       return xbpq.catalogFiltered(categoryId, page, _filters);
     }
+    // 海阔规则站（三期）：筛选与二级分类的选择同样回灌规则
+    // 请求，与 XBPQ 站共用这套筛选行。
+    final haikuo = _haikuoOf(client);
+    if (haikuo != null && _filters.isNotEmpty) {
+      return haikuo.catalogFiltered(categoryId, page, _filters);
+    }
     return client.catalog(categoryId, page);
   }
 
@@ -144,6 +151,11 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
   XbpqContentClient? _xbpqOf(DramaSiteContentClient client) {
     final raw = unwrapSiteClient(client);
     return raw is XbpqContentClient ? raw : null;
+  }
+
+  HaikuoSiteContentClient? _haikuoOf(DramaSiteContentClient client) {
+    final raw = unwrapSiteClient(client);
+    return raw is HaikuoSiteContentClient ? raw : null;
   }
 
   Widget _filterBar() {
@@ -285,6 +297,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
       _prefetchedForPage = 0;
       _filterGroups =
           _xbpqOf(client)?.filterGroups(widget.categoryId) ??
+          _haikuoOf(client)?.filterGroups(widget.categoryId) ??
           <XbpqFilterGroup>[];
     });
     try {
