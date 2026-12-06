@@ -82,7 +82,7 @@ static int ensure_capacity(int16_t **buf, size_t *capacity, size_t frames,
     return 0;
 }
 
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeCreateChain(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeCreateChain(
     JNIEnv *env, jclass clazz, jint sample_rate, jint channels, jdouble tempo,
     jint target_rate) {
     (void)env;
@@ -115,7 +115,7 @@ fail:
     return 0;
 }
 
-JNIEXPORT void JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeDestroy(
+JNIEXPORT void JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeDestroy(
     JNIEnv *env, jclass clazz, jint handle) {
     (void)env;
     (void)clazz;
@@ -127,7 +127,7 @@ JNIEXPORT void JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeDestr
     destroy_chain(chain);
 }
 
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeSetTempo(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeSetTempo(
     JNIEnv *env, jclass clazz, jint handle, jdouble tempo) {
     (void)env;
     (void)clazz;
@@ -136,7 +136,7 @@ JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeSetTe
     return sp_atempo_set_tempo(chain->atempo, tempo);
 }
 
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeWindow(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeWindow(
     JNIEnv *env, jclass clazz, jint handle) {
     (void)env;
     (void)clazz;
@@ -145,7 +145,7 @@ JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeWindo
     return sp_atempo_window(chain->atempo);
 }
 
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeOutputBound(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeOutputBound(
     JNIEnv *env, jclass clazz, jint handle, jint input_bytes) {
     (void)env;
     (void)clazz;
@@ -199,7 +199,7 @@ static int drain_pending(Chain *chain, jbyte *dst, size_t capacity, size_t *writ
 }
 
 /* Packed unsigned16 byte counts; exactly -1 is the error sentinel. */
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeProcess(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeProcess(
     JNIEnv *env, jclass clazz, jint handle, jbyteArray src, jbyteArray dst) {
     (void)clazz;
     Chain *chain = get_handle(handle);
@@ -244,7 +244,7 @@ JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeProce
     return (jint)(uint32_t)(((uint32_t)written << 16) | (uint32_t)consumed);
 }
 
-JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeFlush(
+JNIEXPORT jint JNICALL Java_com_hongmeng_fanqie_SpeechTempo_nativeFlush(
     JNIEnv *env, jclass clazz, jint handle, jbyteArray dst) {
     (void)clazz;
     Chain *chain = get_handle(handle);
@@ -316,26 +316,29 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     }
     static const JNINativeMethod methods[] = {
         {"nativeCreateChain", "(IIDI)I",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeCreateChain},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeCreateChain},
         {"nativeDestroy", "(I)V",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeDestroy},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeDestroy},
         {"nativeSetTempo", "(ID)I",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeSetTempo},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeSetTempo},
         {"nativeWindow", "(I)I",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeWindow},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeWindow},
         {"nativeProcess", "(I[B[B)I",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeProcess},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeProcess},
         {"nativeFlush", "(I[B)I",
-         (void *)Java_com_hongmeng_fanqie_SpeechTempoProcessor_nativeFlush},
+         (void *)Java_com_hongmeng_fanqie_SpeechTempo_nativeFlush},
     };
-    /* 类名以 Kotlin 侧真实声明为准：本 App 是
-       com.hongmeng.fanqie.SpeechTempoProcessor（不是 SpeechTempo）。
-       原来按 SpeechTempo 找类、按 SpeechTempo 起符号名，两边都对不上，
-       倍速链一建就 UnsatisfiedLinkError——听书里「倍速一变就没声」。
-       后两个是其它同源 App（凡人影视/凡人修仙）的包名，两种类名都留，
+    /* 类名以 Kotlin 侧真实声明为准（2026-12-06 双修复对账裁定）：
+       六个 external 声明在 SpeechTempoProcessor.kt 第 274 行起的
+       internal object SpeechTempo 里，绑定类是
+       com.hongmeng.fanqie.SpeechTempo；同文件的 class
+       SpeechTempoProcessor 只是 Media3 处理器调用方、零 external。
+       f734e6a 曾误按 SpeechTempoProcessor 对位（符号＋候选表），
+       注册与按名查找双双落空、倍速链真机仍死，本笔改回 SpeechTempo。
+       后面是其它同源 App（凡人影视/凡人修仙）的包名，两种类名都留，
        它们的壳类叫哪个都对得上。 */
     static const char *const k_names[] = {
-        "com/hongmeng/fanqie/SpeechTempoProcessor",
+        "com/hongmeng/fanqie/SpeechTempo",
         "com/fanren/yingshi/SpeechTempoProcessor",
         "com/fanren/yingshi/SpeechTempo",
         "com/fanrenxiuxianguanyingchuan/SpeechTempoProcessor",
