@@ -1475,7 +1475,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         cls: '',
         keyword: query,
       );
-    } else if (rule.searchFind.isNotEmpty) {
+    } else if (rule.searchFind.isNotEmpty && rule.searchFind.trim() != '*') {
+      // searchFind 为 '*' 的官方语义是「搜索同列表」：不走声明式
+      // '*'（恒空），回落 find_rule（文档对齐批补）。
       envelope = await _runScript(
         script:
             '__hkRunDeclarative(${jsonEncode(rule.searchFind)}, "search")',
