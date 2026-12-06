@@ -1383,6 +1383,22 @@ var java = {
   },
   lang: {
     Byte: { TYPE: 'byte' },
+    Thread: {
+      // sleep（承接面补齐批）：他家是虚拟 sleep——走挂起通道，
+      // 每睡一段把当前列表快照成一帧做渐进渲染，本轮 lazy 禁用
+      // （调用即抛错）。我方 QuickJS 同步求值没有 frames 机制，
+      // 取最接近的无害实现：只校验参数（非负整数毫秒，与他家同
+      // 口径抛错）、不真睡、不产帧。倒计时类规则靠 sleep＋
+      // updateItem 组合，中间帧不渲染、最终态由 updateItem 落到
+      // 结果行；lazy 内他家抛错而我方空转，方向更宽容（差异
+      // 登记在报告）。
+      sleep: function (milliseconds) {
+        var n = Number(milliseconds);
+        if (!isFinite(n) || Math.floor(n) !== n || n < 0) {
+          throw new Error('Thread.sleep 参数须为非负整数毫秒');
+        }
+      }
+    },
     reflect: {
       Array: {
         newInstance: function (type, n) {
