@@ -774,12 +774,61 @@ if (typeof window.atob !== 'function') {
 }
 
 // ---------- $ 工具箱（常用子集） ----------
-var $ = function (selector, headers) {
+// select/input/b64（承接面补齐批，按他家 worker 源码 dollar 口径
+// 补）：$(值, 提示, 标题, 选中序) 四参——select 的值是选项数组、
+// input 的第二参是输入提示；两者都只把回调序列化进协议串
+// （select://{options,title,selectedIndex,js}、
+// input://{value,hint,js}），点按时由壳出对话框再回放回调（运行
+// 页路已有对话框承接）。b64 是链上开关：开了之后 rule/lazyRule
+// 的回调改走 eval(base64Decode("…")) 包装。
+var $ = function (selector, headers, title, selectedIndex) {
   var base = typeof selector === 'string' ? selector : '';
+  var b64Quote = null;
   var chain = Object.create($);
-  chain.rule = function (fn) { return base + '@rule=.js:(' + String(fn) + ')()'; };
+  function invoke(fn, rest) {
+    return '(' + String(fn) + ')(' +
+        rest.map(__hkSerializeArg).join(',') + ')';
+  }
+  chain.b64 = function (q) {
+    b64Quote = b64Quote ? null : (q === "'" ? "'" : '"');
+    return chain;
+  };
+  chain.rule = function (fn) {
+    var rest = Array.prototype.slice.call(arguments, 1);
+    var code = invoke(fn, rest);
+    if (b64Quote) {
+      code = 'eval(base64Decode(' + b64Quote + __hkB64Encode(code) +
+          b64Quote + '))';
+    }
+    return base + '@rule=.js:' + code;
+  };
   chain.lazyRule = function (fn) {
-    return __hkRegisterLazy(fn, Array.prototype.slice.call(arguments, 1), base);
+    var rest = Array.prototype.slice.call(arguments, 1);
+    if (!b64Quote) return __hkRegisterLazy(fn, rest, base);
+    var list = rest.slice();
+    if (!list.length) list.push(base);
+    else if (list[0] === undefined) list[0] = base;
+    var code = '(' + String(fn) + ')(' +
+        list.map(__hkSerializeArg).join(',') + ')';
+    return base + '@lazyRule=.js:eval(base64Decode(' + b64Quote +
+        __hkB64Encode(code) + b64Quote + '))';
+  };
+  chain.select = function (fn) {
+    var rest = Array.prototype.slice.call(arguments, 1);
+    return 'select://' + JSON.stringify({
+      options: Array.isArray(selector) ? selector : [],
+      title: title,
+      selectedIndex: selectedIndex,
+      js: invoke(fn, rest)
+    });
+  };
+  chain.input = function (fn) {
+    var rest = Array.prototype.slice.call(arguments, 1);
+    return 'input://' + JSON.stringify({
+      value: selector,
+      hint: headers,
+      js: invoke(fn, rest)
+    });
   };
   chain.image = function (fn) {
     var args = [];
@@ -790,6 +839,7 @@ var $ = function (selector, headers) {
   chain.x5Rule = function (fn) { return 'javascript:(' + String(fn) + ')()'; };
   return chain;
 };
+
 $.lazyRule = function (fn) {
   return __hkRegisterLazy(fn, Array.prototype.slice.call(arguments, 1), '');
 };
