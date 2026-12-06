@@ -29,19 +29,30 @@ String actressReloadErrorText(String error) =>
         ? error
         : '数据库重读失败：$error（仍用旧库）';
 
+/// 女优库连接的 mmap 上限：64MB（2026-12-06 按需化批由 256MB
+/// 降档）。256MB 映射会让系统内存统计把映射页算进 App 占用、
+/// 数字显大；64MB 下同组查询基准与 256MB 基本持平（批次报告
+/// 有改前/改后两遍对数），映射只留热点窗口。
+const actressDbMmapSizeBytes = 67108864;
+
+/// 女优库连接的页缓存：16MiB（两条开库路统一口径，此前
+/// -16000 与 -16384 两份写法同指约 16MB，2026-12-06 一并对齐）。
+const actressDbCacheSizePages = -16384;
+
 /// 读库 PRAGMA 组（凡人 2026-11-26 只读化后定版，整搬时按原语义
 /// 补回——凡人旧文件 actress_library_db / actress_db_import /
 /// actress_db_source / actress_library_version 仍以 onOpen 引用）：
-/// query_only 本连接只读兜底、cache_size 16MB 页缓存、mmap 256MB
-/// 内存映射、temp_store 进内存（GROUP BY / ORDER BY 的临时排序
-/// 不再落盘）。四项只影响本连接，不动 journal_mode、不改同步
-/// 级别；设不上也不挡读（个别 PRAGMA 在只读连接上可能被拒绝），
-/// 调用方开库处统一调一次即可。
+/// query_only 本连接只读兜底、cache_size 16MiB 页缓存、mmap 64MB
+/// 内存映射（2026-12-06 由 256MB 降档，见 [actressDbMmapSizeBytes]）、
+/// temp_store 进内存（GROUP BY / ORDER BY 的临时排序不再落盘）。
+/// 四项只影响本连接，不动 journal_mode、不改同步级别；设不上也
+/// 不挡读（个别 PRAGMA 在只读连接上可能被拒绝），调用方开库处
+/// 统一调一次即可。
 Future<void> applyActressDbReadPragmas(Database db) async {
   try {
     await db.execute('PRAGMA query_only = ON');
-    await db.execute('PRAGMA cache_size = -16000');
-    await db.execute('PRAGMA mmap_size = 268435456');
+    await db.execute('PRAGMA cache_size = $actressDbCacheSizePages');
+    await db.execute('PRAGMA mmap_size = $actressDbMmapSizeBytes');
     await db.execute('PRAGMA temp_store = MEMORY');
   } catch (_) {
     // 设不上也不挡读。
@@ -1018,17 +1029,19 @@ class SqfliteActressDatabase implements ActressDatabase {
   /// 样安全（红线：同步关断与日志模式改写那两条绝不加，女优库是
   /// 读写库，断电丢数据、坏库的风险扛不起；参考文件敢这么写是
   /// 因为它们的库是只读媒体包）。
-  /// - `cache_size = -16384`：约 16MB 页缓存（2026-11-26 加载优化
+  /// - `cache_size = -16384`：16MiB 页缓存（2026-11-26 加载优化
   ///   由 8MB 提到 16MB：大库聚合/排序的页缓存翻倍，冷查略快）；
-  /// - `mmap_size = 268435456`：256MB 内存映射；
+  /// - `mmap_size = 67108864`：64MB 内存映射（2026-12-06 由
+  ///   256MB 降档，见 [actressDbMmapSizeBytes]：查询基准基本
+  ///   持平，系统内存统计不再把 256MB 映射算进占用）；
   /// - `temp_store = MEMORY`：临时表/排序进内存。
-  /// 真库实测（449,068 部）：文件夹聚合 2952→604ms、标签聚合
-  /// 697→442ms、最新列表 1451→1004ms。开库处统一设，读连接与
-  /// 写连接都可设；单条设不上只影响加速，不影响读。
+  /// 真库实测（449,068 部，256MB 映射时）：文件夹聚合 2952→604ms、
+  /// 标签聚合 697→442ms、最新列表 1451→1004ms。开库处统一设，
+  /// 读连接与写连接都可设；单条设不上只影响加速，不影响读。
   static Future<void> applyReadSpeedPragmas(Database db) async {
     for (final pragma in const [
-      'PRAGMA cache_size = -16384',
-      'PRAGMA mmap_size = 268435456',
+      'PRAGMA cache_size = $actressDbCacheSizePages',
+      'PRAGMA mmap_size = $actressDbMmapSizeBytes',
       'PRAGMA temp_store = MEMORY',
     ]) {
       try {
