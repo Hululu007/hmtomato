@@ -316,6 +316,118 @@ setPreResult = function (items) { __HK_PRE_RESULT = __hkUnpackItems(items); };
 setPage = function () {};
 refreshPage = function () {};
 
+// ---------- 列表变更族（承接面补齐批，按他家 worker 源码口径） ----------
+// 他家 updateItem/addItemAfter/deleteItem/findItem 等直接改「当前
+// 列表」——非 lazy 时就是 setResult 记下的结果行；行身份是
+// extra.id（extra 为 JSON 字符串时先解开）。样例整库的倒计时/备注
+// 流程全靠这一族（sleep 后 updateItem 改行），此前我方整族缺失、
+// 首页环在 sleep 之后还要再断一处。逐项同口径：updateItem 合并
+// patch 且保住原 extra.id、找不到 id 静默不动；插入后总量上限
+// 1200（超限抛错）；updateItems 上限 300（超限抛错）；deleteItem
+// 吃单个或数组、删全部命中行；cls 系按 extra.cls 空格分词匹配。
+function __hkRowExtras(row) {
+  if (!row || typeof row !== 'object') return {};
+  var ex = row.extra;
+  if (typeof ex === 'string') {
+    try {
+      var parsed = JSON.parse(ex);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  }
+  return ex && typeof ex === 'object' ? ex : {};
+}
+function __hkRowMatchesId(row, id) {
+  var rid = __hkRowExtras(row).id;
+  return rid !== undefined && rid !== null && String(rid) === String(id);
+}
+function __hkActiveRows() {
+  return __HK_RESULT_SET && Array.isArray(__HK_RESULT) ? __HK_RESULT : null;
+}
+updateItem = function (id, patch) {
+  if (id && typeof id === 'object') {
+    patch = id;
+    id = __hkRowExtras(patch).id;
+  }
+  var rows = __hkActiveRows();
+  if (id === undefined || id === null || !patch ||
+      typeof patch !== 'object' || !rows) return;
+  for (var i = 0; i < rows.length; i++) {
+    if (!__hkRowMatchesId(rows[i], id)) continue;
+    var row = rows[i];
+    var merged = {};
+    for (var k in row) merged[k] = row[k];
+    for (var k2 in patch) merged[k2] = patch[k2];
+    var ex = __hkRowExtras(row);
+    var pex = __hkRowExtras(patch);
+    var newEx = {};
+    for (var k3 in ex) newEx[k3] = ex[k3];
+    for (var k4 in pex) newEx[k4] = pex[k4];
+    newEx.id = ex.id;
+    merged.extra = newEx;
+    rows[i] = merged;
+    return;
+  }
+};
+function __hkInsertItems(id, value, after) {
+  var rows = __hkActiveRows();
+  if (!rows) return;
+  var index = -1;
+  for (var i = 0; i < rows.length; i++) {
+    if (__hkRowMatchesId(rows[i], id)) { index = i; break; }
+  }
+  if (index < 0) return;
+  var entries = (Array.isArray(value) ? value : [value]).filter(
+      function (r) { return r && typeof r === 'object' && !Array.isArray(r); });
+  if (!entries.length) return;
+  if (rows.length + entries.length > 1200) {
+    throw new Error('列表条目超过上限 1200');
+  }
+  var at = index + (after ? 1 : 0);
+  rows.splice.apply(rows, [at, 0].concat(entries));
+}
+addItemAfter = function (id, value) { __hkInsertItems(id, value, true); };
+addItemBefore = function (id, value) { __hkInsertItems(id, value, false); };
+function __hkRemoveItems(pred) {
+  var rows = __hkActiveRows();
+  if (!rows) return;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (pred(rows[i])) rows.splice(i, 1);
+  }
+}
+deleteItem = function (id) {
+  var ids = Array.isArray(id) ? id : [id];
+  __hkRemoveItems(function (row) {
+    return ids.some(function (v) { return __hkRowMatchesId(row, v); });
+  });
+};
+deleteItemByCls = function (cls) {
+  __hkRemoveItems(function (row) {
+    return typeof cls === 'string' &&
+        String(__hkRowExtras(row).cls || '').split(/\s+/).indexOf(cls) >= 0;
+  });
+};
+findItem = function (id) {
+  var rows = __hkActiveRows();
+  if (!rows) return undefined;
+  for (var i = 0; i < rows.length; i++) {
+    if (__hkRowMatchesId(rows[i], id)) return rows[i];
+  }
+  return undefined;
+};
+findItemsByCls = function (cls) {
+  var rows = __hkActiveRows();
+  if (!rows || typeof cls !== 'string') return [];
+  return rows.filter(function (row) {
+    return String(__hkRowExtras(row).cls || '').split(/\s+/).indexOf(cls) >= 0;
+  });
+};
+updateItems = function (entries) {
+  if (!Array.isArray(entries)) return;
+  if (entries.length > 300) throw new Error('updateItems 条目超过上限 300');
+  for (var i = 0; i < entries.length; i++) updateItem(entries[i]);
+};
+
+
 // ---------- 网络：fetch/request 补齐海阔形态（原生只回正文） ----------
 function __hkMergeHeaders(headers) {
   var out = {};
