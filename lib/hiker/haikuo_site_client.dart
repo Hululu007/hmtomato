@@ -11,6 +11,7 @@ import '../services/js_bridge.dart';
 import 'haikuo_js_prelude.dart';
 import 'haikuo_program.dart';
 import 'haikuo_store.dart';
+import 'hghubx_site_client.dart';
 
 /// 海阔二期（壳内一体化）：声明式海阔规则 → 壳站点数据接口。
 ///
@@ -122,7 +123,9 @@ class HaikuoRuleData {
 /// 回落一期运行页（原因会写进二期报告的兜底清单口径，界面不展示）。
 String? haikuoShellBlockReason(HaikuoProgram program) {
   if (program.ruleType == 'hghubX') {
-    return 'HGhubX 格式规则，壳内引擎暂不支持（报告 §12）';
+    // 三期起 HGhubX 有自己的宿主与客户端（hghubx_site_client）：
+    // 探针只判它落不落得了壳五面，落不了给具体原因。
+    return hghubxShellBlockReason(program);
   }
   if (program.kind == HaikuoKind.link) return '只是链接条目，没有规则脚本';
   final rule = HaikuoRuleData.tryParse(program);
@@ -995,8 +998,10 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 final Map<String, HaikuoVarsStore> _haikuoVarsStores = {};
 
 /// 工厂：按 programId 从仓库取程序、过能力探针、建客户端。
-/// 探针不过回 null（调用方回落一期运行页）。
-Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
+/// 探针不过回 null（调用方回落一期运行页）。经典规则回
+/// [HaikuoSiteContentClient]，HGhubX 规则回
+/// [HghubxSiteContentClient]，同为 [DramaSiteContentClient]。
+Future<DramaSiteContentClient?> haikuoClientForProgramId(
   String programId, {
   required HaikuoStore store,
   HaikuoEvalFn? evalFn,
@@ -1011,8 +1016,6 @@ Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
   }
   if (program == null) return null;
   if (haikuoShellBlockReason(program) != null) return null;
-  final rule = HaikuoRuleData.tryParse(program);
-  if (rule == null) return null;
   var varsStore = _haikuoVarsStores[program.id];
   if (varsStore == null) {
     File? varsFile;
@@ -1025,6 +1028,18 @@ Future<HaikuoSiteContentClient?> haikuoClientForProgramId(
     varsStore = HaikuoVarsStore(file: varsFile);
     _haikuoVarsStores[program.id] = varsStore;
   }
+  if (program.ruleType == 'hghubX') {
+    final manifest = HghubxManifest.tryParse(program);
+    if (manifest == null) return null;
+    return HghubxSiteContentClient(
+      program: program,
+      manifest: manifest,
+      evalFn: evalFn,
+      varsStore: varsStore,
+    );
+  }
+  final rule = HaikuoRuleData.tryParse(program);
+  if (rule == null) return null;
   return HaikuoSiteContentClient(
     program: program,
     rule: rule,
