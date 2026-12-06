@@ -485,10 +485,14 @@ String haikuoSavedFileMime(String name) {
   return 'application/octet-stream';
 }
 
-/// 是不是媒体直链（路径段以常见媒体扩展名结尾，查询/标记前判定）。
+/// 是不是媒体直链（路径段以常见媒体扩展名结尾，查询/标记前判定；
+/// 另认尾旗标语义：#isVideo=true# 强制算视频、#ignoreVideo=true#
+/// 强制不算——官方 help_tag 口径）。
 bool haikuoIsMediaUrl(String url) {
   var u = url.trim();
   if (u.isEmpty) return false;
+  if (haikuoHasFlag(u, 'ignoreVideo')) return false;
+  if (haikuoHasFlag(u, 'isVideo')) return true;
   final hash = u.indexOf('#');
   if (hash > 0) u = u.substring(0, hash);
   final at = u.indexOf('@');
