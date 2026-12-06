@@ -21,6 +21,8 @@ import '../models/playlet_comment.dart';
 import '../models/series_detail.dart'
     show CastMember, SeriesDetail, SeriesRelateBook;
 import '../models/related_series.dart';
+import '../services/episode_source_cache.dart' show EpisodeSource;
+import '../widgets/watch_together_entry.dart';
 import '../widgets/player/related_series_sheet.dart';
 import '../services/api_client.dart';
 import '../services/backend_transport.dart';
@@ -1565,6 +1567,33 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                   ),
                   const SizedBox(height: 12),
                   _followButton(),
+                  // 一起看：影视区站点内容进房间（房主/跟播、聊天弹幕、
+                  // 3 秒同步）。只有拿到取流口的页才给入口——没有取流口
+                  // 的房间开起来也播不了。
+                  if (widget.inlineVideoPlayback &&
+                      widget.contentLoader != null &&
+                      _episodes.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('film-detail-watch-together'),
+                          onPressed: () => openWatchTogether(
+                            context,
+                            title: _titleText,
+                            eps: _episodes,
+                            startIndex: _currentIndex.clamp(
+                              0,
+                              _episodes.length - 1,
+                            ),
+                            resolver: _resolveWatchTogetherSource,
+                          ),
+                          icon: const Icon(Icons.groups_outlined, size: 18),
+                          label: const Text('一起看'),
+                        ),
+                      ),
+                    ),
                   // 信息卡（番号补全）：站源卡片之后、选集之前；
                   // 整卡无任何行时不画。
                   ..._filmInfoCardBlock(),
@@ -2067,6 +2096,14 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       );
     }
     return widgets;
+  }
+
+  /// 一起看的取流：与页内内联播放器同一个 contentLoader，不另开一条。
+  Future<EpisodeSource> _resolveWatchTogetherSource(Chapter episode) async {
+    final loader = widget.contentLoader;
+    if (loader == null) throw StateError('这一页没有取流口，开不了房间');
+    final payload = await loader(episode.itemId, 'video');
+    return EpisodeSource.fromResponse(payload);
   }
 
   /// 「加入追剧」：就是详情页原来的收藏（写本机书架），换成魔蚁主题的
