@@ -5,9 +5,38 @@ import 'package:hive_ce/hive.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/media_item.dart';
+import 'drama_cache_preferences.dart';
 import 'encrypted_hive.dart';
 import 'episode_source_cache.dart';
 import 'secure_key_provider.dart';
+
+/// 预算清扫的淘汰计划（纯函数，口径单点）：仓内总量（自动缓存
+/// ＋手动下载同账）在 [budgetBytes] 内回空计划；超出时按入库
+/// 时间（`cachedAt`）从最旧开始挑，直到删完回到预算内。同刻
+/// 入库的按 itemId 定序，保证计划稳定可测。仓里没有「最后观看」
+/// 时间戳，入库时间就是现有的最近使用近似——看过的集若被重播
+/// 命中在线路侧，不回写本仓。
+List<String> planDramaCacheEvictions(
+  List<CachedEpisode> episodes,
+  int budgetBytes,
+) {
+  var total = 0;
+  for (final episode in episodes) {
+    if (episode.bytes > 0) total += episode.bytes;
+  }
+  if (total <= budgetBytes) return const [];
+  final sorted = [...episodes]..sort((a, b) {
+      final byTime = a.cachedAt.compareTo(b.cachedAt);
+      return byTime != 0 ? byTime : a.itemId.compareTo(b.itemId);
+    });
+  final plan = <String>[];
+  for (final episode in sorted) {
+    if (total <= budgetBytes) break;
+    plan.add(episode.itemId);
+    total -= episode.bytes;
+  }
+  return plan;
+}
 
 /// 一集的离线缓存记录。文件是**原始 CENC 加密字节**（与官方加密落盘同
 /// 姿态），keyHex 是该集确定性派生的内容密钥——回放时把 `file://` 路径
@@ -192,6 +221,13 @@ abstract interface class DramaDownloadStore {
   Future<int> totalBytes();
   Future<void> removeEpisode(String itemId);
   Future<void> removeDrama(String seriesId);
+
+  /// 启动预算清扫：仓内总量超 [budgetBytes] 时按
+  /// [planDramaCacheEvictions] 的计划逐集删（记录＋文件），
+  /// 回淘汰集数。仓未就绪（box 没打开）回 0、不碰 box。
+  Future<int> enforceBudget({
+    int budgetBytes = DramaCachePreferences.totalBudgetBytes,
+  });
 
   /// 存储是否可用。Hive 未初始化（测试宿主、早期启动）时为 false，
   /// 调用方据此跳过读写，别去碰没打开的 box。
@@ -456,6 +492,22 @@ class HiveDramaDownloadStore implements DramaDownloadStore {
     }
     return bytes;
   });
+
+  @override
+  Future<int> enforceBudget({
+    int budgetBytes = DramaCachePreferences.totalBudgetBytes,
+  }) async {
+    if (!isReady) return 0;
+    final summaries = await dramas();
+    final all = [
+      for (final summary in summaries) ...summary.episodes,
+    ];
+    final plan = planDramaCacheEvictions(all, budgetBytes);
+    for (final itemId in plan) {
+      await removeEpisode(itemId);
+    }
+    return plan.length;
+  }
 
   @override
   Future<void> removeEpisode(String itemId) => _serialize((box) async {

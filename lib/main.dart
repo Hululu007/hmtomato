@@ -343,6 +343,11 @@ Future<void> _initializeLocalData() async {
   }
   // 海报缓存的字节预算清扫：超额时删最旧的图。失败不影响任何页面。
   unawaited(PosterCache.instance.enforceBudget());
+  // 短剧离线缓存仓的预算清扫（2026-12-06 按需化批）：自动往后
+  // 缓存与手动下载同仓，此前无上限无淘汰、能攒到数 GB；超
+  // 1GB 预算时按入库时间先旧后新淘汰到预算内（box 没就绪时
+  // 清扫自己回 0）。失败不影响任何页面。
+  unawaited(HiveDramaDownloadStore.instance.enforceBudget());
   // 小米澎湃 OS 公平运行内存：注册 TRIM/KILL 通道回调。必须在启动时构造，
   // 否则广播到达时 Dart 侧还没有处理函数，原生侧只能按“未处理”回。
   // 注册失败只退化为「无公平内存回调」，不许拖住启动（20261129 加固）。

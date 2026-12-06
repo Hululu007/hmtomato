@@ -39,6 +39,14 @@ class DramaCachePreferences {
   /// 默认往后缓存 5 集。
   static const int defaultAhead = 5;
 
+  /// 离线缓存仓的总量预算：1GB（自动往后缓存与手动下载同仓
+  /// 合计——手动下的也占同一块盘，预算只按仓算才真实）。
+  /// 此前无上限、无淘汰：看得越多涨得越多，能一路攒到数 GB
+  /// （2026-12-06 用户反馈「装后占 8G」的存储侧元凶）。超预算
+  /// 时启动清扫按入库时间先旧后新淘汰到预算内，见
+  /// `HiveDramaDownloadStore.enforceBudget`。
+  static const int totalBudgetBytes = 1024 * 1024 * 1024;
+
   /// 面板上可选的档位，0 = 关闭。
   static const List<int> presetAheads = [0, 3, 5, 10];
 

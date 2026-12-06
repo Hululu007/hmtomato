@@ -14,8 +14,10 @@ import '../widgets/settings/settings_widgets.dart';
 /// 形态）：按剧聚合的卡片 + 集级明细 + 删除（单集/整剧/全部）+ 占用统计
 /// + 全部暂停/继续；下载中任务实时来自 [DramaDownloader]。
 ///
-/// v1 无自动淘汰（官方 cacheSize=0 同策略）：占用一目了然，空间靠用户
-/// 手动清理；「可用空间」行需要磁盘余量 API，暂缺，见 manifest 待验项。
+/// 2026-12-06 起有自动淘汰：缓存仓（自动往后缓存＋手动下载同仓）
+/// 总量预算 1GB（[DramaCachePreferences.totalBudgetBytes]），超了
+/// 在启动清扫时按入库时间先旧后新删到预算内；本页摘要卡如实显示
+/// 当前占用与预算。手动删除（单集/整剧/全部）照旧可用。
 class CachedDramasPage extends StatefulWidget {
   const CachedDramasPage({super.key, this.store, this.downloader});
 
@@ -136,7 +138,7 @@ class _CachedDramasPageState extends State<CachedDramasPage> {
       return const CacheEmptyState(
         icon: LucideIcons.clapperboard,
         title: '暂无离线缓存',
-        message: '播放页「更多 → 离线缓存」选择想下载的集；下载的内容不会被自动清理。',
+        message: '播放页「更多 → 离线缓存」选择想下载的集；缓存总量超过 1GB 后，启动时会自动清掉最早缓存的集。',
       );
     }
     final episodeCount = _dramas.fold(
@@ -150,7 +152,8 @@ class _CachedDramasPageState extends State<CachedDramasPage> {
         CacheSummaryCard(
           icon: LucideIcons.clapperboard,
           title: '已缓存 ${_dramas.length} 部 · 共 $episodeCount 集',
-          subtitle: '占用空间：${formatCacheBytes(bytes)} · 加密离线播放',
+          subtitle:
+              '占用空间：${formatCacheBytes(bytes)} / 预算 1GB · 加密离线播放',
         ),
         const SizedBox(height: 12),
         for (final task in _looseTasks(tasks))

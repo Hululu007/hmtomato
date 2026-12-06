@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
+import 'package:fqapp/services/drama_cache_preferences.dart';
 import 'package:fqapp/services/drama_download_store.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/native_player.dart';
@@ -209,6 +210,17 @@ class MemoryDramaDownloadStore implements DramaDownloadStore {
   @override
   Future<int> totalBytes() async =>
       _episodes.values.fold<int>(0, (sum, episode) => sum + episode.bytes);
+
+  @override
+  Future<int> enforceBudget({
+    int budgetBytes = DramaCachePreferences.totalBudgetBytes,
+  }) async {
+    final plan = planDramaCacheEvictions(_episodes.values.toList(), budgetBytes);
+    for (final itemId in plan) {
+      await removeEpisode(itemId);
+    }
+    return plan.length;
+  }
 
   @override
   Future<void> removeEpisode(String itemId) async {
