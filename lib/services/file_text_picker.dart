@@ -63,3 +63,20 @@ Future<List<PickedTextFile>> pickTextFiles({
   }
   return picked;
 }
+
+/// 备份包 / 规则库这类文件专用的选择器。
+///
+/// 两个坑都在这里绕开：
+/// 1. 安卓按扩展名过滤时，`.db` 在系统 MIME 表里没有对应项，传了
+///    json/txt/zip/db 的过滤条件后 `.db` 文件会整片灰掉——用户根本
+///    选不中，界面看着像「点什么都没反应」。所以这里不过滤类型。
+/// 2. 备份包动辄一百多 MB，一次 readAsBytes 就把内存吃穿（导入闪退
+///    的主因）。这里只回路径，读法交给调用方流式处理。
+Future<List<({String name, String path})>> pickRawFiles({
+  required String label,
+}) async {
+  final files = await openFiles(
+    acceptedTypeGroups: [XTypeGroup(label: label, mimeTypes: const ['*/*'])],
+  );
+  return [for (final file in files) (name: file.name, path: file.path)];
+}

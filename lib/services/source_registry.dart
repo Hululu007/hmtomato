@@ -560,6 +560,11 @@ class SourceRegistry {
       await SiteLibraryService.instance.load();
     } catch (_) {}
     _registerCustomSites();
+    // 随包内置的 Python 站点源（今天只有 TG 短剧一条）：首次启动落地、
+    // 之后按 id 认领，用户删了不会再冒出来（墓碑同其他内置站）。
+    try {
+      await _ensureBundledPySites();
+    } catch (_) {}
     await _autoClassifyMixedPy();
     await syncIdjPluginSites();
     // 走对账本体不走共飞口：本体开头会 await load()，若这里走
@@ -569,6 +574,54 @@ class SourceRegistry {
     // 网盘当站：启动加载后按登录状态刷新内存站表（登录/退出后
     // 由登录界面另行调用 refresh）。fail-soft 在 refresh 内部。
     unawaited(CloudDriveStations.refresh());
+  }
+
+  /// 随包内置的 Python 站点源。
+  ///
+  /// 资产里放一份 py（`assets/py_sites/`），首次启动写到应用私有目录
+  /// 再登记成 pyImport 站，`extra.builtin` 置真——影视区把它当「内置
+  /// 导入站」显示。用户删掉后记进墓碑，不再自动回来。
+  Future<void> _ensureBundledPySites() async {
+    const spec = (
+      id: 'tdtg_tg',
+      name: 'TG短剧',
+      asset: 'assets/py_sites/tdtg_tg.py',
+      file: 'tdtg_tg.py',
+    );
+    if (_custom.any((entry) => entry.id == spec.id)) return;
+    if (_deletedSeeds.contains(spec.id)) return;
+    final String source;
+    try {
+      source = await rootBundle.loadString(spec.asset);
+    } catch (_) {
+      return;
+    }
+    if (source.trim().isEmpty) return;
+    final directory = await getApplicationSupportDirectory();
+    final dir = Directory('${directory.path}/imported_py');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final file = File('${dir.path}/${spec.file}');
+    final existing = await file.exists() ? await file.readAsString() : '';
+    if (existing != source) {
+      await file.writeAsString(source, flush: true);
+    }
+    _custom = [
+      ..._custom,
+      SourceEntry(
+        id: spec.id,
+        name: spec.name,
+        kind: SourceKind.pyImport,
+        address: spec.file,
+        detail: 'Python 蜘蛛 · 随包内置',
+        extra: {
+          'path': file.path,
+          'ext': '',
+          'contentType': ContentType.video.key,
+          'builtin': true,
+        },
+      ),
+    ];
+    await _persist();
   }
 
   /// 存量 mixed py 站的一次性自动分类：读已导入文件跑检测，

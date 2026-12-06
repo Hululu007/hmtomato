@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -94,24 +95,27 @@ String haikuoKindLabel(HaikuoKind kind) => switch (kind) {
 
 /// 一个海阔小程序。
 class HaikuoProgram {
-  const HaikuoProgram({
+  HaikuoProgram({
     required this.id,
     required this.name,
     this.author = '',
     this.version = '',
     this.icon = '',
     this.description = '',
-    this.script = '',
+    String script = '',
     this.url = '',
     this.host = '',
     this.kind = HaikuoKind.script,
     this.origin = '',
-    this.rawJson = '',
+    String rawJson = '',
+    String bodyBlob = '',
     this.entries = 0,
     this.importedAt,
     this.group = '',
     this.ruleType = '',
-  });
+  }) : _script = script,
+       _rawJson = rawJson,
+       _bodyBlob = bodyBlob;
 
   final String id;
   final String name;
@@ -120,8 +124,36 @@ class HaikuoProgram {
   final String icon;
   final String description;
 
+  /// 规则正文（JS 主体 / 原始 JSON）平时以 gzip+base64 存在 `body` 里，
+  /// 只有真正要跑这条规则时才解出来。备份库里一条规则动辄十几 KB，
+  /// 几千条一起解进内存必然 OOM——正文留在压缩态，列表只吃元数据。
+  String _script;
+  String _rawJson;
+  String _bodyBlob;
+
+  String get _decodedBody {
+    if (_script.isNotEmpty || _rawJson.isNotEmpty) return '';
+    if (_bodyBlob.isEmpty) return '';
+    try {
+      final bytes = gzip.decode(base64Decode(_bodyBlob));
+      final map = jsonDecode(utf8.decode(bytes));
+      if (map is Map) {
+        _script = '${map['s'] ?? ''}';
+        _rawJson = '${map['r'] ?? ''}';
+      }
+    } catch (_) {
+      _script = '';
+      _rawJson = '';
+    }
+    _bodyBlob = '';
+    return '';
+  }
+
   /// 海阔小程序的 JS 主体（只有 [HaikuoKind.script] 才有）。
-  final String script;
+  String get script {
+    _decodedBody;
+    return _script;
+  }
 
   /// 入口链接（[HaikuoKind.link] / [HaikuoKind.rule] 常用）。
   final String url;
@@ -136,7 +168,10 @@ class HaikuoProgram {
   final String origin;
 
   /// 原始 JSON 文本，便于导出与排错。
-  final String rawJson;
+  String get rawJson {
+    _decodedBody;
+    return _rawJson;
+  }
 
   /// 规则类条目里发现的站点/条目数量。
   final int entries;
@@ -162,24 +197,51 @@ class HaikuoProgram {
     return parts.join(' · ');
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'author': author,
-    'version': version,
-    'icon': icon,
-    'description': description,
-    'script': script,
-    'url': url,
-    'host': host,
-    'kind': kind.name,
-    'origin': origin,
-    'raw': rawJson,
-    'entries': entries,
-    'importedAt': (importedAt ?? DateTime.now()).toIso8601String(),
-    'group': group,
-    'ruleType': ruleType,
-  };
+  /// 正文压缩态（gzip+base64）。只有还没解压过、且正文确实很大的条目
+  /// 才有值——列表里几千条规则靠它把内存压到原来的十分之一。
+  String get _pendingBody => _bodyBlob;
+
+  Map<String, dynamic> toJson() {
+    final out = <String, dynamic>{
+      'id': id,
+      'name': name,
+      'author': author,
+      'version': version,
+      'icon': icon,
+      'description': description,
+      'url': url,
+      'host': host,
+      'kind': kind.name,
+      'origin': origin,
+      'entries': entries,
+      'importedAt': (importedAt ?? DateTime.now()).toIso8601String(),
+      'group': group,
+      'ruleType': ruleType,
+    };
+    if (_script.isEmpty && _rawJson.isEmpty && _bodyBlob.isNotEmpty) {
+      // 还没解过压：原样带回去，不白解一遍
+      out['body'] = _bodyBlob;
+    } else if (_script.length + _rawJson.length > 1024) {
+      // 一条规则动辄十几 KB，几千条明文落盘再读回来就是上百 MB 的
+      // 字符串，必然 OOM。大的压起来存，不留明文副本。
+      out['body'] = _encodeBody(_script, _rawJson);
+    } else {
+      out['script'] = _script;
+      out['raw'] = _rawJson;
+    }
+    return out;
+  }
+
+  static String _encodeBody(String script, String rawJson) {
+    try {
+      final bytes = gzip.encode(
+        utf8.encode(jsonEncode({'s': script, 'r': rawJson})),
+      );
+      return base64Encode(bytes);
+    } catch (_) {
+      return '';
+    }
+  }
 
   static HaikuoProgram fromJson(Map<String, dynamic> json) {
     final kindName = '${json['kind'] ?? 'script'}';
@@ -199,6 +261,7 @@ class HaikuoProgram {
       ),
       origin: '${json['origin'] ?? ''}',
       rawJson: '${json['raw'] ?? ''}',
+      bodyBlob: '${json['body'] ?? ''}',
       entries: int.tryParse('${json['entries'] ?? 0}') ?? 0,
       importedAt: DateTime.tryParse('${json['importedAt'] ?? ''}'),
       group: '${json['group'] ?? ''}',
@@ -233,6 +296,7 @@ class HaikuoProgram {
       kind: kind ?? this.kind,
       origin: origin ?? this.origin,
       rawJson: rawJson,
+      bodyBlob: script.isEmpty && rawJson.isEmpty ? _pendingBody : '',
       entries: entries ?? this.entries,
       importedAt: importedAt ?? this.importedAt ?? DateTime.now(),
       group: group,
@@ -249,6 +313,7 @@ class HaikuoImportResult {
     this.notes = const [],
     this.cancelled = false,
     this.replacedNames = const [],
+    this.importedCount = 0,
   });
 
   final List<HaikuoProgram> added;
@@ -262,12 +327,16 @@ class HaikuoImportResult {
   /// 不并存、位置与登记不变）。呈现层据此给「已替换同名规则 XX」提示。
   final List<String> replacedNames;
 
+  /// 大备份（数据库 / 备份 zip）导入时直接落库，不构造条目对象，
+  /// 实际写进去的条数走这里；普通导入为 0，按 [total] 算。
+  final int importedCount;
+
   /// 替换提示文案；没有替换时为 null。
   String? get replaceNotice => replacedNames.isEmpty
       ? null
       : '已替换同名规则 ${replacedNames.join('、')}';
 
-  int get total => added.length + updated.length;
+  int get total => importedCount > 0 ? importedCount : added.length + updated.length;
 
   String get summary {
     if (cancelled) return '已取消导入';

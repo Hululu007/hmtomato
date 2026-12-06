@@ -1566,36 +1566,38 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _followButton(),
-                  // 一起看：影视区站点内容进房间（房主/跟播、聊天弹幕、
-                  // 3 秒同步）。只有拿到取流口的页才给入口——没有取流口
-                  // 的房间开起来也播不了。
+                  // 两颗按钮平铺一行：「加入追剧」+「一起看」各占一半，
+                  // 同高同色同一套圆角。之前一起看单独占一整行（还带着
+                  // 无限宽约束），在窄屏上被拉成一条细长条、白占一块高度。
                   if (widget.inlineVideoPlayback &&
                       widget.contentLoader != null &&
                       _episodes.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: SizedBox(
-                        width: double.infinity,
-                        // 与「加入追剧」同一套粉紫渐变 + 同样高度圆角，
-                        // 两颗按钮并排看着是一套；图标换成影院座椅。
-                        child: MoyiGradientButton(
-                          key: const ValueKey('film-detail-watch-together'),
-                          label: '一起看',
-                          icon: Icons.theaters_outlined,
-                          onPressed: () => openWatchTogether(
-                            context,
-                            title: _titleText,
-                            eps: _episodes,
-                            startIndex: _currentIndex.clamp(
-                              0,
-                              _episodes.length - 1,
+                    Row(
+                      children: [
+                        Expanded(child: _followButton()),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: MoyiGradientButton(
+                            key: const ValueKey('film-detail-watch-together'),
+                            label: '一起看',
+                            icon: Icons.theaters_outlined,
+                            height: 44,
+                            onPressed: () => openWatchTogether(
+                              context,
+                              title: _titleText,
+                              eps: _episodes,
+                              startIndex: _currentIndex.clamp(
+                                0,
+                                _episodes.length - 1,
+                              ),
+                              resolver: _resolveWatchTogetherSource,
                             ),
-                            resolver: _resolveWatchTogetherSource,
                           ),
                         ),
-                      ),
-                    ),
+                      ],
+                    )
+                  else
+                    _followButton(),
                   // 信息卡（番号补全）：站源卡片之后、选集之前；
                   // 整卡无任何行时不画。
                   ..._filmInfoCardBlock(),

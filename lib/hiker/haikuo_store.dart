@@ -470,6 +470,93 @@ class HaikuoStore {
     ];
   }
 
+  /// 大备份专用：拿「已是压缩态正文的条目 Map」直接并库、流式落盘。
+  ///
+  /// 为什么单开一条路：备份库动辄五千条、明文八十多 MB，走 [addAll]
+  /// 要先把整库构造成对象、再 jsonEncode 一个大字符串，手机上直接
+  /// 闪退。这里全程只持 Map（正文是 gzip+base64）、一格一格写盘，
+  /// 峰值内存跟条目数基本无关。
+  Future<int> mergeJsonEntries(List<Map<String, dynamic>> incoming) async {
+    final file = await _file;
+    final existing = <Map<String, dynamic>>[];
+    if (await file.exists()) {
+      try {
+        final decoded = jsonDecode(await file.readAsString());
+        final list = decoded is Map<String, dynamic>
+            ? decoded['programs']
+            : decoded;
+        if (list is List) {
+          for (final item in list) {
+            if (item is Map) {
+              existing.add({
+                for (final entry in item.entries) '${entry.key}': entry.value,
+              });
+            }
+          }
+        }
+      } catch (_) {
+        // 旧库坏了按空库并进去，别让整次导入白跑
+      }
+    }
+    final byId = <String, int>{};
+    final byName = <String, int>{};
+    for (var i = 0; i < existing.length; i++) {
+      byId['${existing[i]['id']}'] = i;
+      byName.putIfAbsent('${existing[i]['name']}', () => i);
+    }
+    var written = 0;
+    for (final entry in incoming) {
+      final id = '${entry['id']}';
+      final name = '${entry['name']}';
+      final sameId = byId[id];
+      if (sameId != null) {
+        // 同 id：原位更新，保住导入时间（列表按它倒序，不跳位）
+        existing[sameId] = {
+          ...entry,
+          'importedAt': existing[sameId]['importedAt'] ?? entry['importedAt'],
+        };
+        written++;
+        continue;
+      }
+      final sameName = byName[name];
+      if (sameName != null) {
+        // 同名：沿用旧 id 与原位，不堆两个同名条目
+        final old = existing[sameName];
+        existing[sameName] = {
+          ...entry,
+          'id': old['id'],
+          'importedAt': old['importedAt'] ?? entry['importedAt'],
+        };
+        byId['${old['id']}'] = sameName;
+        written++;
+        continue;
+      }
+      existing.add(entry);
+      byId[id] = existing.length - 1;
+      byName[name] = existing.length - 1;
+      written++;
+    }
+    final temp = File('${file.path}.tmp');
+    final sink = temp.openWrite();
+    try {
+      sink.write('{"version":1,"updatedAt":');
+      sink.write(jsonEncode(DateTime.now().toIso8601String()));
+      sink.write(',"programs":[');
+      for (var i = 0; i < existing.length; i++) {
+        if (i > 0) sink.write(',');
+        sink.write(jsonEncode(existing[i]));
+      }
+      sink.write(']}');
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    await temp.rename(file.path);
+    // 快照作废：下次 list() 从盘上按压缩态重建，不在内存里留明文正文
+    _lastKnown = null;
+    return written;
+  }
+
   /// 导入本地 JSON 文件（.json / .txt / .zip / 口令文本都能吃）。
   Future<HaikuoImportResult> importFile(
     File file, {

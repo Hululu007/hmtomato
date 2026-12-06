@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../hiker/haikuo_backup_import.dart';
 import '../hiker/haikuo_clipboard.dart';
 import '../hiker/haikuo_codec.dart';
 import '../hiker/haikuo_program.dart';
@@ -11,6 +13,7 @@ import '../services/file_text_picker.dart';
 import '../services/local_file_import.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart' show importFailureZh;
+import 'package:fqapp/widgets/hiker_import_progress_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
@@ -211,38 +214,89 @@ Future<SiteImportFlowResult> _importHikerFlow(
   try {
     switch (sub) {
       case 'file':
-        final files = await pickTextFiles(
-          label: '海阔规则文件',
-          extensions: const ['json', 'txt', 'zip', 'db'],
+        // 选文件不过滤类型：`.db` 在安卓 MIME 表里没有对应项，按扩展名
+        // 过滤会让备份库整片灰掉、根本选不中；也不在这里读字节，
+        // 一百多 MB 的备份包一读就闪退（只回路径，下面流式导入）。
+        final picked = await pickRawFiles(label: '海阔规则 / 备份包');
+        if (picked.isEmpty) break;
+        final progress = ValueNotifier<HikerImportProgress>(
+          const HikerImportProgress(),
         );
-        for (final file in files) {
-          final bytes = file.bytes;
-          if (bytes == null) {
-            failures.add('「${file.name}」没读出来');
-            continue;
-          }
-          try {
-            collect(await store.importBytes(bytes, origin: '文件'));
-          } on HaikuoFormatException catch (e) {
-            // 整文件解析不成时再试成段口令批量：文本里有多条口令
-            // （小程序：名称＋口令成段）就逐条导，一条失败不挡其余。
-            final candidates = HaikuoClipboardScan.extract(
-              HaikuoCodec.decodeText(bytes),
-            );
-            if (candidates.isEmpty) {
-              failures.add('「${file.name}」${e.message}');
-            } else {
-              collectBatch(
-                await importHaikuoCandidates(
-                  store,
-                  candidates,
-                  origin: '文件',
-                ),
+        var cancelRequested = false;
+        final navigator = Navigator.of(context);
+        unawaited(
+          showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => HikerImportProgressDialog(
+              progress: progress,
+              fileName: picked.length == 1 ? picked.first.name : null,
+              onCancel: () {
+                cancelRequested = true;
+                progress.value = progress.value.copyWith(
+                  stage: '正在取消…',
+                  cancelling: true,
+                );
+              },
+            ),
+          ),
+        );
+        final importer = HaikuoBackupImporter(store: store);
+        try {
+          for (final file in picked) {
+            if (cancelRequested) break;
+            try {
+              final result = await importer.importPath(
+                file.path,
+                origin: '文件：${file.name}',
+                onProgress: (stage, done, total) {
+                  progress.value = progress.value.copyWith(
+                    stage: stage,
+                    done: done,
+                    total: total,
+                  );
+                },
+                cancelled: () => cancelRequested,
               );
+              collect(result);
+            } on HaikuoImportCancelled {
+              cancelRequested = true;
+            } on HaikuoFormatException catch (e) {
+              // 整文件解析不成时再试成段口令批量：文本里有多条口令
+              // （小程序：名称＋口令成段）就逐条导，一条失败不挡其余。
+              var handled = false;
+              try {
+                final size = await File(file.path).length();
+                if (size <= 8 * 1024 * 1024) {
+                  final bytes = await File(file.path).readAsBytes();
+                  final candidates = HaikuoClipboardScan.extract(
+                    HaikuoCodec.decodeText(bytes),
+                  );
+                  if (candidates.isNotEmpty) {
+                    collectBatch(
+                      await importHaikuoCandidates(
+                        store,
+                        candidates,
+                        origin: '文件',
+                      ),
+                    );
+                    handled = true;
+                  }
+                }
+              } catch (_) {
+                // 读不动就当整文件导入失败处理
+              }
+              if (!handled) failures.add('「${file.name}」${e.message}');
+            } catch (e) {
+              failures.add('「${file.name}」导入失败');
             }
-          } catch (e) {
-            failures.add('「${file.name}」导入失败');
           }
+        } finally {
+          navigator.pop();
+          progress.dispose();
+        }
+        if (cancelRequested && importedCount == 0) {
+          failures.add('已取消导入');
         }
       case 'code':
         final text = await _promptHikerText(
