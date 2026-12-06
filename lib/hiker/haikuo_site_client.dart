@@ -1546,8 +1546,22 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       final base = detailUrl.substring(0, ruleIdx);
       var code = detailUrl.substring(ruleIdx + '@rule='.length);
       if (code.startsWith('.js:')) code = code.substring(4);
+      if (code.startsWith('js:')) code = code.substring(3);
+      // 与 lazy 分支同口径：全角 ＆ 还原（文档对齐批补；
+      // fyIndex 替换随 P10 落）。
+      code = code.replaceAll('＆', '&');
+      // @rule 后跟选择器链（非 JS）时走声明式求值，与详情候选
+      // 链同路；JS 形态直跑。
+      final looksJs = haikuoIsJsScript(code) ||
+          code.contains('function') ||
+          code.contains('=>') ||
+          code.contains('return') ||
+          RegExp(r'\$\.\w+\s*\(').hasMatch(code);
+      final script = code.contains('&&') && !looksJs
+          ? '__hkRunDeclarative(${jsonEncode(code)}, "detail")'
+          : code;
       final envelope = await _runScript(
-        script: code,
+        script: script,
         myUrl: base,
         page: 1,
         cls: '',
