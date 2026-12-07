@@ -6,7 +6,7 @@
 // 播放桥载荷承接。
 //
 // 本地化一处（与合并树原文不同，有据）：
-// ① MY_NAME 断言取壳品牌名「鸿蒙番茄」（AndroidManifest
+// ① MY_NAME 断言取壳品牌名「鸿蒙视界」（AndroidManifest
 //    android:label），合并树原文 '魔蚁box' 严禁照抄。
 // （原②「播放 JSON：headers 数组形态取主线头、subtitle 进 subs」
 //    一则已随行 10 R3 落入恢复，见「播放取址对齐」组。）
@@ -484,7 +484,7 @@ void main() {
       expect(script, contains('var MY_HOME = '));
       expect(script, contains('var MY_TYPE = "detail";'));
       expect(script, contains('var MY_PARAMS = {"id":"7"};'));
-      expect(script, contains("var MY_NAME = '鸿蒙番茄';"));
+      expect(script, contains("var MY_NAME = '鸿蒙视界';"));
       expect(script, contains('var MOBILE_UA = '));
       expect(script, contains('var PC_UA = '));
     });

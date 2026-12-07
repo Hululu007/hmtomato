@@ -650,7 +650,7 @@ jobs:
               "$release_dir/build-info.txt"
           else
             gh release create "$GITHUB_REF_NAME" \
-              --title "鸿蒙番茄 ${GITHUB_REF_NAME}" \
+              --title "鸿蒙视界 ${GITHUB_REF_NAME}" \
               --notes "App commit: $GITHUB_SHA. Release signer SHA-256: $RELEASE_SIGNER_SHA256. 与前轮同一签名，可覆盖安装。" \
               "$release_dir/$apk_name" "$release_dir/$apk_name.sha256" \
               "$release_dir/build-info.txt"

@@ -525,7 +525,7 @@ class _FqAppState extends State<FqApp> {
                     }
                     return framed;
                   },
-                  title: '鸿蒙番茄',
+                  title: '鸿蒙视界',
                   debugShowCheckedModeBanner: false,
                   // OLED 纯黑只在深色下生效（浅色时 createTheme 直接忽略）。
                   theme: _theme(
