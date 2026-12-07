@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/pages/video_page.dart';
 import 'package:fqapp/services/cultivation.dart';
+import 'package:fqapp/services/builtin_site_modules.dart';
 import 'package:fqapp/services/drama_sites.dart';
 import 'package:fqapp/services/source_registry.dart';
 
@@ -109,7 +110,16 @@ void main() {
     ]) {
       expect(ids.where((id) => id == bare).length, 1, reason: bare);
     }
-    expect(ids.any((id) => id.startsWith('seed_')), isFalse);
+    // 裸站去重只对「随包清单里还有同名站」成立：2026-12-08 影视站剥离后，
+    // seed_xojav 这类没有同名内置站的种子行按自身 id 出现，属正常；仍在
+    // 随包清单里的（如 seed_aihi）必须收敛成裸 id。
+    final bundledIds = {for (final m in BuiltinSiteModules.all) m.id};
+    expect(
+      ids.any(
+        (id) => id.startsWith('seed_') && bundledIds.contains(id.substring(5)),
+      ),
+      isFalse,
+    );
     expect(ids.any((id) => id == 'jar:zakatv:ZakaHddj'), isFalse);
     expect(ids.any((id) => id == 'jar:zakatv:ZakaHgdj'), isFalse);
     expect(

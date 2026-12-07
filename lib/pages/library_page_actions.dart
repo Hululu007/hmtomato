@@ -152,9 +152,16 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     }
     final engineRef = engineItemRef(item);
     if (engineRef != null) {
-      // 站内影视条目：走影视播放链（站不可用时由 drama_site_play 兜底按
-      // 标题换站），不再往下掉进书籍详情。
-      await openEngineShelfItem(context, item, ref: engineRef);
+      // 站内条目（影视 / 小说 / 漫画 / 听书）统一走站内播放链。
+      // 带上分区声明的形态：小说 tab 进阅读器、漫画 tab 进看图、听书 tab
+      // 进听书播放器——不再只靠站方第一条集数的地址形态去猜（猜成 video
+      // 就会被送进视频内核，书架里点开就是黑屏 / 打不开）。
+      await openEngineShelfItem(
+        context,
+        item,
+        ref: engineRef,
+        preferKind: shelfOpenKindOf(section),
+      );
       return;
     }
     if (section == ShelfSection.film) {
@@ -438,5 +445,4 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       }
     }
   }
-
 }

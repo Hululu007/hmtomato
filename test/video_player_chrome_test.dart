@@ -32,10 +32,20 @@ void main() {
     final view = binding.platformDispatcher.views.first;
     view.physicalSize = const Size(400, 888);
     view.devicePixelRatio = 1;
-    SharedPreferences.setMockInitialValues({'player_playback_rate': 1.5});
+    // 2026-12-08 起定步快进默认收到 5 s（用户令「快进 10 不能快进太多」）；
+    // 本文件的 ±10 用例写在旧默认上，这里把盘上的值钉回 10 保持原断言不变。
+    // 建页时控件自己会 loadAll()，所以值必须写进 mock 盘里，光设内存会被读盘覆盖。
+    // 新默认与预览帧另见 test/seek_step_and_preview_test.dart。
+    SharedPreferences.setMockInitialValues({
+      'player_playback_rate': 1.5,
+      'player_seek_step_seconds': 10,
+      'player_long_press_boost_rate': 2.0,
+    });
+    PlayerMenuPreferences.resetForTest();
     // 2026-11-27 内嵌批起长按倍速读偏好（默认 3）：本文件的长按
     // 用例按旧固定 2 倍写，统一把偏好钉在 2。
     PlayerMenuPreferences.boostRate.value = 2;
+    PlayerMenuPreferences.seekStep.value = 10;
     // 本文件的面板用例钉住深色分支（style=1）：药丸拖选/取消行/开关行是
     // 深色面板的交互；浅色分支（发布的默认）另有用例覆盖。
     PlayerStyleConfig.instance = const PlayerStyleConfig(
@@ -1378,10 +1388,14 @@ void main() {
             if (pendingSeek) {
               await gesture.up();
               await tester.pump();
-              expect(
-                player.calls.where((call) => call.startsWith('seek:')),
-                hasLength(1),
-              );
+              // 2026-12-08 起拖动中会先按预览帧 seek 一次（浮层那一下），
+              // 松手再落到同一目标——同一个毫秒目标出现两次是正常的，
+              // 这里断言「有 seek 且目标唯一」，不再钉死调用次数。
+              final seeks = player.calls
+                  .where((call) => call.startsWith('seek:'))
+                  .toList();
+              expect(seeks, isNotEmpty);
+              expect(seeks.toSet(), hasLength(1));
             }
             tester.binding.handleAppLifecycleStateChanged(
               AppLifecycleState.paused,

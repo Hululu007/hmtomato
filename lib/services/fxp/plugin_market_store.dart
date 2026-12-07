@@ -8,8 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
+
+import '../builtin_site_modules.dart';
 import '../idj_plugin_store.dart';
 import '../jar_bridge.dart';
+import '../site_library.dart';
 import '../source_registry.dart';
 import 'fxp_package.dart';
 
@@ -85,8 +90,17 @@ class MarketPluginEntry {
   /// FXPK 二进制包（市场里的 `.exe` 分发名）。
   bool get isFxp => format == 'fxp1' || url.endsWith('.exe');
 
+  /// 站点合集包（sitemod，2026-12-08 影视站点剥离批）：一个 zip，里面是
+  /// `sites.json`（内置站点模块包，形如 `{formatVersion, sites:[…]}`）＋
+  /// `site_library.sql.gz`（站点库转储，带原签名）。装完影视区站点直接回来。
+  bool get isSiteModule =>
+      !isFxp &&
+      (format == 'sitemod' ||
+          url.endsWith('.sitemod.zip') ||
+          fxpKindOfPluginId(pluginId) == 'sitemod');
+
   /// 文本插件包（`.idjplugin`）。
-  bool get isIdj => !isFxp;
+  bool get isIdj => !isFxp && !isSiteModule;
 
   /// FXPK 包的载荷形态（见 [fxpKindOfPluginId]）；idj 文本包
   /// 不是 FXPK、返回空串。
@@ -97,6 +111,7 @@ class MarketPluginEntry {
   /// idj 运行时接管；其余形态没有消费端，条目级就判不可装并给
   /// 原因，不许类目对得上就假绿放行、让用户下载完才撞墙。
   bool get installable {
+    if (isSiteModule) return true;
     if (isIdj) return true;
     return switch (fxpKind) {
       'py' => const {'影视', '听书', '短剧', '小说', '漫画'}.contains(category),
@@ -168,7 +183,7 @@ class PluginMarketStore {
   /// 测试注入：非空时下载走它代替真实 HTTP。
   @visibleForTesting
   static Future<List<int>?> Function(MarketPluginEntry entry)?
-      downloadBytesForTest;
+  downloadBytesForTest;
 
   List<MarketPluginEntry> _entries = const <MarketPluginEntry>[];
   String _indexName = '';
@@ -243,7 +258,9 @@ class PluginMarketStore {
     }
   }
 
-  ({String name, List<MarketPluginEntry> plugins})? _parseIndexText(String text) {
+  ({String name, List<MarketPluginEntry> plugins})? _parseIndexText(
+    String text,
+  ) {
     try {
       final decoded = jsonDecode(text);
       if (decoded is! Map) return null;
@@ -252,13 +269,12 @@ class PluginMarketStore {
       final plugins = <MarketPluginEntry>[];
       for (final row in rows) {
         if (row is! Map) continue;
-        final entry = MarketPluginEntry.fromJson(Map<String, dynamic>.from(row));
+        final entry = MarketPluginEntry.fromJson(
+          Map<String, dynamic>.from(row),
+        );
         if (entry != null) plugins.add(entry);
       }
-      return (
-        name: '${decoded['name'] ?? '插件市场'}',
-        plugins: plugins,
-      );
+      return (name: '${decoded['name'] ?? '插件市场'}', plugins: plugins);
     } catch (_) {
       return null;
     }
@@ -293,20 +309,19 @@ class PluginMarketStore {
     onProgress?.call(0.02, '正在连接插件源…');
     final bytes = await _download(entry, onProgress: onProgress);
     if (bytes == null) {
-      return const MarketInstallOutcome(
-        ok: false,
-        message: '下载失败，检查网络后重试',
-      );
+      return const MarketInstallOutcome(ok: false, message: '下载失败，检查网络后重试');
     }
     if (entry.sha256.isNotEmpty) {
       onProgress?.call(0.55, '正在校验文件…');
       final digest = sha256.convert(bytes).toString();
       if (digest != entry.sha256) {
-        return const MarketInstallOutcome(
-          ok: false,
-          message: '文件校验没通过，已放弃安装',
-        );
+        return const MarketInstallOutcome(ok: false, message: '文件校验没通过，已放弃安装');
       }
+    }
+
+    if (entry.isSiteModule) {
+      onProgress?.call(0.62, '正在装站点合集…');
+      return _installSiteModuleBytes(bytes, entry, onProgress: onProgress);
     }
 
     if (entry.isIdj) {
@@ -323,14 +338,15 @@ class PluginMarketStore {
       }
     }();
     if (parsed == null) {
-      return const MarketInstallOutcome(
-        ok: false,
-        message: '这个包不是本机能识别的插件格式',
-      );
+      return const MarketInstallOutcome(ok: false, message: '这个包不是本机能识别的插件格式');
     }
     onProgress?.call(0.75, '正在释放文件…');
-    return _installFxpPackage(parsed.manifest, parsed.files, entry,
-        onProgress: onProgress);
+    return _installFxpPackage(
+      parsed.manifest,
+      parsed.files,
+      entry,
+      onProgress: onProgress,
+    );
   }
 
   Future<List<int>?> _download(
@@ -359,6 +375,96 @@ class PluginMarketStore {
       }
     }
     return null;
+  }
+
+  /// 站点合集包（sitemod）：装站点库 + 装内置站点模块。
+  ///
+  /// 影视区站点剥离出版本后，随包既没有站点库、也没有影视站模块；用户从
+  /// 市场点一次安装，这里把两样都放回去：
+  /// * `site_library.sql.gz` → `<应用支持目录>/site_library/plugin_site_library.sql.gz`
+  ///   （库装载链优先读它，库本身的签名与哈希原样保留）；
+  /// * `sites.json` → [BuiltinSiteModules.installFromText]（同 id 覆盖更新）。
+  Future<MarketInstallOutcome> _installSiteModuleBytes(
+    List<int> bytes,
+    MarketPluginEntry entry, {
+    MarketProgress? onProgress,
+  }) async {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    } catch (_) {
+      return const MarketInstallOutcome(ok: false, message: '这个站点包打不开，文件可能没下全');
+    }
+    List<int>? libraryBytes;
+    String? sitesJson;
+    for (final file in archive) {
+      if (!file.isFile) continue;
+      final name = file.name.split('/').last;
+      if (name == 'site_library.sql.gz' || name == 'site_library.sql') {
+        libraryBytes = file.content as List<int>;
+      } else if (name == 'sites.json') {
+        sitesJson = utf8.decode(
+          file.content as List<int>,
+          allowMalformed: true,
+        );
+      }
+    }
+    if (libraryBytes == null && sitesJson == null) {
+      return const MarketInstallOutcome(ok: false, message: '这个站点包里没有站点数据');
+    }
+    var added = 0;
+    if (libraryBytes != null) {
+      try {
+        onProgress?.call(0.72, '正在写入站点库…');
+        final support = await getApplicationSupportDirectory();
+        final dir = Directory('${support.path}/site_library');
+        await dir.create(recursive: true);
+        final gzipped =
+            libraryBytes.length > 2 &&
+            libraryBytes[0] == 0x1f &&
+            libraryBytes[1] == 0x8b;
+        final target = File(
+          '${dir.path}/plugin_site_library'
+          '${gzipped ? '.sql.gz' : '.sql'}',
+        );
+        await target.writeAsBytes(libraryBytes, flush: true);
+      } catch (_) {
+        return const MarketInstallOutcome(
+          ok: false,
+          message: '站点库写入失败，检查存储空间后重试',
+        );
+      }
+    }
+    if (sitesJson != null) {
+      onProgress?.call(0.85, '正在登记站点…');
+      final imported = await BuiltinSiteModules.installFromText(sitesJson);
+      added += imported.installed + imported.replaced;
+    }
+    // 影视区站点解锁：站点库里 `type=video` 的影视站对账时才登记进站表，
+    // 置位后立刻对账一次，用户不用重启就能在影视区看到站点。
+    onProgress?.call(0.9, '正在放开影视站点…');
+    try {
+      await SourceRegistry.instance.setFilmSitesUnlocked(true);
+    } catch (_) {}
+    // 装好之后把「老库已清」的标记与装载戳清掉，下次启动走新库重新装。
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('site_library_stripped_purge_v1');
+      await prefs.remove('site_library_bundled_asset_sha256_v1');
+      await prefs.remove('site_library_bundled_direct_sha256_v1');
+    } catch (_) {}
+    onProgress?.call(0.95, '正在装载站点…');
+    try {
+      await SiteLibraryService.instance.ensureLoadedForRead();
+    } catch (_) {}
+    final installed = await installedVersions();
+    installed[entry.pluginId] = entry.version;
+    await _writeInstalled(installed);
+    return MarketInstallOutcome(
+      ok: true,
+      message: added > 0 ? '已装好影视站点合集（$added 个内置站＋站点库）' : '已装好影视站点合集（站点库）',
+      addedSites: added,
+    );
   }
 
   /// 文本插件包（.idjplugin）：交 idj 仓库装，装完进插件区。
@@ -583,8 +689,9 @@ class PluginMarketStore {
     // 删源文件同口径）。
     try {
       final support = await getApplicationSupportDirectory();
-      final packageDir =
-          Directory('${support.path}/fxp_plugins/${entry.pluginId}');
+      final packageDir = Directory(
+        '${support.path}/fxp_plugins/${entry.pluginId}',
+      );
       if (await packageDir.exists()) {
         await packageDir.delete(recursive: true);
       }
@@ -595,14 +702,8 @@ class PluginMarketStore {
     installed.remove(entry.pluginId);
     await _writeInstalled(installed);
     if (removed.isEmpty) {
-      return const MarketInstallOutcome(
-        ok: true,
-        message: '已从已装列表移除',
-      );
+      return const MarketInstallOutcome(ok: true, message: '已从已装列表移除');
     }
-    return MarketInstallOutcome(
-      ok: true,
-      message: '已卸载 ${removed.length} 个站点',
-    );
+    return MarketInstallOutcome(ok: true, message: '已卸载 ${removed.length} 个站点');
   }
 }

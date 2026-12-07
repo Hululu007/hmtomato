@@ -25,6 +25,7 @@ import '../services/connectivity_status.dart';
 import '../services/imported_book_store.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
+import '../services/nonvideo_play.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_store.dart';
 import '../services/source_registry.dart';

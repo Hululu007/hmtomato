@@ -12,6 +12,7 @@ import '../models/book_comment.dart';
 import '../models/book_detail.dart';
 import '../models/chapter_media.dart';
 import '../models/media_item.dart';
+import '../services/player_menu_preferences.dart';
 import '../services/api_client.dart';
 import '../services/app_theme.dart';
 import '../services/audio_download_store.dart';
@@ -888,12 +889,18 @@ class _AudioPageState extends State<AudioPage> {
                         c._seekTo(Duration(milliseconds: value.round())),
                     onBack10: c._ready
                         ? () => c._seekTo(
-                            c._position.value - const Duration(seconds: 10),
+                            c._position.value -
+                                Duration(
+                                  seconds: PlayerMenuPreferences.seekStep.value,
+                                ),
                           )
                         : null,
                     onForward10: c._ready
                         ? () => c._seekTo(
-                            c._position.value + const Duration(seconds: 10),
+                            c._position.value +
+                                Duration(
+                                  seconds: PlayerMenuPreferences.seekStep.value,
+                                ),
                           )
                         : null,
                   ),

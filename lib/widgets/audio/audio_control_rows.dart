@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../services/player_menu_preferences.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../services/audio_page_theme.dart';
@@ -147,9 +149,25 @@ class AudioTimeSeekRow extends StatelessWidget {
     final active = enabled && maximum > 0;
     final row = Row(
       children: [
-        _SkipLabel(text: '-10 s', onTap: onBack10, theme: theme, real: real),
+        ValueListenableBuilder<int>(
+          valueListenable: PlayerMenuPreferences.seekStep,
+          builder: (context, step, _) => _SkipLabel(
+            text: '-$step s',
+            onTap: onBack10,
+            theme: theme,
+            real: real,
+          ),
+        ),
         Expanded(child: _buildTrack(context, theme, value, maximum, active)),
-        _SkipLabel(text: '+10 s', onTap: onForward10, theme: theme, real: real),
+        ValueListenableBuilder<int>(
+          valueListenable: PlayerMenuPreferences.seekStep,
+          builder: (context, step, _) => _SkipLabel(
+            text: '+$step s',
+            onTap: onForward10,
+            theme: theme,
+            real: real,
+          ),
+        ),
       ],
     );
     return real ? SizedBox(height: realHeight, child: row) : row;

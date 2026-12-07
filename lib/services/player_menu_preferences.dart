@@ -153,15 +153,30 @@ class PlayerMenuPreferences {
   static const _subtitleColorKey = 'player_subtitle_color';
   static const _subtitlePositionTopKey = 'player_subtitle_position_top';
   static const _subtitleStrokeKey = 'player_subtitle_stroke';
+  static const _seekStepKey = 'player_seek_step_seconds';
 
   /// 长按倍速可选倍率（SPEC M9 参考默认 3.0x）。
   static const boostRates = <double>[1.5, 2, 2.5, 3];
+
+  /// ±快进/快退的可选步长（秒）。
+  ///
+  /// 2026-12-08 用户令：「快进 10 不能快进太多」——定步默认从 10 s 收到 5 s，
+  /// 短剧一集才一两分钟，10 s 一跳就是小半集。菜单里仍可自己调到 10/15/30。
+  static const seekSteps = <int>[3, 5, 10, 15, 30];
+
+  /// 默认步长（秒）。改这个值等于改全壳的定步快进/快退。
+  static const defaultSeekStep = 5;
 
   static final ValueNotifier<PlayerOsdSettings> osd =
       ValueNotifier<PlayerOsdSettings>(const PlayerOsdSettings());
   static final ValueNotifier<PersistentProgressMode> progressMode =
       ValueNotifier<PersistentProgressMode>(PersistentProgressMode.auto);
   static final ValueNotifier<double> boostRate = ValueNotifier<double>(3);
+
+  /// ±快进/快退步长（秒）。播放器控件、听书页、演员库内嵌播放器共用这一份。
+  static final ValueNotifier<int> seekStep = ValueNotifier<int>(
+    defaultSeekStep,
+  );
   static final ValueNotifier<PlayOrderMode> playOrder =
       ValueNotifier<PlayOrderMode>(PlayOrderMode.autoNext);
   static final ValueNotifier<SubtitleStyleSettings> subtitleStyle =
@@ -189,6 +204,10 @@ class PlayerMenuPreferences {
       boostRate.value = savedBoost != null && boostRates.contains(savedBoost)
           ? savedBoost
           : 3;
+      final savedStep = prefs.getInt(_seekStepKey);
+      seekStep.value = savedStep != null && seekSteps.contains(savedStep)
+          ? savedStep
+          : defaultSeekStep;
       final savedOrder = prefs.getString(_playOrderKey);
       if (savedOrder != null) {
         playOrder.value = PlayOrderMode.values.firstWhere(
@@ -222,6 +241,7 @@ class PlayerMenuPreferences {
     osd.value = const PlayerOsdSettings();
     progressMode.value = PersistentProgressMode.auto;
     boostRate.value = 3;
+    seekStep.value = defaultSeekStep;
     playOrder.value = PlayOrderMode.autoNext;
     subtitleStyle.value = const SubtitleStyleSettings();
   }
@@ -253,6 +273,15 @@ class PlayerMenuPreferences {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_boostRateKey, boostRate.value);
+    } catch (_) {}
+  }
+
+  /// 改 ±快进步长（秒）。只接受 [seekSteps] 里的值，别的按默认值收。
+  static Future<void> setSeekStep(int seconds) async {
+    seekStep.value = seekSteps.contains(seconds) ? seconds : defaultSeekStep;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_seekStepKey, seekStep.value);
     } catch (_) {}
   }
 

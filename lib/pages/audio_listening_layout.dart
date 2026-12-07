@@ -202,16 +202,22 @@ extension _AudioListeningLayout on _AudioPageState {
                                                   onBack10: c._ready
                                                       ? () => c._seekTo(
                                                           c._position.value -
-                                                              const Duration(
-                                                                seconds: 10,
+                                                              Duration(
+                                                                seconds:
+                                                                    PlayerMenuPreferences
+                                                                        .seekStep
+                                                                        .value,
                                                               ),
                                                         )
                                                       : null,
                                                   onForward10: c._ready
                                                       ? () => c._seekTo(
                                                           c._position.value +
-                                                              const Duration(
-                                                                seconds: 10,
+                                                              Duration(
+                                                                seconds:
+                                                                    PlayerMenuPreferences
+                                                                        .seekStep
+                                                                        .value,
                                                               ),
                                                         )
                                                       : null,
@@ -443,12 +449,20 @@ extension _AudioListeningLayout on _AudioPageState {
                             c._seekTo(Duration(milliseconds: value.round())),
                         onBack10: c._ready
                             ? () => c._seekTo(
-                                c._position.value - const Duration(seconds: 10),
+                                c._position.value -
+                                    Duration(
+                                      seconds:
+                                          PlayerMenuPreferences.seekStep.value,
+                                    ),
                               )
                             : null,
                         onForward10: c._ready
                             ? () => c._seekTo(
-                                c._position.value + const Duration(seconds: 10),
+                                c._position.value +
+                                    Duration(
+                                      seconds:
+                                          PlayerMenuPreferences.seekStep.value,
+                                    ),
                               )
                             : null,
                         real: true,

@@ -83,8 +83,7 @@ class PlayerEmbedPageActions {
   final PlayerSleepTimer sleepTimer;
   final int introSkipSeconds;
   final int outroSkipSeconds;
-  final void Function(int introSeconds, int outroSeconds)
-  onSkipSettingsChanged;
+  final void Function(int introSeconds, int outroSeconds) onSkipSettingsChanged;
 
   final VoidCallback onReload;
 
@@ -192,11 +191,8 @@ TextStyle get _rowLabelStyle =>
     const TextStyle(color: _menuText, fontSize: 14.5);
 TextStyle get _rowValueStyle =>
     const TextStyle(color: _menuSub, fontSize: 12.5);
-TextStyle get _sectionStyle => const TextStyle(
-  color: _menuSub,
-  fontSize: 12,
-  fontWeight: FontWeight.w600,
-);
+TextStyle get _sectionStyle =>
+    const TextStyle(color: _menuSub, fontSize: 12, fontWeight: FontWeight.w600);
 
 /// 打开统一「更多」菜单：横屏右侧栏、竖屏底部弹层。
 Future<void> showPlayerEmbedMenu({
@@ -404,8 +400,7 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
           key: const ValueKey('embed-menu-info'),
           icon: Icons.info_outline,
           label: '播放信息',
-          onTap: () =>
-              showPlayerInfoDialog(context, loadInfo: widget.loadInfo),
+          onTap: () => showPlayerInfoDialog(context, loadInfo: widget.loadInfo),
         ),
         _navRow(
           key: const ValueKey('embed-menu-kernel'),
@@ -438,6 +433,16 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
             label: '长按倍速',
             value: '${_trimRate(boost)}x',
             onTap: () => _pickBoostRate(context),
+          ),
+        ),
+        ValueListenableBuilder<int>(
+          valueListenable: PlayerMenuPreferences.seekStep,
+          builder: (context, step, _) => _navRow(
+            key: const ValueKey('embed-menu-seek-step'),
+            icon: Icons.fast_forward_outlined,
+            label: '快进步长',
+            value: '$step 秒',
+            onTap: () => _pickSeekStep(context),
           ),
         ),
         _navRow(
@@ -626,7 +631,9 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
           label: '硬件加速',
           value: _decoder != VideoDecoderPreference.software,
           onChanged: (value) => _setDecoder(
-            value ? VideoDecoderPreference.hardware : VideoDecoderPreference.software,
+            value
+                ? VideoDecoderPreference.hardware
+                : VideoDecoderPreference.software,
           ),
         ),
         _navRow(
@@ -786,6 +793,20 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
       current: PlayerMenuPreferences.boostRate.value,
     );
     if (picked != null) await PlayerMenuPreferences.setBoostRate(picked);
+  }
+
+  /// ±快进/快退步长（用户 2026-12-08 令：默认从 10 s 收到 5 s）。
+  Future<void> _pickSeekStep(BuildContext context) async {
+    final picked = await showEmbedRadioSheet<int>(
+      context,
+      title: '快进步长',
+      options: [
+        for (final step in PlayerMenuPreferences.seekSteps)
+          (step, '$step 秒', null),
+      ],
+      current: PlayerMenuPreferences.seekStep.value,
+    );
+    if (picked != null) await PlayerMenuPreferences.setSeekStep(picked);
   }
 
   Future<void> _pickProgressMode(BuildContext context) async {
@@ -1013,38 +1034,38 @@ Future<T?> showEmbedRadioSheet<T>(
                 ),
               ),
             ),
-          for (final (value, label, description) in options)
-            InkWell(
-              onTap: () => Navigator.of(sheetContext).pop(value),
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: description == null ? 48 : 60,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(label, style: _rowLabelStyle),
-                          if (description != null) ...[
-                            const SizedBox(height: 2),
-                            Text(description, style: _rowValueStyle),
+            for (final (value, label, description) in options)
+              InkWell(
+                onTap: () => Navigator.of(sheetContext).pop(value),
+                child: Container(
+                  constraints: BoxConstraints(
+                    minHeight: description == null ? 48 : 60,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(label, style: _rowLabelStyle),
+                            if (description != null) ...[
+                              const SizedBox(height: 2),
+                              Text(description, style: _rowValueStyle),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                    if (value == current)
-                      const Icon(Icons.check, color: _menuAccent, size: 20),
-                  ],
+                      if (value == current)
+                        const Icon(Icons.check, color: _menuAccent, size: 20),
+                    ],
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 8),
           ],
         ),
@@ -1075,35 +1096,35 @@ Future<void> showPlayerSleepSheet(
               padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Text(
                 '定时关闭',
-              style: TextStyle(
-                color: _menuText,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+                style: TextStyle(
+                  color: _menuText,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
-          for (final choice in PlayerSleepChoice.values)
+            for (final choice in PlayerSleepChoice.values)
+              InkWell(
+                onTap: () {
+                  choice.applyTo(timer);
+                  Navigator.of(sheetContext).pop(false);
+                },
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.centerLeft,
+                  child: Text(choice.label, style: _rowLabelStyle),
+                ),
+              ),
             InkWell(
-              onTap: () {
-                choice.applyTo(timer);
-                Navigator.of(sheetContext).pop(false);
-              },
+              onTap: () => Navigator.of(sheetContext).pop(true),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 alignment: Alignment.centerLeft,
-                child: Text(choice.label, style: _rowLabelStyle),
+                child: Text('自定义分钟…', style: _rowLabelStyle),
               ),
             ),
-          InkWell(
-            onTap: () => Navigator.of(sheetContext).pop(true),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              alignment: Alignment.centerLeft,
-              child: Text('自定义分钟…', style: _rowLabelStyle),
-            ),
-          ),
             const SizedBox(height: 8),
           ],
         ),
@@ -1120,9 +1141,7 @@ Future<int?> _askMinutes(
   required String title,
   int initial = 0,
 }) async {
-  final controller = TextEditingController(
-    text: initial > 0 ? '$initial' : '',
-  );
+  final controller = TextEditingController(text: initial > 0 ? '$initial' : '');
   final value = await showDialog<int>(
     context: context,
     builder: (dialogContext) => XpAlertDialog(
@@ -1322,10 +1341,7 @@ Future<void> showPlayerInfoDialog(
                   ? native!.decoderName
                   : info.decoderPrefLabel,
             ),
-            (
-              '分辨率',
-              width > 0 && height > 0 ? '${width}x$height' : '—',
-            ),
+            ('分辨率', width > 0 && height > 0 ? '${width}x$height' : '—'),
             (
               '帧率',
               (native?.frameRate ?? 0) > 0
@@ -1571,8 +1587,7 @@ class _SkipSettingsDialogState extends State<_SkipSettingsDialog> {
                 padding: const EdgeInsets.only(right: 8),
                 child: ActionChip(
                   label: Text('${seconds}s'),
-                  onPressed: () =>
-                      setState(() => controller.text = '$seconds'),
+                  onPressed: () => setState(() => controller.text = '$seconds'),
                 ),
               ),
           ],
@@ -1709,10 +1724,7 @@ class _SubtitleStyleSheetBody extends StatelessWidget {
               Row(
                 children: [
                   const Expanded(
-                    child: Text(
-                      '显示在上方',
-                      style: TextStyle(color: _menuText),
-                    ),
+                    child: Text('显示在上方', style: TextStyle(color: _menuText)),
                   ),
                   Switch(
                     value: style.positionTop,
@@ -1730,8 +1742,7 @@ class _SubtitleStyleSheetBody extends StatelessWidget {
                   Switch(
                     value: style.stroke,
                     activeTrackColor: _menuAccent,
-                    onChanged: (value) =>
-                        update(style.copyWith(stroke: value)),
+                    onChanged: (value) => update(style.copyWith(stroke: value)),
                   ),
                 ],
               ),
@@ -1769,9 +1780,7 @@ class _OsdSettingsSheetBody extends StatelessWidget {
         Widget switchLine(String label, bool value, ValueChanged<bool> set) {
           return Row(
             children: [
-              Expanded(
-                child: Text(label, style: _rowLabelStyle),
-              ),
+              Expanded(child: Text(label, style: _rowLabelStyle)),
               Switch(
                 value: value,
                 activeTrackColor: _menuAccent,
@@ -1823,9 +1832,7 @@ class _OsdSettingsSheetBody extends StatelessWidget {
                   const Spacer(),
                   IconButton(
                     onPressed: osd.fontSize > 8
-                        ? () => update(
-                            osd.copyWith(fontSize: osd.fontSize - 1),
-                          )
+                        ? () => update(osd.copyWith(fontSize: osd.fontSize - 1))
                         : null,
                     icon: const Icon(Icons.remove, color: _menuText),
                   ),
@@ -1839,9 +1846,7 @@ class _OsdSettingsSheetBody extends StatelessWidget {
                   ),
                   IconButton(
                     onPressed: osd.fontSize < 20
-                        ? () => update(
-                            osd.copyWith(fontSize: osd.fontSize + 1),
-                          )
+                        ? () => update(osd.copyWith(fontSize: osd.fontSize + 1))
                         : null,
                     icon: const Icon(Icons.add, color: _menuText),
                   ),

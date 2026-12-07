@@ -37,7 +37,58 @@ NovelPayload parseNovelPayload(String url) {
 
 List<String> parsePicsUrls(String url) {
   final raw = url.trim().substring('pics://'.length);
-  return raw.split('&&').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
+  return raw
+      .split('&&')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList();
+}
+
+/// 小说章节取正文（书架 / 详情点进来的统一入口）。
+///
+/// 三种形态都要兜住：
+/// * `novel://` 载荷 —— 站点按阅读区约定回的标准形态，直接解；
+/// * 裸文本 —— FongMi 式回法把正文直接塞进地址，剥掉标签当正文；
+/// * 裸 http(s) —— 只是一条章节页地址，壳里没有规则去解析那一页，
+///   回空串由阅读器提示「本章没有正文」，绝不把地址当正文铺出来、
+///   也不会抛异常把整本书打不开。
+String novelTextOfPlayUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return '';
+  if (trimmed.startsWith('novel://')) return parseNovelPayload(trimmed).content;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return '';
+  }
+  return trimmed
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]+>'), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .trim();
+}
+
+/// 漫画一集的图址（书架 / 详情点进来的统一入口）。
+///
+/// `pics://` 载荷按约定拆；裸图址串按 [splitComicImageUrls] 认；其余
+/// （章节页地址、空串）回空列表，由看图页显示「这一章没取到图」，
+/// 不再抛 `substring` 越界把整个阅读器打挂。
+List<String> comicImageUrlsOfPlayUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return const [];
+  if (trimmed.startsWith('pics://')) return parsePicsUrls(trimmed);
+  final split = splitComicImageUrls(trimmed);
+  if (split != null) return split;
+  return const [];
+}
+
+/// 明显是视频流的地址（m3u8 / mp4 / flv …）。
+///
+/// 用来兜「阅读 tab 里的条目其实挂的是影视流」：这种情况按视频走，
+/// 不能硬塞进阅读器 / 看图页（塞进去只会黑屏或空白）。
+bool looksLikeVideoStreamUrl(String url) {
+  final path = url.trim().split('?').first.split('#').first.toLowerCase();
+  const extensions = ['.m3u8', '.mp4', '.flv', '.mkv', '.ts', '.mov', '.webm'];
+  return extensions.any(path.endsWith);
 }
 
 /// 登记表里阅读三区的登记形态（调用方把 ContentType 映射到这里；
@@ -51,7 +102,15 @@ bool _isBareHttpUrl(String value) =>
 bool _isImageUrl(String value) {
   if (!_isBareHttpUrl(value)) return false;
   final path = value.split('?').first.split('#').first.toLowerCase();
-  const extensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif'];
+  const extensions = [
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+    '.gif',
+    '.bmp',
+    '.avif',
+  ];
   return extensions.any(path.endsWith);
 }
 
@@ -104,4 +163,26 @@ List<String>? splitComicImageUrls(String url) {
       if (parts == null) return (kind: PlayUrlKind.video, url: url);
       return (kind: PlayUrlKind.pics, url: 'pics://${parts.join('&&')}');
   }
+}
+
+/// 书架分区声明的打开形态 vs 站方实际返回的形态，谁说话算数。
+///
+/// [preferred] 是书架 tab（或详情页品类）声明的品类，[detected] 是按第一条
+/// 集数的地址形态判出来的。规则：
+/// * 没声明，或两者一致 → 用判出来的；
+/// * 判出来是视频、而且确实是视频流地址（m3u8/mp4…）→ 按视频走（阅读 tab
+///   里混进影视条目时不能把阅读器打开成黑屏）；
+/// * 其余 → 按声明走。站点把正文/图集藏在一层 HTML 页面后面时，判出来的
+///   是 video，照旧走就会拿视频内核去播一个网页 —— 这正是「书架里的小说 /
+///   漫画点开打不开」的老病根。
+PlayUrlKind resolveShelfOpenKind({
+  required PlayUrlKind? preferred,
+  required PlayUrlKind detected,
+  required String firstUrl,
+}) {
+  if (preferred == null || preferred == detected) return detected;
+  if (detected == PlayUrlKind.video && looksLikeVideoStreamUrl(firstUrl)) {
+    return PlayUrlKind.video;
+  }
+  return preferred;
 }

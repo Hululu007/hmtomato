@@ -59,11 +59,7 @@ String computeSiteLibraryPayloadSha256({
   required Iterable<({String siteId, String kind, String name})> stations,
   required Iterable<({String siteId, String codeSha256})> codes,
   required Iterable<({String assetId, String md5})> assets,
-  required ({
-    String formatVersion,
-    String coreVersion,
-    String libraryVersion,
-  })
+  required ({String formatVersion, String coreVersion, String libraryVersion})
   manifest,
 }) {
   final parts = <String>[
@@ -254,8 +250,7 @@ List<SiteLibraryRosterEntry> parseSiteLibraryRoster(String text) {
   final out = <SiteLibraryRosterEntry>[];
   for (final raw in rows) {
     if (raw is! Map) continue;
-    final id = '${raw['id'] ?? raw['canon_id'] ?? raw['canonId'] ?? ''}'
-        .trim();
+    final id = '${raw['id'] ?? raw['canon_id'] ?? raw['canonId'] ?? ''}'.trim();
     if (id.isEmpty) continue;
     final adultRaw = raw['adult'] ?? raw['is_adult'] ?? raw['isAdult'];
     out.add(
@@ -264,7 +259,8 @@ List<SiteLibraryRosterEntry> parseSiteLibraryRoster(String text) {
         name: '${raw['name'] ?? id}',
         zone: '${raw['zone'] ?? 'video'}',
         adult: adultRaw == true || adultRaw == 1 || adultRaw == '1',
-        sort: (raw['sort'] as num?)?.toInt() ??
+        sort:
+            (raw['sort'] as num?)?.toInt() ??
             (raw['sort_order'] as num?)?.toInt() ??
             (raw['sortOrder'] as num?)?.toInt() ??
             0,
@@ -298,8 +294,7 @@ List<SiteLibraryStation> parseBundledRosterStations(String text) {
     if (raw is! Map) continue;
     final canonId = '${raw['id'] ?? raw['canon_id'] ?? raw['canonId'] ?? ''}'
         .trim();
-    final siteId =
-        '${raw['siteId'] ?? raw['site_id'] ?? canonId}'.trim();
+    final siteId = '${raw['siteId'] ?? raw['site_id'] ?? canonId}'.trim();
     if (siteId.isEmpty) continue;
     final kind = '${raw['kind'] ?? ''}';
     final adultRaw = raw['adult'] ?? raw['is_adult'] ?? raw['isAdult'];
@@ -321,7 +316,8 @@ List<SiteLibraryStation> parseBundledRosterStations(String text) {
         zone: '${raw['zone'] ?? 'video'}',
         contentType: '${raw['zone'] ?? 'video'}',
         isAdult: adultRaw == true || adultRaw == 1 || adultRaw == '1',
-        sortOrder: (raw['sort'] as num?)?.toInt() ??
+        sortOrder:
+            (raw['sort'] as num?)?.toInt() ??
             (raw['sort_order'] as num?)?.toInt() ??
             (raw['sortOrder'] as num?)?.toInt() ??
             0,
@@ -534,7 +530,10 @@ List<List<Object?>> _parseSqlValueTuples(String text, int start) {
     while (true) {
       // 跳过元组内空白。
       while (i < text.length &&
-          (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r')) {
+          (text[i] == ' ' ||
+              text[i] == '\t' ||
+              text[i] == '\n' ||
+              text[i] == '\r')) {
         i++;
       }
       if (i >= text.length) {
@@ -568,7 +567,7 @@ List<List<Object?>> _parseSqlValueTuples(String text, int start) {
           throw const FormatException('VALUES 字符串未闭合');
         }
         row.add(buffer.toString());
-      } else if (ch == ')' ) {
+      } else if (ch == ')') {
         i++;
         break;
       } else if (ch == ',') {
@@ -577,9 +576,7 @@ List<List<Object?>> _parseSqlValueTuples(String text, int start) {
       } else {
         // 数字 / NULL / 其他裸字面量：读到分隔符为止。
         final begin = i;
-        while (i < text.length &&
-            text[i] != ',' &&
-            text[i] != ')') {
+        while (i < text.length && text[i] != ',' && text[i] != ')') {
           i++;
         }
         final token = text.substring(begin, i).trim();
@@ -604,7 +601,10 @@ List<List<Object?>> _parseSqlValueTuples(String text, int start) {
       }
       // 字符串读完后跳过空白，吃掉逗号或闭合括号。
       while (i < text.length &&
-          (text[i] == ' ' || text[i] == '\t' || text[i] == '\n' || text[i] == '\r')) {
+          (text[i] == ' ' ||
+              text[i] == '\t' ||
+              text[i] == '\n' ||
+              text[i] == '\r')) {
         i++;
       }
       if (i < text.length && text[i] == ',') {
@@ -814,15 +814,11 @@ class SiteLibraryImporter {
   SiteLibraryImporter({
     this.batchSize = 1000,
     this.currentCoreVersion = siteLibraryDefaultCoreVersion,
-    Future<SiteLibrarySqlExecutor> Function(String tempPath)?
-    executorFactory,
+    Future<SiteLibrarySqlExecutor> Function(String tempPath)? executorFactory,
   }) : _executorFactory =
            executorFactory ??
            ((tempPath) async {
-             final db = await openDatabase(
-               tempPath,
-               singleInstance: false,
-             );
+             final db = await openDatabase(tempPath, singleInstance: false);
              return SqfliteSiteLibraryExecutor(db);
            });
 
@@ -845,16 +841,10 @@ class SiteLibraryImporter {
   }) async {
     final sqlFile = File(sqlPath);
     if (dbPath.isEmpty) {
-      return const SiteLibraryImportOutcome(
-        ok: false,
-        error: '没有可替换的数据库路径',
-      );
+      return const SiteLibraryImportOutcome(ok: false, error: '没有可替换的数据库路径');
     }
     if (!await sqlFile.exists() || await sqlFile.length() == 0) {
-      return const SiteLibraryImportOutcome(
-        ok: false,
-        error: '选中的文件不存在或为空',
-      );
+      return const SiteLibraryImportOutcome(ok: false, error: '选中的文件不存在或为空');
     }
     final lower = sqlPath.toLowerCase();
     final isGz = lower.endsWith('.gz');
@@ -1004,8 +994,7 @@ class SiteLibraryImporter {
         }
         return SiteLibraryImportOutcome(
           ok: false,
-          error:
-              '换库失败：${sanitizeImportFailureReason('$e')}（已恢复原库）',
+          error: '换库失败：${sanitizeImportFailureReason('$e')}（已恢复原库）',
         );
       }
       return SiteLibraryImportOutcome(
@@ -1014,10 +1003,7 @@ class SiteLibraryImporter {
         libraryVersion: validated.version,
       );
     } on SiteLibraryImportCancelled {
-      return const SiteLibraryImportOutcome(
-        ok: false,
-        error: '已取消，数据库未改动',
-      );
+      return const SiteLibraryImportOutcome(ok: false, error: '已取消，数据库未改动');
     } catch (e, stack) {
       await ImportDebugLog.record(
         stage: '站点数据导入（单段文件路）',
@@ -1051,9 +1037,7 @@ class SiteLibraryImporter {
       final metaRows = await executor.query(
         'SELECT key, value FROM schema_meta',
       );
-      meta = {
-        for (final row in metaRows) '${row['key']}': '${row['value']}',
-      };
+      meta = {for (final row in metaRows) '${row['key']}': '${row['value']}'};
     } catch (_) {
       throw StateError('站点库结构不完整：读不到 schema_meta，不是站点库');
     }
@@ -1087,12 +1071,9 @@ class SiteLibraryImporter {
     }
     final manifest = manifestRows.first;
     final version = '${manifest['library_version'] ?? ''}';
-    final declaredCount =
-        (manifest['station_count'] as num?)?.toInt() ?? -1;
+    final declaredCount = (manifest['station_count'] as num?)?.toInt() ?? -1;
     if (declaredCount != stationRows.length) {
-      throw StateError(
-        '站数对不上：清单写 $declaredCount、实际 ${stationRows.length}，已拒绝',
-      );
+      throw StateError('站数对不上：清单写 $declaredCount、实际 ${stationRows.length}，已拒绝');
     }
     final metaCount = int.tryParse(meta['station_count'] ?? '');
     if (metaCount != null && metaCount != stationRows.length) {
@@ -1268,8 +1249,7 @@ class SiteLibraryService {
   /// 注册链据此给打包站打 bundled 标记、进影视内置区。
   bool get isBundledLoad => _bundledLoad;
 
-  List<SiteLibraryStation> get stations =>
-      List.unmodifiable(_stations);
+  List<SiteLibraryStation> get stations => List.unmodifiable(_stations);
 
   /// 当前库文件大小（字节；未导入为 0），load() 时刷新。
   int get libraryFileSizeBytes => _libraryFileSizeBytes;
@@ -1313,7 +1293,11 @@ class SiteLibraryService {
       final name = entity.uri.pathSegments.last;
       final lower = name.toLowerCase();
       if (!lower.endsWith('.sql') && !lower.endsWith('.sql.gz')) continue;
-      out.add((name: name, path: entity.path, sizeBytes: await entity.length()));
+      out.add((
+        name: name,
+        path: entity.path,
+        sizeBytes: await entity.length(),
+      ));
     }
     out.sort((a, b) => a.name.compareTo(b.name));
     return out;
@@ -1356,8 +1340,7 @@ class SiteLibraryService {
       return;
     }
     final stat = await dbFile.stat();
-    final stamp =
-        '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
+    final stamp = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
     if (!force && _imported && _stamp == stamp) return;
     // 冷启复用（2026-12-02 站点重载修复）：上面的文件戳捷径只
     // 在进程内成立（_imported/_stamp 都是内存态），冷启恒不命
@@ -1432,9 +1415,7 @@ class SiteLibraryService {
         'SELECT site_id, file_name, code_text, code_sha256, ext, '
         'class_name, jar_asset_id FROM station_code',
       );
-      final codeBySite = {
-        for (final row in codeRows) '${row['site_id']}': row,
-      };
+      final codeBySite = {for (final row in codeRows) '${row['site_id']}': row};
       final stations = await _materializeAll(dir, stationRows, codeBySite);
       _stations = stations;
       _imported = true;
@@ -1455,18 +1436,9 @@ class SiteLibraryService {
       // 损坏、读库失败）都只剩「三区全 0」一个表象，无日志、
       // 无失败记录可查。自此留痕：应用日志＋定点日志＋失败
       // 记录（管理页可见）各一份，中文原因。
-      AppLog.w(
-        'site-library',
-        '站点库读盘加载失败，已回名单态',
-        error: error,
-        stack: stack,
-      );
+      AppLog.w('site-library', '站点库读盘加载失败，已回名单态', error: error, stack: stack);
       unawaited(
-        ImportDebugLog.record(
-          stage: '站点库读盘加载',
-          error: error,
-          stack: stack,
-        ),
+        ImportDebugLog.record(stage: '站点库读盘加载', error: error, stack: stack),
       );
       unawaited(
         ImportFailureStore.record(
@@ -1501,12 +1473,17 @@ class SiteLibraryService {
     final out = <SiteLibraryStation>[];
     const chunkSize = 32;
     for (var start = 0; start < rows.length; start += chunkSize) {
-      final end =
-          (start + chunkSize > rows.length) ? rows.length : start + chunkSize;
+      final end = (start + chunkSize > rows.length)
+          ? rows.length
+          : start + chunkSize;
       out.addAll(
         await Future.wait([
           for (var i = start; i < end; i++)
-            _materializeStation(dir, rows[i], codeBySite['${rows[i]['site_id']}']),
+            _materializeStation(
+              dir,
+              rows[i],
+              codeBySite['${rows[i]['site_id']}'],
+            ),
         ]),
       );
     }
@@ -1544,9 +1521,7 @@ class SiteLibraryService {
           : siteId;
       if (codeText != null) {
         final codeDir = Directory('${dir.path}/code/$hashKey');
-        final target = File(
-          '${codeDir.path}/${fileName ?? 'code.txt'}',
-        );
+        final target = File('${codeDir.path}/${fileName ?? 'code.txt'}');
         // 单站落盘失败只丢这一站的代码（计数与名单不受影响）：
         // 此前任一站写文件抛错会冒泡进 load() 的全吞 catch，
         // 整库 639 站一起归零（2026-11-29 +3 真机复盘的脆弱
@@ -1681,6 +1656,11 @@ class SiteLibraryService {
   /// 即可定案设备侧触发步（2026-11-29 考古修法 3）。
   Future<String?> bundledLoadFailureHintZh() async {
     if (_imported) return null;
+    // 2026-12-08：影视区站点剥离出版本里，随包没有站点库、影视站模块也
+    // 不随包。空态直接指路插件市场，别让用户以为是加载失败。
+    if (await _loadBundledAssetBytes() == null) {
+      return '影视站点已移到插件市场：我的 → 插件市场，装「影视站点合集」就回来了';
+    }
     final record = await ImportFailureStore.read();
     if (record == null ||
         record.scopeZh != ImportFailureStore.scopeBundledLoad) {
@@ -1720,8 +1700,7 @@ class SiteLibraryService {
   /// 存资产 sha256。此后冷启 ensure 先走直读快路，不再每程
   /// 先撞一遍已证实走不通的 sqflite 装库链（慢且必败）；直
   /// 读失败即清戳、回落全链重试。
-  static const _bundledDirectStampKey =
-      'site_library_bundled_direct_sha256_v1';
+  static const _bundledDirectStampKey = 'site_library_bundled_direct_sha256_v1';
 
   /// 站表索引缓存文件名（与包内资产内容戳绑定）。
   static const _stationCacheFileName = 'stations_index.json';
@@ -1842,9 +1821,7 @@ class SiteLibraryService {
         'db_mtime_ms': stat.modified.millisecondsSinceEpoch,
         'db_size': stat.size,
         'version': version ?? '',
-        'stations': [
-          for (final station in stations) _stationToCache(station),
-        ],
+        'stations': [for (final station in stations) _stationToCache(station)],
       };
       final target = File('${dir.path}/$_dbIndexFileName');
       final temp = File('${target.path}.tmp');
@@ -1889,9 +1866,7 @@ class SiteLibraryService {
           cachedSize == stat.size;
       if (!statMatches) {
         if (await _streamedSha256(dbFile) != expectedSha) return false;
-        unawaited(
-          _refreshDbIndexStat(dir, dbFile, raw, stat),
-        );
+        unawaited(_refreshDbIndexStat(dir, dbFile, raw, stat));
       }
       final list = raw['stations'];
       if (list is! List) return false;
@@ -2009,6 +1984,10 @@ class SiteLibraryService {
   /// 解成 .sql 时回落明文资产。返回字节与是否为 gzip（按魔数判定，
   /// 不信文件名），读不到返回 null。
   Future<({Uint8List bytes, bool gzipped})?> _loadBundledAssetBytes() async {
+    // 2026-12-08 用户令：影视区站点整批剥离到插件市场，随包不再带站点库。
+    // 插件市场装回来的库落在这里，优先级高于随包资产（有就用插件那份）。
+    final installed = await _loadPluginSiteLibraryBytes();
+    if (installed != null) return installed;
     for (final path in <String>[
       bundledSiteLibraryAssetPath,
       bundledSiteLibraryPlainAssetPath,
@@ -2026,6 +2005,64 @@ class SiteLibraryService {
       } catch (_) {
         continue;
       }
+    }
+    return null;
+  }
+
+  /// 「本版没有站点库来源」时清一次老库（marker 记 prefs，只做一次）。
+  ///
+  /// 只删派生产物（库文件与两份站表索引），不删落盘的站代码文件：站点库
+  /// 由插件重新装回来时，同一批代码路径还能直接用，省一次重解析。
+  Future<void> _purgeStaleLibraryOnce() async {
+    const marker = 'site_library_stripped_purge_v1';
+    try {
+      final prefs = await _prefsProvider();
+      if (prefs.getBool(marker) == true) return;
+      final dir = await _libraryDir();
+      if (await dir.exists()) {
+        for (final name in <String>[
+          'site_library.db',
+          'site_library.db-wal',
+          'site_library.db-shm',
+          'stations_index.json',
+          'stations_index_db.json',
+        ]) {
+          final file = File('${dir.path}/$name');
+          if (await file.exists()) await file.delete();
+        }
+      }
+      await prefs.remove(_bundledAssetStampKey);
+      await prefs.remove(_bundledDirectStampKey);
+      await prefs.setBool(marker, true);
+      AppLog.w('site-library', '本版不带站点库：已清掉老机器上导入过的库文件');
+    } catch (error) {
+      AppLog.w('site-library', '清老库文件失败', error: error);
+    }
+  }
+
+  /// 插件市场装来的站点库（`sitemod` 包里的 `site_library.sql.gz`）。
+  ///
+  /// 影视区站点剥离出版本里随包没有站点库资产，站点库改由插件装进
+  /// `<应用支持目录>/site_library/plugin_site_library.sql.gz`，装完下次
+  /// 启动走同一条解析/校验/落盘链（库本身仍带原来的签名与哈希）。
+  Future<({Uint8List bytes, bool gzipped})?>
+  _loadPluginSiteLibraryBytes() async {
+    try {
+      final dir = await _libraryDir();
+      for (final name in <String>[
+        'plugin_site_library.sql.gz',
+        'plugin_site_library.sql',
+      ]) {
+        final file = File('${dir.path}/$name');
+        if (!await file.exists()) continue;
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) continue;
+        final gzipped =
+            bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
+        return (bytes: bytes, gzipped: gzipped);
+      }
+    } catch (error) {
+      AppLog.w('site-library', '插件站点库读取失败', error: error);
     }
     return null;
   }
@@ -2062,7 +2099,11 @@ class SiteLibraryService {
       // 每次冷启都重来会让弹窗只好退化到「只有名字的名单」，点站打不开。
       // 装载成功一次后把站表索引写盘（轻量 JSON，代码文件本来就在盘上），
       // 之后冷启只读索引即可，几百毫秒装完。
-      if (await _tryLoadStationCache(dir, assetSha: assetSha, sizeBytes: bytes.length)) {
+      if (await _tryLoadStationCache(
+        dir,
+        assetSha: assetSha,
+        sizeBytes: bytes.length,
+      )) {
         return true;
       }
       final dump = await parseSiteLibrarySqlDump(
@@ -2074,16 +2115,16 @@ class SiteLibraryService {
         for (final row in dump.codeRows) '${row['site_id']}': row,
       };
       // 与 load() 的 SELECT 排序同口径（sort_order, name）。
-      final sortedRows = [...dump.stationRows]..sort((a, b) {
-        final bySort = ((a['sort_order'] as num?)?.toInt() ?? 0)
-            .compareTo((b['sort_order'] as num?)?.toInt() ?? 0);
-        if (bySort != 0) return bySort;
-        return '${a['name'] ?? ''}'.compareTo('${b['name'] ?? ''}');
-      });
+      final sortedRows = [...dump.stationRows]
+        ..sort((a, b) {
+          final bySort = ((a['sort_order'] as num?)?.toInt() ?? 0).compareTo(
+            (b['sort_order'] as num?)?.toInt() ?? 0,
+          );
+          if (bySort != 0) return bySort;
+          return '${a['name'] ?? ''}'.compareTo('${b['name'] ?? ''}');
+        });
       final stations = await _materializeAll(dir, sortedRows, codeBySite);
-      unawaited(
-        _writeStationCache(dir, assetSha, validated.version, stations),
-      );
+      unawaited(_writeStationCache(dir, assetSha, validated.version, stations));
       _stations = stations;
       _imported = true;
       _bundledLoad = true;
@@ -2095,25 +2136,14 @@ class SiteLibraryService {
       _stamp = null;
       await _assembleLiveSources();
       unawaited(
-        ImportFailureStore.clearIfScope(
-          ImportFailureStore.scopeBundledLoad,
-        ),
+        ImportFailureStore.clearIfScope(ImportFailureStore.scopeBundledLoad),
       );
       AppLog.i('site-library', '打包站点库直读装载完成（${stations.length} 站）');
       return true;
     } catch (error, stack) {
-      AppLog.w(
-        'site-library',
-        '打包站点库直读装载失败',
-        error: error,
-        stack: stack,
-      );
+      AppLog.w('site-library', '打包站点库直读装载失败', error: error, stack: stack);
       unawaited(
-        ImportDebugLog.record(
-          stage: '打包站点库直读装载',
-          error: error,
-          stack: stack,
-        ),
+        ImportDebugLog.record(stage: '打包站点库直读装载', error: error, stack: stack),
       );
       unawaited(
         ImportFailureStore.record(
@@ -2146,7 +2176,13 @@ class SiteLibraryService {
   Future<void> ensureBundledSiteLibraryLoaded() async {
     try {
       final asset = await _loadBundledAssetBytes();
-      if (asset == null) return;
+      if (asset == null) {
+        // 2026-12-08：影视区站点剥离后随包不再有站点库，插件的库也还没装。
+        // 这时把老机器上导入过的库文件清掉一次（只删库与索引，代码文件
+        // 不动，装了插件重装库时照样能用），影视区才不会继续冒出老站点。
+        await _purgeStaleLibraryOnce();
+        return;
+      }
       final bytes = asset.bytes;
       final assetSha = sha256.convert(bytes).toString();
       final prefs = await _prefsProvider();
@@ -2175,7 +2211,7 @@ class SiteLibraryService {
         AppLog.w(
           'site-library',
           '打包站点库戳在但读不出站点（imported=$_imported，'
-          '站数=${_stations.length}），自愈重装',
+              '站数=${_stations.length}），自愈重装',
         );
         unawaited(
           ImportDebugLog.record(
@@ -2215,12 +2251,7 @@ class SiteLibraryService {
               ? '装载验数不过：导入报 $declared 站、实读 ${_stations.length} 站'
               : (outcome.error ?? '未知原因');
           AppLog.w('site-library', '打包站点库导入未成功，下次启动重试：$reason');
-          unawaited(
-            ImportDebugLog.record(
-              stage: '打包站点库首启装载',
-              error: reason,
-            ),
-          );
+          unawaited(ImportDebugLog.record(stage: '打包站点库首启装载', error: reason));
           unawaited(
             ImportFailureStore.record(
               scopeZh: ImportFailureStore.scopeBundledLoad,
@@ -2256,11 +2287,7 @@ class SiteLibraryService {
         stack: stack,
       );
       unawaited(
-        ImportDebugLog.record(
-          stage: '打包站点库首启装载',
-          error: error,
-          stack: stack,
-        ),
+        ImportDebugLog.record(stage: '打包站点库首启装载', error: error, stack: stack),
       );
       unawaited(
         ImportFailureStore.record(
@@ -2430,15 +2457,11 @@ LiveSource? liveSourceFromExtJson({
     endpoints: endpoints,
     script: '${decoded['script'] ?? ''}',
     headers: headersRaw is Map
-        ? headersRaw.map(
-            (k, v) => MapEntry(k.toString(), v.toString()),
-          )
+        ? headersRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
         : const {},
     epg: '${decoded['epg'] ?? ''}',
-    proxies: (decoded['proxies'] as List?)
-            ?.whereType<String>()
-            .toList() ??
-        const [],
+    proxies:
+        (decoded['proxies'] as List?)?.whereType<String>().toList() ?? const [],
     group: '${decoded['group'] ?? ''}',
     adult: decoded['adult'] == true || fallbackAdult,
   );

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import '../services/player_menu_preferences.dart';
 import 'package:flutter/services.dart';
 import '../services/desktop_platform.dart';
 import 'video_player_chrome.dart';
@@ -280,8 +282,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                       IconButton(
                         tooltip: '收起面板',
                         visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            setState(() => _dockCollapsed = true),
+                        onPressed: () => setState(() => _dockCollapsed = true),
                         icon: const Icon(Icons.view_sidebar),
                       ),
                   ],
@@ -378,8 +379,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                           c.currentIndex < start + _catalogSegmentSize,
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onSelected: (_) =>
-                          _scrollCatalogTo(start, animate: true),
+                      onSelected: (_) => _scrollCatalogTo(start, animate: true),
                     ),
                 ],
               ),
@@ -441,6 +441,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
       ),
     );
   }
+
   @override
   Widget build(BuildContext context) => Theme(
     data: ThemeData.dark(useMaterial3: true).copyWith(
@@ -484,16 +485,14 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                   c.player != null &&
                                       c.player!.videoWidth > 0 &&
                                       c.player!.videoHeight > 0
-                                  ? c.player!.videoWidth /
-                                        c.player!.videoHeight
+                                  ? c.player!.videoWidth / c.player!.videoHeight
                                   : 16 / 9,
                               child: c.child,
                             ),
                           ),
                           Positioned.fill(
                             child: Listener(
-                              behavior:
-                                  HitTestBehavior.translucent,
+                              behavior: HitTestBehavior.translucent,
                               onPointerSignal: _onPointerSignal,
                             ),
                           ),
@@ -531,14 +530,12 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                         ),
                         child: StreamBuilder<Duration>(
                           stream: c.player?.positionStream,
-                          initialData:
-                              c.player?.position ?? Duration.zero,
+                          initialData: c.player?.position ?? Duration.zero,
                           builder: (context, snapshot) {
                             final max = math
                                 .max(1, c.duration.inMilliseconds)
                                 .toDouble();
-                            final position =
-                                snapshot.data ?? Duration.zero;
+                            final position = snapshot.data ?? Duration.zero;
                             return Column(
                               children: [
                                 Row(
@@ -549,28 +546,20 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                       child: Slider(
                                         value:
                                             (_scrub ??
-                                                    position
-                                                        .inMilliseconds
+                                                    position.inMilliseconds
                                                         .toDouble())
                                                 .clamp(0, max),
                                         max: max,
                                         onChanged: _ready
-                                            ? (v) => setState(
-                                                () => _scrub = v,
-                                              )
+                                            ? (v) => setState(() => _scrub = v)
                                             : null,
                                         onChangeEnd: (v) {
                                           unawaited(
                                             _seek(
-                                              Duration(
-                                                milliseconds: v
-                                                    .round(),
-                                              ),
+                                              Duration(milliseconds: v.round()),
                                             ),
                                           );
-                                          setState(
-                                            () => _scrub = null,
-                                          );
+                                          setState(() => _scrub = null);
                                           _show();
                                         },
                                       ),
@@ -588,29 +577,37 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                               c.currentIndex - 1,
                                             )
                                           : null,
-                                      icon: const Icon(
-                                        Icons.skip_previous,
-                                      ),
+                                      icon: const Icon(Icons.skip_previous),
                                     ),
                                     IconButton(
-                                      tooltip: '快退 10 秒',
+                                      tooltip:
+                                          '快退 ${PlayerMenuPreferences.seekStep.value} 秒',
                                       onPressed: _ready
                                           ? () => _seek(
                                               position -
-                                                  const Duration(
-                                                    seconds: 10,
+                                                  Duration(
+                                                    seconds:
+                                                        PlayerMenuPreferences
+                                                            .seekStep
+                                                            .value,
                                                   ),
                                             )
                                           : null,
-                                      icon: const Icon(
-                                        Icons.replay_10,
+                                      icon: Icon(
+                                        PlayerMenuPreferences.seekStep.value <=
+                                                5
+                                            ? Icons.replay_5
+                                            : PlayerMenuPreferences
+                                                      .seekStep
+                                                      .value <=
+                                                  10
+                                            ? Icons.replay_10
+                                            : Icons.replay_30,
                                       ),
                                     ),
                                     IconButton(
                                       tooltip: '播放 / 暂停（空格）',
-                                      onPressed: _ready
-                                          ? _toggle
-                                          : null,
+                                      onPressed: _ready ? _toggle : null,
                                       icon: Icon(
                                         c.playing
                                             ? Icons.pause
@@ -618,31 +615,40 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: '快进 10 秒',
+                                      tooltip:
+                                          '快进 ${PlayerMenuPreferences.seekStep.value} 秒',
                                       onPressed: _ready
                                           ? () => _seek(
                                               position +
-                                                  const Duration(
-                                                    seconds: 10,
+                                                  Duration(
+                                                    seconds:
+                                                        PlayerMenuPreferences
+                                                            .seekStep
+                                                            .value,
                                                   ),
                                             )
                                           : null,
-                                      icon: const Icon(
-                                        Icons.forward_10,
+                                      icon: Icon(
+                                        PlayerMenuPreferences.seekStep.value <=
+                                                5
+                                            ? Icons.forward_5
+                                            : PlayerMenuPreferences
+                                                      .seekStep
+                                                      .value <=
+                                                  10
+                                            ? Icons.forward_10
+                                            : Icons.forward_30,
                                       ),
                                     ),
                                     IconButton(
                                       tooltip: '下一集',
                                       onPressed:
-                                          c.currentIndex + 1 <
-                                              c.episodes.length
+                                          c.currentIndex + 1 < c.episodes.length
                                           ? () => c.onSelectEpisode(
                                               c.currentIndex + 1,
                                             )
                                           : null,
-                                      icon: const Icon(
-                                        Icons.skip_next,
-                                      ),
+                                      icon: const Icon(Icons.skip_next),
                                     ),
                                     const Spacer(),
                                     if (c.onToggleDanmaku != null)
@@ -655,8 +661,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                               : Icons.subtitles_off,
                                         ),
                                       ),
-                                    if (c.onDanmakuSettingsChanged !=
-                                        null)
+                                    if (c.onDanmakuSettingsChanged != null)
                                       IconButton(
                                         tooltip: '弹幕设置',
                                         onPressed: () => showDialog<void>(
@@ -664,15 +669,16 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                           builder: (_) => XpDialogShell(
                                             title: '弹幕设置',
                                             maxWidth: 420,
-                                            contentColor: const Color(0xFF14161A),
+                                            contentColor: const Color(
+                                              0xFF14161A,
+                                            ),
                                             child: SizedBox(
                                               width: 380,
                                               child: PlayletDanmakuSettingsPanel(
-                                                settings:
-                                                    c.danmakuSettings,
+                                                settings: c.danmakuSettings,
                                                 landscape: true,
-                                                onChanged: c
-                                                    .onDanmakuSettingsChanged,
+                                                onChanged:
+                                                    c.onDanmakuSettingsChanged,
                                               ),
                                             ),
                                           ),
@@ -684,51 +690,38 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                       initialValue: _rate,
                                       onSelected: (v) {
                                         setState(() => _rate = v);
-                                        unawaited(
-                                          widget.onRateSelected(v),
-                                        );
+                                        unawaited(widget.onRateSelected(v));
                                       },
                                       itemBuilder: (_) => [
                                         for (final rate
-                                            in PlayerPreferences
-                                                .playbackRates)
+                                            in PlayerPreferences.playbackRates)
                                           PopupMenuItem(
                                             value: rate,
                                             child: Text('${rate}x'),
                                           ),
                                       ],
                                       child: Padding(
-                                        padding: const EdgeInsets.all(
-                                          8,
-                                        ),
+                                        padding: const EdgeInsets.all(8),
                                         child: Text('${_rate}x'),
                                       ),
                                     ),
-                                    if (c
-                                            .qualityVariants
-                                            .isNotEmpty &&
+                                    if (c.qualityVariants.isNotEmpty &&
                                         c.onQualitySelected != null)
                                       PopupMenuButton<int>(
                                         tooltip: '清晰度',
-                                        onSelected: (i) =>
-                                            c.onQualitySelected!(
-                                              c.qualityVariants[i],
-                                            ),
+                                        onSelected: (i) => c.onQualitySelected!(
+                                          c.qualityVariants[i],
+                                        ),
                                         itemBuilder: (_) => [
                                           for (
                                             var i = 0;
-                                            i <
-                                                c
-                                                    .qualityVariants
-                                                    .length;
+                                            i < c.qualityVariants.length;
                                             i++
                                           )
                                             PopupMenuItem(
                                               value: i,
                                               child: Text(
-                                                c
-                                                    .qualityVariants[i]
-                                                    .name,
+                                                c.qualityVariants[i].name,
                                               ),
                                             ),
                                         ],
@@ -741,9 +734,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                       tooltip: '静音',
                                       onPressed: () {
                                         setState(
-                                          () => _volume = _volume == 0
-                                              ? 1
-                                              : 0,
+                                          () => _volume = _volume == 0 ? 1 : 0,
                                         );
                                         unawaited(
                                           _applyVolume(_volume) ??
@@ -762,14 +753,10 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                         child: Slider(
                                           value: _volume,
                                           onChanged: (v) {
-                                            setState(
-                                              () => _volume = v,
-                                            );
+                                            setState(() => _volume = v);
                                             unawaited(
                                               _applyVolume(v) ??
-                                                  Future<
-                                                    void
-                                                  >.value(),
+                                                  Future<void>.value(),
                                             );
                                           },
                                         ),
@@ -777,9 +764,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                                     IconButton(
                                       tooltip: '选集',
                                       onPressed: _showCatalog,
-                                      icon: const Icon(
-                                        Icons.playlist_play,
-                                      ),
+                                      icon: const Icon(Icons.playlist_play),
                                     ),
                                     IconButton(
                                       tooltip: '全屏（F / Esc）',

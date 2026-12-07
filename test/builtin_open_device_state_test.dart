@@ -19,6 +19,8 @@
 //   不再撞装库链；资产被篡改时直读拒绝且中文原因可见。
 import 'dart:convert';
 import 'dart:io';
+
+import 'support/stripped_site_library.dart';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -34,6 +36,12 @@ import 'package:fqapp/widgets/site_grid_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  // 站点库已剥离到插件市场：没有随包资产时整组跳过（见
+  // test/support/stripped_site_library.dart）。
+  if (!hasBundledSiteLibrary) {
+    test('站点库已剥离到插件市场', () {}, skip: strippedLibrarySkipReason);
+    return;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory root;
@@ -66,9 +74,7 @@ void main() {
     LiveSources.sqlSources = [];
     brokenFactoryCalls = 0;
     SourceRegistry.instance.debugResetForTest();
-    assetBytes = await File(
-      'assets/site_library/site_library.sql.gz',
-    ).readAsBytes();
+    assetBytes = await File(bundledSiteLibraryAssetPath).readAsBytes();
     assetSha = sha256.convert(assetBytes).toString();
   });
 
@@ -78,174 +84,155 @@ void main() {
     if (root.existsSync()) root.deleteSync(recursive: true);
   });
 
-  test(
-    '设备态（装库链全坏）：直读装出五区内置站，显示与打开都成立',
-    () async {
-      final service = makeBrokenChainService();
-      await service.ensureLoadedForRead();
+  test('设备态（装库链全坏）：直读装出五区内置站，显示与打开都成立', () async {
+    final service = makeBrokenChainService();
+    await service.ensureLoadedForRead();
 
-      // ── 服务层：全量与分区对账 ─────────────────────────
-      expect(service.imported, isTrue, reason: '直读应装成');
-      expect(service.isBundledLoad, isTrue);
-      expect(service.stations, hasLength(638));
-      final byZone = <String, int>{};
-      for (final station in service.stations) {
-        byZone[station.zone] = (byZone[station.zone] ?? 0) + 1;
-      }
-      expect(byZone['video'], 471, reason: '影视区站点数');
-      expect(byZone['novel'], 100, reason: '小说区站点数');
-      expect(byZone['comic'], 16, reason: '漫画区站点数');
-      expect(byZone['audio'], 8, reason: '听书区站点数');
-      expect(byZone['live'], 26, reason: '直播区站点数');
-      expect(byZone['drama'], 17, reason: '短剧区站点数');
+    // ── 服务层：全量与分区对账 ─────────────────────────
+    expect(service.imported, isTrue, reason: '直读应装成');
+    expect(service.isBundledLoad, isTrue);
+    expect(service.stations, hasLength(638));
+    final byZone = <String, int>{};
+    for (final station in service.stations) {
+      byZone[station.zone] = (byZone[station.zone] ?? 0) + 1;
+    }
+    expect(byZone['video'], 471, reason: '影视区站点数');
+    expect(byZone['novel'], 100, reason: '小说区站点数');
+    expect(byZone['comic'], 16, reason: '漫画区站点数');
+    expect(byZone['audio'], 8, reason: '听书区站点数');
+    expect(byZone['live'], 26, reason: '直播区站点数');
+    expect(byZone['drama'], 17, reason: '短剧区站点数');
 
-      // 直读戳落盘：后续冷启走直读快路。
-      final prefs = await SharedPreferences.getInstance();
-      expect(
-        prefs.getString('site_library_bundled_direct_sha256_v1'),
-        assetSha,
-        reason: '直读装成后必须落直读戳',
-      );
+    // 直读戳落盘：后续冷启走直读快路。
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('site_library_bundled_direct_sha256_v1'),
+      assetSha,
+      reason: '直读装成后必须落直读戳',
+    );
 
-      // ── 直播：26 源组装、内置共 28 源 ─────────────────
-      expect(LiveSources.sqlSources, hasLength(26));
-      expect(LiveSources.builtin, hasLength(28));
+    // ── 直播：26 源组装、内置共 28 源 ─────────────────
+    expect(LiveSources.sqlSources, hasLength(26));
+    expect(LiveSources.builtin, hasLength(28));
 
-      // ── 直读态不被顺手 load() 冲掉（syncSqlSites 会调）──
-      await service.load();
-      expect(service.imported, isTrue, reason: 'load() 不许冲掉直读态');
-      expect(service.stations, hasLength(638));
+    // ── 直读态不被顺手 load() 冲掉（syncSqlSites 会调）──
+    await service.load();
+    expect(service.imported, isTrue, reason: 'load() 不许冲掉直读态');
+    expect(service.stations, hasLength(638));
 
-      // ── 登记层：对账建真行、影视弹窗计数对账 ───────────
-      final registry = SourceRegistry.instance;
-      registry.debugSqlStationsOverride = service.stations;
-      registry.debugSqlImportedOverride = service.imported;
-      registry.debugSqlBundledOverride = service.isBundledLoad;
-      registry.debugSqlLoadFailedOverride = false;
-      await registry.syncSqlSites();
-      final sqlRows = registry.custom
-          .where((entry) => entry.extra['sqlManaged'] == true)
-          .toList();
-      expect(sqlRows, hasLength(561), reason: '可建登记行的站点数');
-      final dialog = videoZoneSiteEntries(
-        registry.custom,
-        0,
-        isBuiltinEnabled: (_) => true,
-      );
-      final builtinCount =
-          dialog.where((entry) => entry.zone == SiteGridZone.builtin).length;
-      expect(builtinCount, 138, reason: 'xp=0 影视弹窗内置区基线');
+    // ── 登记层：对账建真行、影视弹窗计数对账 ───────────
+    final registry = SourceRegistry.instance;
+    registry.debugSqlStationsOverride = service.stations;
+    registry.debugSqlImportedOverride = service.imported;
+    registry.debugSqlBundledOverride = service.isBundledLoad;
+    registry.debugSqlLoadFailedOverride = false;
+    await registry.syncSqlSites();
+    final sqlRows = registry.custom
+        .where((entry) => entry.extra['sqlManaged'] == true)
+        .toList();
+    expect(sqlRows, hasLength(561), reason: '可建登记行的站点数');
+    final dialog = videoZoneSiteEntries(
+      registry.custom,
+      0,
+      isBuiltinEnabled: (_) => true,
+    );
+    final builtinCount = dialog
+        .where((entry) => entry.zone == SiteGridZone.builtin)
+        .length;
+    expect(builtinCount, 138, reason: 'xp=0 影视弹窗内置区基线');
 
-      // ── 打开层：逐区至少一站真打开到取内容入口 ─────────
-      // 影视（py 站）：客户端内层是 py 客户端、代码文件在盘。
-      final yaguo = registry.customById('seed_yaguo');
-      expect(yaguo, isNotNull);
-      final yaguoPath = yaguo!.extra['path'] as String;
-      expect(yaguoPath, isNotEmpty);
-      expect(
-        File(yaguoPath).existsSync(),
-        isTrue,
-        reason: 'py 代码文件应已由直读落盘',
-      );
-      final videoClient = await registry.clientFor('seed_yaguo');
-      expect(videoClient, isNotNull, reason: '影视 py 站应能打开');
-      expect(
-        (videoClient as SiteHealthTrackingClient).inner,
-        isA<PySiteContentClient>(),
-      );
+    // ── 打开层：逐区至少一站真打开到取内容入口 ─────────
+    // 影视（py 站）：客户端内层是 py 客户端、代码文件在盘。
+    final yaguo = registry.customById('seed_yaguo');
+    expect(yaguo, isNotNull);
+    final yaguoPath = yaguo!.extra['path'] as String;
+    expect(yaguoPath, isNotEmpty);
+    expect(File(yaguoPath).existsSync(), isTrue, reason: 'py 代码文件应已由直读落盘');
+    final videoClient = await registry.clientFor('seed_yaguo');
+    expect(videoClient, isNotNull, reason: '影视 py 站应能打开');
+    expect(
+      (videoClient as SiteHealthTrackingClient).inner,
+      isA<PySiteContentClient>(),
+    );
 
-      // 小说（legado 站）：建客户端即读盘解析书源 JSON，
-      // 文件不在/坏了这里就是 null。
-      final novelClient = await registry.clientFor('seed_legado_8059_0');
-      expect(novelClient, isNotNull, reason: '小说 legado 站应能打开');
-      expect(
-        (novelClient as SiteHealthTrackingClient).inner,
-        isA<LegadoContentClient>(),
-      );
+    // 小说（legado 站）：建客户端即读盘解析书源 JSON，
+    // 文件不在/坏了这里就是 null。
+    final novelClient = await registry.clientFor('seed_legado_8059_0');
+    expect(novelClient, isNotNull, reason: '小说 legado 站应能打开');
+    expect(
+      (novelClient as SiteHealthTrackingClient).inner,
+      isA<LegadoContentClient>(),
+    );
 
-      // 漫画（legado 站）。
-      final comicClient = await registry.clientFor('seed_legado_8079_0');
-      expect(comicClient, isNotNull, reason: '漫画 legado 站应能打开');
-      expect(
-        (comicClient as SiteHealthTrackingClient).inner,
-        isA<LegadoContentClient>(),
-      );
+    // 漫画（legado 站）。
+    final comicClient = await registry.clientFor('seed_legado_8079_0');
+    expect(comicClient, isNotNull, reason: '漫画 legado 站应能打开');
+    expect(
+      (comicClient as SiteHealthTrackingClient).inner,
+      isA<LegadoContentClient>(),
+    );
 
-      // 听书（legado 站）。
-      final audioClient = await registry.clientFor('seed_legado_8089_0');
-      expect(audioClient, isNotNull, reason: '听书 legado 站应能打开');
-      expect(
-        (audioClient as SiteHealthTrackingClient).inner,
-        isA<LegadoContentClient>(),
-      );
+    // 听书（legado 站）。
+    final audioClient = await registry.clientFor('seed_legado_8089_0');
+    expect(audioClient, isNotNull, reason: '听书 legado 站应能打开');
+    expect(
+      (audioClient as SiteHealthTrackingClient).inner,
+      isA<LegadoContentClient>(),
+    );
 
-      // 听书 jar 站登记行齐全（类名/资产口径与装库产出一致）。
-      final jarAudio = registry.customById('jar:zakatv:go_tingshu');
-      expect(jarAudio, isNotNull);
-      expect(jarAudio!.kind, SourceKind.jarImport);
-      expect(
-        jarAudio.extra['className'],
-        'com.github.catvod.spider.TingShu',
-        reason: '类名取自资产代码行的 class_name 全名',
-      );
+    // 听书 jar 站登记行齐全（类名/资产口径与装库产出一致）。
+    final jarAudio = registry.customById('jar:zakatv:go_tingshu');
+    expect(jarAudio, isNotNull);
+    expect(jarAudio!.kind, SourceKind.jarImport);
+    expect(
+      jarAudio.extra['className'],
+      'com.github.catvod.spider.TingShu',
+      reason: '类名取自资产代码行的 class_name 全名',
+    );
 
-      // 直播（清单源）：端点文件在盘、真解析出频道。
-      final m3u = LiveSources.byId('user_m3u');
-      expect(m3u, isNotNull, reason: '直播清单源应在内置源表里');
-      expect(File(m3u!.endpoint).existsSync(), isTrue);
-      final channels = await LiveSources.loadBuiltinListChannels(m3u);
-      expect(channels, isNotEmpty, reason: '直播清单应真解析出频道');
-    },
-    timeout: const Timeout(Duration(minutes: 6)),
-  );
+    // 直播（清单源）：端点文件在盘、真解析出频道。
+    final m3u = LiveSources.byId('user_m3u');
+    expect(m3u, isNotNull, reason: '直播清单源应在内置源表里');
+    expect(File(m3u!.endpoint).existsSync(), isTrue);
+    final channels = await LiveSources.loadBuiltinListChannels(m3u);
+    expect(channels, isNotEmpty, reason: '直播清单应真解析出频道');
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
-  test(
-    '二次冷启：直读戳命中走快路，不再撞装库链',
-    () async {
-      // 预置直读戳（模拟上一程已靠直读装成）。
-      SharedPreferences.setMockInitialValues({
-        'site_library_bundled_direct_sha256_v1': assetSha,
-      });
-      final service = makeBrokenChainService();
-      await service.ensureLoadedForRead();
-      expect(service.imported, isTrue);
-      expect(service.stations, hasLength(638));
-      expect(
-        brokenFactoryCalls,
-        0,
-        reason: '直读快路不应再调用任何 SQL 执行器工厂',
-      );
-    },
-    timeout: const Timeout(Duration(minutes: 6)),
-  );
+  test('二次冷启：直读戳命中走快路，不再撞装库链', () async {
+    // 预置直读戳（模拟上一程已靠直读装成）。
+    SharedPreferences.setMockInitialValues({
+      'site_library_bundled_direct_sha256_v1': assetSha,
+    });
+    final service = makeBrokenChainService();
+    await service.ensureLoadedForRead();
+    expect(service.imported, isTrue);
+    expect(service.stations, hasLength(638));
+    expect(brokenFactoryCalls, 0, reason: '直读快路不应再调用任何 SQL 执行器工厂');
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
-  test(
-    '资产被篡改：直读拒绝、中文原因可见、不装上',
-    () async {
-      // 改一个站名 → payload 哈希必对不上（签名覆盖站名）。
-      final sqlText = utf8.decode(gzip.decode(assetBytes));
-      expect(sqlText.contains('芽果'), isTrue);
-      final tampered = gzip.encode(utf8.encode(sqlText.replaceFirst('芽果', '芽菓')));
-      final service = SiteLibraryService(
-        supportDirectoryProvider: () async => root,
-        readExecutorFactory: brokenFactory,
-        importer: SiteLibraryImporter(executorFactory: brokenFactory),
-        assetLoader: (path) async => File(path).readAsString(),
-        assetBytesLoader: (_) async =>
-            ByteData.view(Uint8List.fromList(tampered).buffer),
-      );
-      await service.ensureLoadedForRead();
-      expect(service.imported, isFalse, reason: '篡改资产不许装上');
-      expect(service.stations, isEmpty);
-      // 失败记录是异步落盘的，稍等它落定再读。
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final hint = await service.bundledLoadFailureHintZh();
-      expect(hint, isNotNull, reason: '失败原因必须能上屏');
-      expect(hint, contains('直读装载失败'));
-      expect(hint, contains('哈希对不上'));
-    },
-    timeout: const Timeout(Duration(minutes: 6)),
-  );
+  test('资产被篡改：直读拒绝、中文原因可见、不装上', () async {
+    // 改一个站名 → payload 哈希必对不上（签名覆盖站名）。
+    final sqlText = utf8.decode(gzip.decode(assetBytes));
+    expect(sqlText.contains('芽果'), isTrue);
+    final tampered = gzip.encode(utf8.encode(sqlText.replaceFirst('芽果', '芽菓')));
+    final service = SiteLibraryService(
+      supportDirectoryProvider: () async => root,
+      readExecutorFactory: brokenFactory,
+      importer: SiteLibraryImporter(executorFactory: brokenFactory),
+      assetLoader: (path) async => File(path).readAsString(),
+      assetBytesLoader: (_) async =>
+          ByteData.view(Uint8List.fromList(tampered).buffer),
+    );
+    await service.ensureLoadedForRead();
+    expect(service.imported, isFalse, reason: '篡改资产不许装上');
+    expect(service.stations, isEmpty);
+    // 失败记录是异步落盘的，稍等它落定再读。
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final hint = await service.bundledLoadFailureHintZh();
+    expect(hint, isNotNull, reason: '失败原因必须能上屏');
+    expect(hint, contains('直读装载失败'));
+    expect(hint, contains('哈希对不上'));
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
   test('解析器字面量边界：转义引号/串内逗号括号/NULL/负数', () async {
     final sql = '''

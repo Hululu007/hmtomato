@@ -128,13 +128,15 @@ ContentType? detectPyContentType(String source) {
   final lower = source.toLowerCase();
   final hasNovel = source.contains('novel://');
   final hasPics = source.contains('pics://');
-  final hasVideo = lower.contains('.m3u8') ||
+  final hasVideo =
+      lower.contains('.m3u8') ||
       lower.contains('.mp4') ||
       lower.contains('.flv') ||
       lower.contains('.mkv') ||
       lower.contains('.avi') ||
       lower.contains('.mov');
-  final hasAudio = lower.contains('.mp3') ||
+  final hasAudio =
+      lower.contains('.mp3') ||
       lower.contains('.m4a') ||
       lower.contains('.aac') ||
       lower.contains('.flac') ||
@@ -403,6 +405,28 @@ class SourceRegistry {
   /// 插件仓库（登记对账与插件站客户端共用一个实例）。
   final IdjPluginStore idjStore = IdjPluginStore();
 
+  /// 影视区站点解锁键（2026-12-08 用户令：影视区站点整批剥离到插件市场）。
+  ///
+  /// 这版随包不铺影视区内置站、站点库里 `type=video` 的影视站也不登记；
+  /// 用户在「我的 → 插件市场」装完「影视站点合集」后置真，对账再把它们
+  /// 全部登记回来。短剧 / 小说 / 漫画 / 听书四区不受影响。
+  static const filmSitesUnlockKey = 'film_sites_unlocked_v1';
+
+  bool _filmSitesUnlocked = false;
+
+  /// 影视区站点是否已解锁（装过「影视站点合集」插件）。
+  bool get filmSitesUnlocked => _filmSitesUnlocked;
+
+  /// 市场装完站点合集后调用：置位 + 立刻对账，影视区站点当场回来。
+  Future<void> setFilmSitesUnlocked(bool value) async {
+    _filmSitesUnlocked = value;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(filmSitesUnlockKey, value);
+    } catch (_) {}
+    await syncSqlSites();
+  }
+
   /// 站点库对账的测试接缝：非 null 时 syncSqlSites 用注入值
   /// 代替 SiteLibraryService 单例（生产恒为 null）。
   List<SiteLibraryStation>? debugSqlStationsOverride;
@@ -481,8 +505,8 @@ class SourceRegistry {
       return base;
     }
     try {
-      final stations =
-          await SiteLibraryService.instance.bundledRosterStations();
+      final stations = await SiteLibraryService.instance
+          .bundledRosterStations();
       if (stations.isEmpty) return base;
       final existingIds = {for (final entry in base) entry.id};
       return [
@@ -505,11 +529,11 @@ class SourceRegistry {
         if (decoded is List) {
           _custom = [
             for (final entry in decoded)
-              if (entry is Map<String, dynamic>)
-                SourceEntry.fromJson(entry),
+              if (entry is Map<String, dynamic>) SourceEntry.fromJson(entry),
           ].whereType<SourceEntry>().toList();
         }
       }
+      _filmSitesUnlocked = preferences.getBool(filmSitesUnlockKey) == true;
       final disabledRaw = preferences.getString(_disabledKey);
       if (disabledRaw != null && disabledRaw.isNotEmpty) {
         final decoded = jsonDecode(disabledRaw);
@@ -713,18 +737,14 @@ class SourceRegistry {
   /// 任何一步失败都静默回落到现有分类，绝不打断导入与打开流程。
   /// 调用方在导入完成后 fire-and-forget 触发一次；分类页打开影视
   /// tab 时若本站仍只有「全部」，也会现场调一次。
-  Future<List<DramaSiteCategory>> extractSiteCategories(
-    String siteId,
-  ) async {
-    final current = categoriesFromExtra(
-      customById(siteId)?.extra ?? const {},
-    );
+  Future<List<DramaSiteCategory>> extractSiteCategories(String siteId) async {
+    final current = categoriesFromExtra(customById(siteId)?.extra ?? const {});
     try {
       final client = await clientFor(siteId);
       if (client == null) return current;
-      final cats = await client
-          .categories()
-          .timeout(const Duration(seconds: 30));
+      final cats = await client.categories().timeout(
+        const Duration(seconds: 30),
+      );
       final valid = [
         for (final c in cats)
           if (c.id.trim().isNotEmpty && c.name.trim().isNotEmpty) c,
@@ -912,9 +932,7 @@ class SourceRegistry {
       }
       if (listedBareIds.contains(entry.id)) continue;
       sites.add(
-        DramaSite(entry.id, entry.name, [
-          const DramaSiteCategory('all', '全部'),
-        ]),
+        DramaSite(entry.id, entry.name, [const DramaSiteCategory('all', '全部')]),
       );
     }
     return sites;
@@ -1250,7 +1268,8 @@ class SourceRegistry {
       name: displayName,
       kind: SourceKind.remoteJson,
       address: address,
-      detail: '已展开 ${children.length} 个站'
+      detail:
+          '已展开 ${children.length} 个站'
           '${skipped.isEmpty ? '' : '，跳过 ${skipped.length} 个'}',
     );
     _custom = [..._custom, entry, ...children];
@@ -1680,7 +1699,9 @@ class SourceRegistry {
     if (response.statusCode != 200) {
       throw StateError('HTTP ${response.statusCode}');
     }
-    return addLegadoImport(utf8.decode(response.bodyBytes, allowMalformed: true));
+    return addLegadoImport(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
   }
 
   /// 插件站对账：按插件仓库的已装清单，把 _custom 里的 idjPlugin
@@ -1728,8 +1749,7 @@ class SourceRegistry {
           if (old == null ||
               old.name != item.value.name ||
               old.extra['pluginId'] != item.value.extra['pluginId'] ||
-              old.extra['pluginVersion'] !=
-                  item.value.extra['pluginVersion']) {
+              old.extra['pluginVersion'] != item.value.extra['pluginVersion']) {
             changed = true;
             break;
           }
@@ -1804,10 +1824,15 @@ class SourceRegistry {
       final wanted = <String, SourceEntry>{};
       if (imported) {
         final oldById = {for (final entry in _custom) entry.id: entry};
-        final builtEntries = buildSqlSiteEntries(
-          stations,
-          bundled: bundled,
-        );
+        // 影视区站点剥离（见 [filmSitesUnlockKey]）：没解锁前，站点库里
+        // `type=video` 的影视站一律不登记——影视区空着，等插件装回来。
+        final builtEntries = buildSqlSiteEntries(stations, bundled: bundled)
+            .where((entry) {
+              if (_filmSitesUnlocked) return true;
+              final type = '${entry.extra['contentType'] ?? ''}'.trim();
+              return type != 'video';
+            })
+            .toList();
         // 人工删除的站点库行不许对账复活（2026-12-06 用户令：站点列表
         // 弹窗批量删除／卸载）。墓碑按 id 记；新库里已经不存在这个 id
         // 时顺手清墓碑，换库/重装库不受历史墓碑影响。
@@ -1838,10 +1863,9 @@ class SourceRegistry {
               extra: {...entry.extra, 'extractedCategories': extracted},
             );
           }
-          wanted[entry.id] =
-              old != null && !old.enabled
-                  ? merged.copyWith(enabled: false)
-                  : merged;
+          wanted[entry.id] = old != null && !old.enabled
+              ? merged.copyWith(enabled: false)
+              : merged;
         }
       }
       final oldSql = <String, SourceEntry>{
@@ -1893,10 +1917,7 @@ class SourceRegistry {
   /// SQL 行对账的 extra 比较：只比 syncSqlSites 自己写的那批键，
   /// 分类提取后来补的 extractedCategories 不算变化（否则每次对账
   /// 都会把提取出的分类冲掉再重写）。
-  static bool _sqlExtraEquals(
-    Map<String, dynamic> a,
-    Map<String, dynamic> b,
-  ) {
+  static bool _sqlExtraEquals(Map<String, dynamic> a, Map<String, dynamic> b) {
     const keys = [
       'path',
       'ext',
@@ -2052,9 +2073,7 @@ class SourceRegistry {
   /// 归一键反查原站客户端：本地库播放现取地址时用。
   /// 先按登记条目（内置/采集/书源）的归一键匹配，再按内置剧站匹配；
   /// 找不到或原站不可用时回 null（播放保持旧报错）。
-  Future<DramaSiteContentClient?> _liveClientForCanonicalKey(
-    String key,
-  ) async {
+  Future<DramaSiteContentClient?> _liveClientForCanonicalKey(String key) async {
     await load();
     for (final entry in custom) {
       if (!entry.enabled) continue;
@@ -2110,8 +2129,8 @@ class SourceRegistry {
       final dbSiteId = canonicalSiteKey(
         siteId: raw,
         address: custom?.address ?? '',
-        addressIsSiteAddress: custom != null &&
-            addressIsSiteAddressForKind(custom.kind.name),
+        addressIsSiteAddress:
+            custom != null && addressIsSiteAddressForKind(custom.kind.name),
       );
       return LocalDbContentClient(
         dbSiteId: dbSiteId,
@@ -2142,9 +2161,9 @@ class SourceRegistry {
       // 到的就是站打不开。这里先等装载那一程（多路共飞，不会重
       // 复跑），装完再对一次账并重查；超时按原样收尾，不无限挂。
       try {
-        await SiteLibraryService.instance
-            .ensureLoadedForRead()
-            .timeout(const Duration(seconds: 120));
+        await SiteLibraryService.instance.ensureLoadedForRead().timeout(
+          const Duration(seconds: 120),
+        );
       } catch (_) {}
       if (SiteLibraryService.instance.imported) {
         await syncSqlSites();
@@ -2159,7 +2178,10 @@ class SourceRegistry {
       if (custom.kind == SourceKind.pyImport) {
         final path = custom.extra['path'] as String? ?? '';
         if (path.isEmpty) return null;
-        return PySiteContentClient(path, ext: custom.extra['ext'] as String? ?? '');
+        return PySiteContentClient(
+          path,
+          ext: custom.extra['ext'] as String? ?? '',
+        );
       }
       if (custom.kind == SourceKind.jsImport) {
         final path = custom.extra['path'] as String? ?? '';

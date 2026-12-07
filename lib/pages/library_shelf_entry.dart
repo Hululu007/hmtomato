@@ -202,7 +202,7 @@ class _ShelfEntry {
 
   int? get _totalChapterCount =>
       chapterCount != null &&
-      (latestChapterCount == null || latestChapterCount! < chapterCount!)
+          (latestChapterCount == null || latestChapterCount! < chapterCount!)
       ? chapterCount
       : latestChapterCount;
 
@@ -253,3 +253,15 @@ String? _relativeTime(int? time) {
   if (difference.inDays < 7) return '${difference.inDays}天前';
   return '${date.month}月${date.day}日';
 }
+
+/// 书架分区 → 点开后该进哪个形态。
+///
+/// 这是「书架里的小说 / 漫画 / 听书点开要能看能听」的那一道判据：分区是
+/// 用户在书架 tab 上亲手选的，比站点第一条集数的地址形态可靠得多。影视
+/// 分区返回 null，仍按站方真实地址形态决定（视频 / 阅读 / 听书都可能）。
+PlayUrlKind? shelfOpenKindOf(ShelfSection section) => switch (section) {
+  ShelfSection.novel => PlayUrlKind.novel,
+  ShelfSection.comic => PlayUrlKind.pics,
+  ShelfSection.audio || ShelfSection.music => PlayUrlKind.audio,
+  ShelfSection.film => null,
+};

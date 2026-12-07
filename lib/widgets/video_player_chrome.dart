@@ -55,6 +55,17 @@ part 'video_player_landscape_seek.dart';
 /// 分屏视频盒上下滑手势的作用对象。
 enum _GestureKind { brightness, volume }
 
+/// 拖动 / 定步跳转时贴出的「预览帧」数据。
+class _SeekPreview {
+  const _SeekPreview({required this.target, this.delta});
+
+  /// 落到的目标时间。
+  final Duration target;
+
+  /// 定步跳转的本次偏移（进度条 / 横滑拖动时为 null）。
+  final Duration? delta;
+}
+
 /// 手势 HUD 的状态：类型 + 当前档位（0..1）。
 class _GestureHudState {
   const _GestureHudState(this.kind, this.value, {this.unavailable = false});
@@ -348,6 +359,15 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   final _panelExtent = ValueNotifier<double>(0);
   final _position = ValueNotifier<Duration>(Duration.zero);
   final _seekValue = ValueNotifier<double?>(null);
+
+  /// 拖动 / 定步跳转时的「预览帧」浮层目标时间。
+  ///
+  /// 用户 2026-12-08 令：「快进的时候显示预览帧数」。进度条一拖就实时 seek，
+  /// 画面本身跟着换帧（这就是预览帧），浮层再把目标时间 + 本次偏移 + 百分比
+  /// 贴在视频上方，落到哪一秒一眼能看清，不用等松手。
+  final _seekPreview = ValueNotifier<_SeekPreview?>(null);
+  Timer? _seekPreviewTimer;
+  DateTime? _lastPreviewSeekAt;
 
   /// Latest target of a relative +/-10s seek whose native call has not settled
   /// yet; back-to-back taps accumulate onto it instead of reusing the last
@@ -810,6 +830,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     _cues.dispose();
     _position.dispose();
     _seekValue.dispose();
+    _seekPreviewTimer?.cancel();
+    _seekPreview.dispose();
     if (_boosting && widget.player != null) {
       unawaited(widget.player!.setRate(_rate).catchError((Object _) {}));
     }
@@ -1122,6 +1144,12 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     }
     final fraction = _dragFraction(details.localPosition.dx);
     _seekValue.value = fraction;
+    final duration = widget.duration;
+    if (duration > Duration.zero) {
+      _showSeekPreview(
+        Duration(milliseconds: (duration.inMilliseconds * fraction).round()),
+      );
+    }
     unawaited(
       _control(
         (player) => player.seek(
@@ -1149,6 +1177,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       // 横滑收尾才报最终目标；拖动中的实时 seek 不上报。
       widget.onSeeked?.call(target);
       if (mounted && !_seeking) _seekValue.value = null;
+      if (mounted) _clearSeekPreview();
     }());
     if (widget.showSeekHint) widget.onSeekHintConsumed?.call();
   }
@@ -1207,6 +1236,15 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _seeking = true;
       _seekValue.value = value;
     });
+    final duration = widget.duration;
+    if (duration > Duration.zero) {
+      _showSeekPreview(
+        Duration(
+          milliseconds: (duration.inMilliseconds * value.clamp(0.0, 1.0))
+              .round(),
+        ),
+      );
+    }
     unawaited(_control((player) => player.pause()));
   }
 
@@ -1236,6 +1274,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
           _seeking = false;
           _seekValue.value = null;
         });
+        _clearSeekPreview();
         _scheduleHide();
       }
     }
@@ -1252,16 +1291,66 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _seeking = false;
       _seekValue.value = null;
     });
+    _clearSeekPreview();
     if (shouldResume) unawaited(_control((player) => player.play()));
     _scheduleHide();
   }
 
-  void _seekBy(int seconds) {
+  /// 当前定步快进/快退的步长（秒），跟着菜单偏好走。
+  int get _seekStepSeconds => PlayerMenuPreferences.seekStep.value;
+
+  /// 贴出「预览帧」浮层：目标时间 + 本次偏移。拖动中常驻，定步跳转后
+  /// 由 [_dismissSeekPreviewSoon] 收起。
+  void _showSeekPreview(Duration target, {Duration? delta}) {
+    _seekPreviewTimer?.cancel();
+    _seekPreview.value = _SeekPreview(target: target, delta: delta);
+  }
+
+  void _dismissSeekPreviewSoon() {
+    _seekPreviewTimer?.cancel();
+    _seekPreviewTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) _seekPreview.value = null;
+    });
+  }
+
+  void _clearSeekPreview() {
+    _seekPreviewTimer?.cancel();
+    _seekPreviewTimer = null;
+    _lastPreviewSeekAt = null;
+    if (_seekPreview.value != null) _seekPreview.value = null;
+  }
+
+  /// 进度条拖动中的实时预览：画面跟着拖到的那一帧（预览帧），
+  /// 同时贴出目标时间。节流 200ms——每拖动一像素都 seek 会把解码器拖死。
+  void _onSeekBarDragged(double value) {
+    _seekValue.value = value;
+    final duration = widget.duration;
+    if (duration <= Duration.zero) return;
+    final target = Duration(
+      milliseconds: (duration.inMilliseconds * value.clamp(0.0, 1.0)).round(),
+    );
+    _showSeekPreview(target);
+    final now = DateTime.now();
+    final last = _lastPreviewSeekAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 200)) {
+      return;
+    }
+    _lastPreviewSeekAt = now;
+    if (target == _position.value) return;
+    // 拖动期间已暂停；这里只换帧，不动播放状态。
+    unawaited(_control((player) => player.seek(target)));
+  }
+
+  /// ±步长跳转。[direction] 只取正负号，步长读偏好（默认 5 s）。
+  void _seekBy(int direction) {
     // 未就绪时不发 seek：播放器尚未 create，native seek 会丢，
     // 但 onSeeked/_pendingSeek 先写了就会污染后续的相对 seek。
     if (!_ready) return;
+    final step = _seekStepSeconds;
+    final delta = Duration(seconds: direction.isNegative ? -step : step);
     final base = _pendingSeek ?? _position.value;
-    final milliseconds = (base.inMilliseconds + seconds * 1000).clamp(
+    final milliseconds = (base.inMilliseconds + delta.inMilliseconds).clamp(
       0,
       math.max(0, widget.duration.inMilliseconds),
     );
@@ -1269,8 +1358,11 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     // Remember the optimistic target before awaiting the native seek so the
     // next relative tap accumulates on top of it.
     _pendingSeek = target;
-    // ±10s 的目标在点击时就已确定，直接上报；连续快进按累计目标取数。
+    // 目标在点击时就已确定，直接上报；连续快进按累计目标取数。
     widget.onSeeked?.call(target);
+    // 预览帧：贴出目标时间 + 本次偏移，画面本身随 seek 换帧。
+    _showSeekPreview(target, delta: delta);
+    _dismissSeekPreviewSoon();
     // 控制条隐藏时侧边 seek 没有任何视觉反馈：先亮起控制条
     // （进度条随位置更新），再按原计时收起。
     if (mounted) setState(() => _visible = true);
@@ -2799,10 +2891,10 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               final third = width / 3;
               if (position.dx < third) {
                 if (!_ready) return;
-                if (widget.duration > Duration.zero) _seekBy(-10);
+                if (widget.duration > Duration.zero) _seekBy(-1);
               } else if (position.dx > width - third) {
                 if (!_ready) return;
-                if (widget.duration > Duration.zero) _seekBy(10);
+                if (widget.duration > Duration.zero) _seekBy(1);
               } else {
                 _togglePlayback();
               }
@@ -2815,15 +2907,15 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
           // 上下滑改为左半区调亮度、右半区调音量；竖屏整屏不注册这两个
           // 识别器，竖直翻页照旧。单集竖屏没有下一集可翻，同横屏处理
           // （照录屏改造批：演员库全屏也要能滑亮度/音量）。
-          onVerticalDragStart: compact || landscape || widget.episodes.length <= 1
+          onVerticalDragStart:
+              compact || landscape || widget.episodes.length <= 1
               ? (details) => _startGesture(details, window)
               : null,
           onVerticalDragUpdate:
               compact || landscape || widget.episodes.length <= 1
               ? _updateGesture
               : null,
-          onVerticalDragEnd:
-              compact || landscape || widget.episodes.length <= 1
+          onVerticalDragEnd: compact || landscape || widget.episodes.length <= 1
               ? (_) => _endGesture()
               : null,
           onVerticalDragCancel:
@@ -2980,10 +3072,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                   if (cues.isEmpty) return const SizedBox.shrink();
                   return ValueListenableBuilder<SubtitleStyleSettings>(
                     valueListenable: PlayerMenuPreferences.subtitleStyle,
-                    builder: (context, style, _) => _SubtitleCuesOverlay(
-                      cues: cues,
-                      style: style,
-                    ),
+                    builder: (context, style, _) =>
+                        _SubtitleCuesOverlay(cues: cues, style: style),
                   );
                 },
               ),
@@ -3021,6 +3111,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               ),
             ),
           ),
+        // 拖动 / 定步跳转的「预览帧」浮层（用户 2026-12-08 令）。
+        _seekPreviewOverlay(insets),
         if (controls) ...[
           _topBar(insets, landscape: landscape),
           if (portraitBrowse && !catalogStyle) _rightBar(insets),
@@ -3124,7 +3216,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                     enabled: durationMs > 0,
                     seeking: _seeking,
                     onStart: _startSeek,
-                    onChanged: (value) => _seekValue.value = value,
+                    onChanged: _onSeekBarDragged,
                     onEnd: (value) => unawaited(_finishSeek(value)),
                     onCancel: _cancelSeek,
                     trackWidth: catalogStyle ? 4 : 2,
@@ -3142,8 +3234,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                     valueListenable: PlayerMenuPreferences.osd,
                     builder: (context, osd, _) {
                       if (!osd.showTime) return bar;
-                      final positionMs = (_progressValue * durationMs)
-                          .round();
+                      final positionMs = (_progressValue * durationMs).round();
                       return Row(
                         children: [
                           Column(
@@ -3968,7 +4059,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                         enabled: duration > Duration.zero,
                         seeking: _seeking,
                         onStart: _startSeek,
-                        onChanged: (value) => _seekValue.value = value,
+                        onChanged: _onSeekBarDragged,
                         onEnd: (value) => unawaited(_finishSeek(value)),
                         onCancel: _cancelSeek,
                         trackWidth: 2,
@@ -4064,7 +4155,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
         // 也真铺满裁切（用户令的原案正是 16:9 上下留带）。分屏盒
         // 与竖屏浏览态恒铺满分支不传，口径不变。
         forceFill:
-            !compact && widget.fillScreen && !_forcePortraitFill(compact: compact),
+            !compact &&
+            widget.fillScreen &&
+            !_forcePortraitFill(compact: compact),
         panelFraction: compact ? 0 : fraction,
         restingPanelFraction: compact ? 0 : _panelRestFraction,
         fullScreen: _fullScreen || _windowLandscape,
@@ -4128,9 +4221,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               style: TextStyle(
                 color: Colors.white70,
                 fontSize: osd.fontSize.toDouble(),
-                shadows: const [
-                  Shadow(color: Colors.black54, blurRadius: 4),
-                ],
+                shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
               ),
             );
           },
@@ -4215,8 +4306,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                           // 官方播放页顶栏标题就是「第1集」这样的集数（截图），
                           // 剧名在底部信息层。单集内容（演员库等）没有
                           // 「第1集」可言，显剧名（照录屏改造批 T3）。
-                          widget.episodes.length <= 1 &&
-                                  widget.title.isNotEmpty
+                          widget.episodes.length <= 1 && widget.title.isNotEmpty
                               ? widget.title
                               : '第${widget.currentIndex + 1}集',
                           maxLines: 1,
@@ -4776,20 +4866,26 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                 ? () => _selectEpisode(widget.currentIndex - 1)
                 : null,
           ),
-          _transportButton(
-            '快退10秒',
-            Icons.replay_10,
-            widget.duration > Duration.zero ? () => _seekBy(-10) : null,
+          ValueListenableBuilder<int>(
+            valueListenable: PlayerMenuPreferences.seekStep,
+            builder: (context, step, _) => _transportButton(
+              '快退$step秒',
+              _replayIconFor(step),
+              widget.duration > Duration.zero ? () => _seekBy(-1) : null,
+            ),
           ),
           _transportButton(
             _playbackRequested ? '暂停' : '播放',
             _playbackRequested ? Icons.pause_rounded : Icons.play_arrow_rounded,
             _togglePlayback,
           ),
-          _transportButton(
-            '快进10秒',
-            Icons.forward_10,
-            widget.duration > Duration.zero ? () => _seekBy(10) : null,
+          ValueListenableBuilder<int>(
+            valueListenable: PlayerMenuPreferences.seekStep,
+            builder: (context, step, _) => _transportButton(
+              '快进$step秒',
+              _forwardIconFor(step),
+              widget.duration > Duration.zero ? () => _seekBy(1) : null,
+            ),
           ),
           _transportButton(
             '下一集',
@@ -5227,6 +5323,103 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     String p(int v) => v.toString().padLeft(2, '0');
     return '${p(seconds ~/ 3600)}:${p((seconds % 3600) ~/ 60)}:${p(seconds % 60)}';
   }
+
+  /// 定步步长对应的快退图标（Material 只有 5/10/30 三档，其余就近取）。
+  IconData _replayIconFor(int step) {
+    if (step <= 5) return Icons.replay_5;
+    if (step <= 10) return Icons.replay_10;
+    return Icons.replay_30;
+  }
+
+  /// 定步步长对应的快进图标（同上）。
+  IconData _forwardIconFor(int step) {
+    if (step <= 5) return Icons.forward_5;
+    if (step <= 10) return Icons.forward_10;
+    return Icons.forward_30;
+  }
+
+  /// 拖动 / 定步跳转的「预览帧」浮层：目标时间 + 本次偏移 + 百分比。
+  ///
+  /// 画面本身由实时 seek 换到目标帧，这一层只负责把「落到第几秒」写清楚，
+  /// 让快进 / 回拖不用等松手也能判断位置对不对。
+  Widget _seekPreviewOverlay(EdgeInsets insets) =>
+      ValueListenableBuilder<_SeekPreview?>(
+        valueListenable: _seekPreview,
+        builder: (context, preview, _) {
+          if (preview == null || !mounted) return const SizedBox.shrink();
+          final duration = widget.duration;
+          final percent = duration > Duration.zero
+              ? (preview.target.inMilliseconds / duration.inMilliseconds * 100)
+                    .clamp(0, 100)
+              : 0.0;
+          final delta = preview.delta;
+          final deltaText = delta == null
+              ? null
+              : '${delta.isNegative ? '-' : '+'}${delta.inSeconds.abs()}s';
+          return Positioned(
+            left: 16,
+            right: 16,
+            top: insets.top + 56,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  key: const ValueKey('seek-preview'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xD91A1A1A),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0x33FFFFFF)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.preview_outlined,
+                        size: 15,
+                        color: Colors.white70,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '预览 ${_hms(preview.target)}',
+                        key: const ValueKey('seek-preview-time'),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          shadows: [_landShadow],
+                        ),
+                      ),
+                      if (deltaText != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          deltaText,
+                          key: const ValueKey('seek-preview-delta'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFFA6725),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      Text(
+                        '${percent.toStringAsFixed(0)}%',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xB3FFFFFF),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 
   Widget _landIconButton(
     String key,

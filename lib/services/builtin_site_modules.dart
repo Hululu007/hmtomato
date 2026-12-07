@@ -76,7 +76,11 @@ class BuiltinSiteModule {
     if (params.isNotEmpty) 'params': params,
     'categories': [
       for (final category in categories)
-        {'id': category.id, 'name': category.name, if (category.path.isNotEmpty) 'path': category.path},
+        {
+          'id': category.id,
+          'name': category.name,
+          if (category.path.isNotEmpty) 'path': category.path,
+        },
     ],
   };
 
@@ -228,7 +232,12 @@ class BuiltinSiteModules {
     try {
       final dir = await storeDir();
       final bundledFile = File(p.join(dir.path, 'bundled.json'));
-      if (!await bundledFile.exists()) {
+      // 2026-12-08 用户令：影视区站点剥离到插件市场。从老版本升上来时
+      // 盘上的 bundled.json 还是带影视站的旧快照，必须按新资产重铺并清掉
+      // 之前铺出来的影视站模块文件——否则「这版不带站点」在升级机器上
+      // 根本不成立。只做一次（flag 记在 prefs 里）。
+      final stripped = await _stripFilmSitesOnce(dir: dir, bundledFile: bundledFile);
+      if (!stripped && !await bundledFile.exists()) {
         final text = await rootBundle.loadString(assetPath);
         await bundledFile.writeAsString(text, flush: true);
       }
@@ -261,6 +270,53 @@ class BuiltinSiteModules {
       await _loadFromAssetMemory(error);
     }
     revision.value++;
+  }
+
+  /// 影视站剥离的 prefs 标记（做一次就够）。
+  static const _filmStripFlagKey = 'builtin_sites_film_strip_v1';
+
+  /// 剥离名单资产：这些站不再随包，改由插件市场「影视站点合集」装回。
+  static const _filmMovedAssetPath =
+      'assets/builtin_sites/film_sites_moved.json';
+
+  /// 一次性把影视站从老机器上清走（重铺快照 + 删已铺出来的模块文件）。
+  ///
+  /// 返回 true 表示这程已经按新快照重铺过（调用方不要再拿旧文件顶上）。
+  static Future<bool> _stripFilmSitesOnce({
+    required Directory dir,
+    required File bundledFile,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_filmStripFlagKey) == true) return false;
+      final asset = await rootBundle.loadString(assetPath);
+      await dir.create(recursive: true);
+      await bundledFile.writeAsString(asset, flush: true);
+      // 名单读不到也要把快照换掉：宁愿少清几个文件，也不能让影视站整批
+      // 继续躺在影视区里。
+      try {
+        final moved = jsonDecode(
+          await rootBundle.loadString(_filmMovedAssetPath),
+        );
+        final sites = moved is Map ? moved['sites'] : moved;
+        if (sites is List) {
+          final sitesDir = Directory(p.join(dir.path, 'sites'));
+          for (final entry in sites) {
+            final id = entry is Map ? '${entry['id'] ?? ''}'.trim() : '';
+            if (id.isEmpty) continue;
+            final file = File(p.join(sitesDir.path, '$id.json'));
+            if (await file.exists()) await file.delete();
+          }
+        }
+      } catch (error) {
+        AppLog.w('builtin-sites', '影视站剥离名单读取失败，仅重铺快照', error: error);
+      }
+      await prefs.setBool(_filmStripFlagKey, true);
+      return true;
+    } catch (error) {
+      AppLog.w('builtin-sites', '影视站剥离迁移失败，本次按旧数据继续', error: error);
+      return false;
+    }
   }
 
   /// 纯内存装载（存储不可用时的降级）：随包清单进表，不写盘。

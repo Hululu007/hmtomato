@@ -28,19 +28,27 @@ void main() {
   });
 
   group('内置站点模块清单', () {
-    test('随包清单能解析出全部内置站', () {
+    test('随包清单只带短剧区（影视站点已剥离到插件市场）', () {
       BuiltinSiteModules.loadFromJson(moduleJson);
       expect(BuiltinSiteModules.isLoaded, isTrue);
-      expect(BuiltinSiteModules.all.length, 233);
-      for (final id in const [
-        'original',
-        'hongguo',
-        'hgtv',
-        'yaguo',
-        'missav',
-        'javrate',
-      ]) {
+      // 2026-12-08 用户令：影视区站点整批剥离到插件市场，随包清单只留短剧区。
+      // 判据跟 App 一致：短剧 id 表 / 名字带「短剧」「漫剧」的站随包留，
+      // 其余（影视区）剥离到插件市场。
+      expect(BuiltinSiteModules.all.length, 68);
+      expect(
+        BuiltinSiteModules.all.any((m) => m.id == 'missav'),
+        isFalse,
+        reason: '影视区站点不该再随包',
+      );
+      for (final id in const ['original', 'hongguo', 'hgtv', 'yaguo']) {
         expect(BuiltinSiteModules.contains(id), isTrue, reason: id);
+      }
+      for (final id in const ['missav', 'javrate']) {
+        expect(
+          BuiltinSiteModules.contains(id),
+          isFalse,
+          reason: '$id 是影视区站点，应已剥离',
+        );
       }
       final original = BuiltinSiteModules.byId('original')!;
       expect(original.name, '番茄短剧');
@@ -49,13 +57,27 @@ void main() {
       expect(original.categories.map((c) => c.id), contains('recommend'));
     });
 
-    test('区标记与分类随清单走：短剧 28 站、其余归影视', () {
+    test('区标记与分类随清单走：短剧站仍在随包清单里', () {
       BuiltinSiteModules.loadFromJson(moduleJson);
-      final shortCount = BuiltinSiteModules.all
-          .where((m) => m.isShortZone)
-          .length;
-      expect(shortCount, 28);
-      expect(BuiltinSiteModules.byId('missav')!.isShortZone, isFalse);
+      for (final id in const ['original', 'hddj', 'aihi', 'aipornx']) {
+        expect(BuiltinSiteModules.contains(id), isTrue, reason: id);
+      }
+      expect(BuiltinSiteModules.contains('mjv011'), isFalse);
+    });
+
+    test('影视站点合集（市场包）能整批装回来：205 站、归影视区', () async {
+      BuiltinSiteModules.loadFromJson(moduleJson);
+      final moved = File(
+        'assets/builtin_sites/film_sites_moved.json',
+      ).readAsStringSync();
+      final result = await BuiltinSiteModules.installFromText(moved);
+      expect(result.installed, 165);
+      expect(result.failed, 0);
+      expect(BuiltinSiteModules.contains('missav'), isTrue);
+      expect(BuiltinSiteModules.contains('javrate'), isTrue);
+      final missav = BuiltinSiteModules.byId('missav')!;
+      expect(missav.isShortZone, isFalse, reason: '装回来的是影视区站点');
+      expect(BuiltinSiteModules.all.length, 68 + 165);
     });
 
     test('桥名拼错退回 core，不造野桥', () {
@@ -88,13 +110,15 @@ void main() {
     });
 
     test('清零后站点数量回到清单全长', () async {
+      // 2026-12-08 起 missav 这类影视站已不在随包清单里，改用仍在随包的
+      // 短剧站来验同一条「删了能装回来」。
       BuiltinSiteModules.loadFromJson(moduleJson);
       final before = dramaSites.length;
       await BuiltinSiteModules.uninstall('hongguo');
-      await BuiltinSiteModules.uninstall('missav');
+      await BuiltinSiteModules.uninstall('yaguo');
       expect(dramaSites.length, before - 2);
       await BuiltinSiteModules.install('hongguo');
-      await BuiltinSiteModules.install('missav');
+      await BuiltinSiteModules.install('yaguo');
       expect(dramaSites.length, before);
     });
   });

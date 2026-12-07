@@ -5,6 +5,8 @@
 // 无后台任务并发污染。跑法同 bench1，看 [BENCH] 行。
 import 'dart:convert';
 import 'dart:io';
+
+import 'support/stripped_site_library.dart';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -15,7 +17,8 @@ import 'package:fqapp/services/site_library.dart';
 import 'package:fqapp/services/sql_text_stream.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'perf_load_bench_test.dart' as bench1
+import 'perf_load_bench_test.dart'
+    as bench1
     show SqliteLib, FfiSiteLibraryExecutor;
 
 void bench(String name, int ms, [String extra = '']) {
@@ -31,7 +34,10 @@ Future<T> timed<T>(String name, Future<T> Function() run) async {
   return result;
 }
 
-Future<void> waitForFile(File file, {Duration timeout = const Duration(seconds: 90)}) async {
+Future<void> waitForFile(
+  File file, {
+  Duration timeout = const Duration(seconds: 90),
+}) async {
   final sw = Stopwatch()..start();
   while (!await file.exists()) {
     if (sw.elapsed > timeout) throw StateError('等文件超时：${file.path}');
@@ -42,6 +48,12 @@ Future<void> waitForFile(File file, {Duration timeout = const Duration(seconds: 
 }
 
 void main() {
+  // 站点库已剥离到插件市场：没有随包资产时整组跳过（见
+  // test/support/stripped_site_library.dart）。
+  if (!hasBundledSiteLibrary) {
+    test('站点库已剥离到插件市场', () {}, skip: strippedLibrarySkipReason);
+    return;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final sqlite = bench1.SqliteLib.tryLoad();
@@ -61,8 +73,10 @@ void main() {
       supportDirectoryProvider: () async => root,
       readExecutorFactory: realFactory,
       importer: SiteLibraryImporter(executorFactory: realFactory),
-      assetLoader: (_) async => File('assets/site_library/roster.json').readAsString(),
-      assetBytesLoader: (_) async => ByteData.view(Uint8List.fromList(assetBytes).buffer),
+      assetLoader: (_) async =>
+          File('assets/site_library/roster.json').readAsString(),
+      assetBytesLoader: (_) async =>
+          ByteData.view(Uint8List.fromList(assetBytes).buffer),
     );
   }
 
@@ -73,13 +87,15 @@ void main() {
       importer: SiteLibraryImporter(
         executorFactory: (_) async => throw StateError('夹具：装库链必败'),
       ),
-      assetLoader: (_) async => File('assets/site_library/roster.json').readAsString(),
-      assetBytesLoader: (_) async => ByteData.view(Uint8List.fromList(assetBytes).buffer),
+      assetLoader: (_) async =>
+          File('assets/site_library/roster.json').readAsString(),
+      assetBytesLoader: (_) async =>
+          ByteData.view(Uint8List.fromList(assetBytes).buffer),
     );
   }
 
   setUpAll(() async {
-    assetBytes = await File('assets/site_library/site_library.sql.gz').readAsBytes();
+    assetBytes = await File(bundledSiteLibraryAssetPath).readAsBytes();
     assetSha = sha256.convert(assetBytes).toString();
   });
 
@@ -100,7 +116,11 @@ void main() {
     expect(installer.imported, isTrue);
     expect(installer.stations, hasLength(638));
     await waitForFile(indexFile);
-    bench('P0 落盘库大小', 0, '${await dbFile.length()} bytes；索引 ${await indexFile.length()} bytes');
+    bench(
+      'P0 落盘库大小',
+      0,
+      '${await dbFile.length()} bytes；索引 ${await indexFile.length()} bytes',
+    );
     LiveSources.sqlSources = [];
 
     // 流式 sha 两遍（无并发污染）。
@@ -132,7 +152,10 @@ void main() {
     // C3：冷 ensure 全程（资产 sha＋load 索引复用）×2。
     for (var i = 1; i <= 2; i++) {
       final cold = makeService(root);
-      await timed('P4 冷 ensure 全程 第 $i 次', () => cold.ensureBundledSiteLibraryLoaded());
+      await timed(
+        'P4 冷 ensure 全程 第 $i 次',
+        () => cold.ensureBundledSiteLibraryLoaded(),
+      );
       expect(cold.imported, isTrue);
       expect(cold.stations, hasLength(638));
     }
@@ -141,7 +164,9 @@ void main() {
     final lineStats = await timed('P5 gzip+sqlTextLines 单程', () async {
       var lines = 0;
       var chars = 0;
-      await for (final line in sqlTextLines(Stream<List<int>>.value(assetBytes).transform(gzip.decoder))) {
+      await for (final line in sqlTextLines(
+        Stream<List<int>>.value(assetBytes).transform(gzip.decoder),
+      )) {
         lines++;
         chars += line.length;
       }
@@ -187,12 +212,18 @@ void main() {
     // D4：冷启站表缓存路径 ×2（基线复测，与 bench1 L5 对照）。
     for (var i = 1; i <= 2; i++) {
       final cold = makeDirectService(root);
-      await timed('P8 直读冷启（站表缓存）第 $i 次', () => cold.ensureBundledSiteLibraryLoaded());
+      await timed(
+        'P8 直读冷启（站表缓存）第 $i 次',
+        () => cold.ensureBundledSiteLibraryLoaded(),
+      );
       expect(cold.imported, isTrue);
       expect(cold.stations, hasLength(638));
     }
     // JSON 往返微观：站表缓存解码。
     final cacheText = await stationCache.readAsString();
-    await timed('P9 站表缓存 JSON 解码（${cacheText.length} 字符）', () async => jsonDecode(cacheText));
+    await timed(
+      'P9 站表缓存 JSON 解码（${cacheText.length} 字符）',
+      () async => jsonDecode(cacheText),
+    );
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

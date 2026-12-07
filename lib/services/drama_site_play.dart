@@ -475,6 +475,7 @@ Future<void> openEngineShelfItem(
   BuildContext context,
   MediaItem item, {
   EngineItemRef? ref,
+  PlayUrlKind? preferKind,
 }) async {
   final resolved = ref ?? engineItemRef(item);
   if (resolved == null) return;
@@ -490,6 +491,7 @@ Future<void> openEngineShelfItem(
     title: item.title,
     cover: item.cover,
     startIndex: startIndex,
+    preferKind: preferKind,
   );
 }
 
@@ -508,6 +510,7 @@ Future<void> openDramaSitePlayback(
   List<Chapter>? episodes,
   int startIndex = 0,
   SeriesDetail? initialDetail,
+  PlayUrlKind? preferKind,
 }) {
   // 自建源按登记表里的 id 原样用（用户自己起的 id 可能跟内置站只差
   // 一个字母，不能被归一改写成内置站）；只有登记表里已经没有的 id 才
@@ -524,6 +527,7 @@ Future<void> openDramaSitePlayback(
     episodes: episodes,
     startIndex: startIndex,
     initialDetail: initialDetail,
+    preferKind: preferKind,
   );
 }
 
@@ -536,6 +540,7 @@ Future<void> _openDramaSitePlayback(
   List<Chapter>? episodes,
   int startIndex = 0,
   SeriesDetail? initialDetail,
+  PlayUrlKind? preferKind,
 }) async {
   // 影视区看片扣费：只对影视区成人站收（短剧站一律不扣，判据与影视区共用
   // 同一份短剧判据）。扣费点在进详情页，每部 20 元宝、不分档；
@@ -624,7 +629,15 @@ Future<void> _openDramaSitePlayback(
       return;
     }
   }
-  if (resolvedEpisodes.isEmpty) return;
+  if (resolvedEpisodes.isEmpty) {
+    // 静默返回 = 用户点了没反应，看着像「书架打不开」。明说一句。
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这本从站点拉回来是空目录，换一个源再试')));
+    }
+    return;
+  }
   final safeIndex = startIndex.clamp(0, resolvedEpisodes.length - 1);
   final chapters = resolvedEpisodes;
 
@@ -750,9 +763,19 @@ Future<void> _openDramaSitePlayback(
   // 按扩展名判会被误判成视频送进视频内核（黑屏）。品类是听书的站直接
   // 定性成音频，其余走 F3 适配后的形态（firstKind：形态判成 video
   // 时按登记类型改判，见上方 resolveAdapted）。
-  switch (engineReadingKindOf(siteId) == 'audio'
-      ? PlayUrlKind.audio
-      : firstKind) {
+  // 打开形态：书架分区声明的品类优先（小说 tab → 阅读器、漫画 tab → 看图、
+  // 听书 tab → 听书播放器），站方明确回的是视频流时才让视频说了算。
+  // 以前只按第一条集数的地址形态猜，站点把正文/图集藏在 HTML 页后面时
+  // 就被判成 video，拿视频内核去播网页 —— 书架里点开黑屏就是这么来的。
+  final declaredKind =
+      preferKind ??
+      (engineReadingKindOf(siteId) == 'audio' ? PlayUrlKind.audio : null);
+  final openKind = resolveShelfOpenKind(
+    preferred: declaredKind,
+    detected: firstKind,
+    firstUrl: first.url,
+  );
+  switch (openKind) {
     case PlayUrlKind.novel:
       final engineBookId = 'engine:$siteId:$seriesId';
       var readerStart = safeIndex;
@@ -781,9 +804,11 @@ Future<void> _openDramaSitePlayback(
             chapters: chapters,
             startIndex: readerStart,
             localOnly: true,
-            chapterLoader: (chapter) async => parseNovelPayload(
-              (await resolveAdapted(chapter)).source.url,
-            ).content,
+            // 正文解包走容错版：novel:// 直接解，裸文本剥标签，裸章节页
+            // 地址回空串（阅读器提示本章没有正文），不再抛异常把整本书
+            // 打不开。
+            chapterLoader: (chapter) async =>
+                novelTextOfPlayUrl((await resolveAdapted(chapter)).source.url),
             shelfItem: MediaItem(
               id: engineBookId,
               title: title,
@@ -853,7 +878,9 @@ Future<void> _openDramaSitePlayback(
             chapterLoader: (chapter) async {
               final resolved = await resolveAdapted(chapter);
               return [
-                for (final picUrl in parsePicsUrls(resolved.source.url))
+                for (final picUrl in comicImageUrlsOfPlayUrl(
+                  resolved.source.url,
+                ))
                   ComicImage(url: picUrl, headers: resolved.source.headers),
               ];
             },
@@ -907,9 +934,9 @@ Future<void> _openDramaSitePlayback(
       if (forcedKernel != null &&
           effectivePlaybackKernel(PlayerPreferences.kernel.value) !=
               PlaybackKernel.mpv) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('该文件需用 MPV 内核播放，已自动切换')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('该文件需用 MPV 内核播放，已自动切换')));
       }
       await Navigator.push(
         context,
@@ -1414,7 +1441,9 @@ bool _looksLikeSameWork(String a, String b) {
   final ca = codeRe.firstMatch(na)?.group(0)?.replaceAll(RegExp(r'[-_ ]'), '');
   final cb = codeRe.firstMatch(nb)?.group(0)?.replaceAll(RegExp(r'[-_ ]'), '');
   if (ca != null && cb != null && ca == cb) return true;
-  if (na.length >= 6 && nb.length >= 6 && (na.contains(nb) || nb.contains(na))) {
+  if (na.length >= 6 &&
+      nb.length >= 6 &&
+      (na.contains(nb) || nb.contains(na))) {
     return true;
   }
   return false;
@@ -1491,9 +1520,9 @@ Future<bool> openOrphanedVideoShelfItem(
   if (!looksLikeSiteItem && title.isEmpty) {
     // 认不出来源、也没有标题可搜：明说，别静默什么都不发生。
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这条收藏缺来源站信息，回影视区重新收藏')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这条收藏缺来源站信息，回影视区重新收藏')));
     }
     return true;
   }
