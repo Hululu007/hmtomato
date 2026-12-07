@@ -530,6 +530,13 @@ function __hkPageCodeOf(address) {
   if (short && book[short] !== undefined) return String(book[short]);
   return undefined;
 }
+function __hkPageFetch(address) {
+  var code = __hkPageCodeOf(address);
+  if (code === undefined) {
+    throw new Error('规则子页不存在或未随规则提供：' + String(address || ''));
+  }
+  return JSON.stringify({ rule: code });
+}
 
 function __hkRequest(url, options) {
   options = options || {};
@@ -537,6 +544,18 @@ function __hkRequest(url, options) {
   if (typeof url === 'object' && url !== null) {
     options = Object.assign({}, url, options);
     if (options.url) target = String(options.url);
+  }
+  // hiker://page/ 子页通道先行拦截（G1a/G1b）：在模板代入与
+  // 原生请求之前，代入会改写查询串里的规则名、原生层也认不得
+  // 这个协议。withHeaders 形态按 __hkRequest 既有口径包一层。
+  // 他树 fetch/get/post/request 全经 __hkRequest，一处拦截
+  // 即覆盖各入口（合并树另有裸 fetch 分支，此树没有，不另加）。
+  if (target.indexOf('hiker://page/') === 0) {
+    var pageBody = __hkPageFetch(target);
+    if (options.withHeaders) {
+      return JSON.stringify({ body: pageBody, headers: {} });
+    }
+    return pageBody;
   }
   target = __hkSubstituteFetchUrl(target);
   var __hkHeaders = __hkMergeHeaders(options.headers || {});
@@ -2122,6 +2141,12 @@ String buildHaikuoEvalScript({
   // 三期：规则自带 pages 子页（path → 代码），$.require 先查本地；
   // 筛选三件（地区/年份/排序）随分类请求回灌（全局 + 模板代入）。
   Map<String, String> pages = const {},
+  // 适配批（G1b）：跨规则子页注入——目标规则标题 → 其 pages
+  // （path → 代码）。规则以 fetch/$.require/requireCache 的
+  // hiker://page/<path>?rule=<他规则名> 引用模板生态的共享
+  // 页时，客户端按名查库组装到这里，prelude 的 __hkPageCodeOf
+  // 与本规则 pages 共用一张查表口径。
+  Map<String, Map<String, String>> xpages = const {},
   String area = '',
   String year = '',
   String sort = '',
@@ -2148,7 +2173,8 @@ String buildHaikuoEvalScript({
         'page: $page, keyword: ${jsonEncode(keyword)}, '
         'area: ${jsonEncode(area)}, year: ${jsonEncode(year)}, '
         'sort: ${jsonEncode(sort)} };')
-    ..writeln('var __HK_PAGES = ${jsonEncode(pages)};');
+    ..writeln('var __HK_PAGES = ${jsonEncode(pages)};')
+    ..writeln('var __HK_XPAGES = ${jsonEncode(xpages)};');
   if (cryptoFactorySource.isNotEmpty) {
     buffer.writeln(cryptoFactorySource);
   }

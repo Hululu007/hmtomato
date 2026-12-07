@@ -33,6 +33,13 @@ import 'hghubx_site_client.dart';
 /// 返回值是桥解出的 result（即垫片回传的结果信封 Map）。
 typedef HaikuoEvalFn = Future<dynamic> Function(String script, {int timeoutMs});
 
+/// 跨规则子页解析（适配批 G1b）：按规则标题查它的 pages
+/// （path → 代码）。规则以 `hiker://page/<path>?rule=<他规则>`
+/// 引用模板生态共享页时，客户端据此把目标规则子页经
+/// __HK_XPAGES 注入求值；查不到回空表，prelude 侧回中文错误。
+typedef HaikuoXPagesResolver =
+    Future<Map<String, String>> Function(String title);
+
 Future<dynamic> _defaultHaikuoEval(String script, {int timeoutMs = 30000}) =>
     JsBridge.evalRaw(script, timeoutMs: timeoutMs);
 
@@ -1066,15 +1073,22 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     HaikuoVarsStore? varsStore,
     String? cryptoFactorySource,
     this._filesRoot,
+    HaikuoXPagesResolver? xpagesResolver,
   }) : _evalFn = evalFn ?? _defaultHaikuoEval,
        _varsStore = varsStore ?? HaikuoVarsStore(),
-       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource();
+       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource(),
+       _xpagesResolver = xpagesResolver;
 
   final HaikuoProgram program;
   final HaikuoRuleData rule;
   final HaikuoEvalFn _evalFn;
   final HaikuoVarsStore _varsStore;
   final String _cryptoFactorySource;
+  final HaikuoXPagesResolver? _xpagesResolver;
+
+  /// 跨规则子页注入表（G1b）的本实例缓存：脚本里的 ?rule=
+  /// 引用在构造期不变，扫一遍查一遍即可。
+  Future<Map<String, Map<String, String>>>? _xpagesFuture;
 
   /// saveFile 家族的落盘根（海阔存储根，与运行页 HaikuoSavedFiles
   /// 同一个落点）；为空时只走本实例内存表（测试/无存储环境），
@@ -1343,6 +1357,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       lazyCode: lazyCode,
       lazyInput: lazyInput,
       pages: rule.pages,
+      // 无 resolver（测试直构/未接库）时同步给空表，不为没配
+      // 的功能给每条请求链加一跳异步等待。
+      xpages: _xpagesResolver == null ? const {} : await _xpages(),
       area: area,
       year: year,
       sort: sort,
@@ -1414,6 +1431,53 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     if (items is List) return items;
     if (items is Map) return [items];
     return const [];
+  }
+
+  /// 跨规则子页注入表（G1b）：扫本规则全部脚本字段里的
+  /// ?rule=<他规则> 引用，逐个按名向 resolver 查 pages。
+  /// 没有 resolver（测试直构）或脚本无跨规则引用时回空表。
+  Future<Map<String, Map<String, String>>> _xpages() {
+    final resolver = _xpagesResolver;
+    if (resolver == null) return Future.value(const {});
+    return _xpagesFuture ??= _collectXPages(resolver);
+  }
+
+  Future<Map<String, Map<String, String>>> _collectXPages(
+    HaikuoXPagesResolver resolver,
+  ) async {
+    final titles = <String>{};
+    final refRe = RegExp("[?&]rule=([^&'\"\\s]+)");
+    void scan(String? script) {
+      if (script == null || script.isEmpty) return;
+      for (final m in refRe.allMatches(script)) {
+        var title = m.group(1)!;
+        try {
+          title = Uri.decodeComponent(title);
+        } catch (_) {}
+        if (title.isNotEmpty && title != rule.title) titles.add(title);
+      }
+    }
+
+    scan(rule.findRule);
+    scan(rule.searchFind);
+    scan(rule.detailFindRule);
+    scan(rule.sdetailFindRule);
+    scan(rule.preRule);
+    scan(rule.searchUrl);
+    for (final code in rule.pages.values) {
+      scan(code);
+    }
+    final out = <String, Map<String, String>>{};
+    for (final title in titles) {
+      try {
+        final pages = await resolver(title);
+        if (pages.isNotEmpty) out[title] = pages;
+      } catch (_) {
+        // 查不到的目标规则：不注入，prelude 命中引用时回中文
+        // 错误，比整面崩好。
+      }
+    }
+    return out;
   }
 
   @override
@@ -2219,7 +2283,10 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           code.contains(';') ||
           RegExp(r'\$\.\w+\s*\(').hasMatch(code);
       if (code.contains('&&') && !looksJs) {
-        throw StateError('该集是选择器解析，壳内暂不支持');
+        // 纯选择器链 lazy（适配批 G8）：他家口径是把链作用到
+        // input 页面的抓取结果上取址——编译成等价 lazy 代码
+        // 走下面同一条求值路，不再直接报不支持。
+        code = 'pd(fetch(input), ${jsonEncode(code)})';
       }
       final vars = await _varsStore.read();
       final seed = await _savedFilesSeed();
@@ -2235,6 +2302,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         lazyCode: code,
         lazyInput: base,
         pages: rule.pages,
+        xpages: _xpagesResolver == null ? const {} : await _xpages(),
         savedFiles: seed.contents,
         savedFileNames: seed.names,
       );
@@ -2464,6 +2532,16 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
     evalFn: evalFn,
     varsStore: varsStore,
     filesRoot: storeRoot,
+    // 跨规则子页（G1b）：按标题现查仓库——规则增删后引用关系
+    // 随之更新，不吃工厂这一刻的快照。
+    xpagesResolver: (title) async {
+      final all = await store.list();
+      for (final p in all) {
+        final other = HaikuoRuleData.tryParse(p);
+        if (other != null && other.title == title) return other.pages;
+      }
+      return const {};
+    },
   );
 }
 

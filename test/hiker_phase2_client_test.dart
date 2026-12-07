@@ -291,8 +291,9 @@ void main() {
       expect(fake.scripts.length, before + 1, reason: '直链不该再求值');
     });
 
-    test('播放失败口径：toast 与选择器 lazy 都给中文原因', () async {
-      final client = _client(_FakeEval());
+    test('播放失败口径：toast 给中文原因；选择器 lazy 编译求值（G8）', () async {
+      final fake = _FakeEval();
+      final client = _client(fake);
       await expectLater(
         client.playSource(
           const DramaSiteEpisode(
@@ -308,6 +309,9 @@ void main() {
           ),
         ),
       );
+      // 选择器纯链 lazy（适配批 G8）：不再报「壳内暂不支持」，
+      // 编译成 pd(fetch(input), <链>) 走同一条求值路；假执行器
+      // 回不出地址时收口为中文「没有返回地址」。
       await expectLater(
         client.playSource(
           const DramaSiteEpisode(
@@ -319,9 +323,16 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('壳内暂不支持'),
+            contains('没有返回地址'),
           ),
         ),
+      );
+      expect(
+        fake.scripts.any(
+          (s) => s.contains('pd(fetch(input)') && s.contains(r'$.a&&$.b'),
+        ),
+        isTrue,
+        reason: '选择器链应被编译成 pd(fetch(input), 链) 后送求值',
       );
     });
   });
