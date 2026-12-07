@@ -2235,12 +2235,18 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     var raw = payload.trim();
     if (raw.isEmpty) throw StateError('该集没有播放地址');
 
-    // #isVideo=true# 的语义先记下（P8 补）：旗标本体由后段
-    // haikuoSplitPageFlags 剥离，检查点已看不到它；无等号的
-    // #isVideo# 裸形在原版同为视频信号，一并认。
+    // #isVideo=true# 的语义先记下（P8 补）：旗标本体在入口先行剥掉
+    // （行 10 R5，见下）；无等号的 #isVideo# 裸形在原版同为视频
+    // 信号，一并认。
     final forceVideo =
         haikuoHasFlag(raw, 'isVideo') || raw.contains('#isVideo#');
     final ignoreVideo = haikuoHasFlag(raw, 'ignoreVideo');
+
+    // 行 10 R5：旗标先剥（行 1 P7 的 haikuoStripFlags）再剥头段——
+    // 头段正则要求 `;{...}` 在串尾，`地址;{头}#isVideo=true#` 形态
+    // 下头段不在尾部、解析失败；先剥旗标则旗标在头段前/后两向都通。
+    // 后段的 haikuoSplitPageFlags 保留作兜底（递归入参已剥过时无动作）。
+    raw = haikuoStripFlags(raw);
 
     // 海阔官方链接尾部头语法：`地址;{Referer@页面地址}`（多对用 && 连）。
     // 官方 App 播放器按这段带头取流；壳里以前把整串当地址，播放器拿着
@@ -2687,7 +2693,8 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
 /// 页早有同款实现（haikuo_runtime_html.dart 的 extractPlayHeaderSuffix），
 /// 但影视区走的壳内站点客户端没有——整串被当地址，播放器直接取不到。
 /// 口径与运行页一致：只认最尾部一段花括号、成对用 `&&` 分隔、值里的
-/// `；；` 还原成分号；解析不出键值就原样返回。
+/// `；；`（全角）与 `;;`（ASCII）都还原成分号（行 10 R5：官方社区
+/// 两写法并存，全角先、ASCII 后）；解析不出键值就原样返回。
 ({String url, Map<String, String> headers}) splitHaikuoPlayHeaderSuffix(
   String text,
 ) {
@@ -2698,7 +2705,10 @@ Future<DramaSiteContentClient?> haikuoClientForProgramId(
     final at = pair.indexOf('@');
     if (at <= 0) continue;
     final key = pair.substring(0, at).trim();
-    final value = pair.substring(at + 1).replaceAll('；；', ';');
+    final value = pair
+        .substring(at + 1)
+        .replaceAll('；；', ';')
+        .replaceAll(';;', ';');
     if (key.isEmpty || value.isEmpty) continue;
     headers[key] = value;
   }
