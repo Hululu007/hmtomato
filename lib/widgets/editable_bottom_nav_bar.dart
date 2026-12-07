@@ -94,6 +94,7 @@ class EditableBottomNavBar extends StatelessWidget {
     this.selectedIconColor,
     this.selectedLabelColor,
     this.unselectedLabelColor,
+    this.showLabels = true,
   });
 
   final List<BottomNavTabDef> tabs;
@@ -116,6 +117,9 @@ class EditableBottomNavBar extends StatelessWidget {
   /// 未选标签色（缺省同 [unselectedColor]）。
   final Color? unselectedLabelColor;
 
+  /// 是否显示页签文字。新骨架（大图流 / 竖列清单）走图标底栏，关掉它。
+  final bool showLabels;
+
   final void Function(String id) onSelect;
   final VoidCallback onEnterEdit;
   final void Function(String id) onHide;
@@ -124,7 +128,7 @@ class EditableBottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 64,
+      height: showLabels ? 64 : 56,
       child: Row(
         children: [
           for (var i = 0; i < tabs.length; i++)
@@ -145,6 +149,7 @@ class EditableBottomNavBar extends StatelessWidget {
       unselectedColor: unselectedColor,
       unselectedLabelColor: unselectedLabelColor ?? unselectedColor,
       indicatorColor: indicatorColor,
+      showLabel: showLabels,
       onHide: editing ? () => onHide(def.id) : null,
     );
     if (!editing) {
@@ -186,6 +191,7 @@ class _TabContent extends StatelessWidget {
     required this.unselectedLabelColor,
     required this.indicatorColor,
     required this.onHide,
+    this.showLabel = true,
   });
 
   final BottomNavTabDef def;
@@ -197,6 +203,7 @@ class _TabContent extends StatelessWidget {
   final Color unselectedLabelColor;
   final Color indicatorColor;
   final VoidCallback? onHide;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -218,17 +225,19 @@ class _TabContent extends StatelessWidget {
                   color: selected ? indicatorColor : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(def.icon, size: 22, color: iconColor),
+                child: Icon(def.icon, size: showLabel ? 22 : 24, color: iconColor),
               ),
-              const SizedBox(height: 2),
-              Text(
-                def.label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: labelColor,
+              if (showLabel) ...[
+                const SizedBox(height: 2),
+                Text(
+                  def.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: labelColor,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

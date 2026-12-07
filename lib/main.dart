@@ -40,6 +40,7 @@ import 'actress/import_job_service.dart';
 import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
 import 'services/bottom_nav_prefs.dart';
+import 'services/app_skeleton.dart';
 import 'services/app_skin.dart';
 import 'services/app_theme.dart';
 import 'services/audio_download_store.dart';
@@ -375,6 +376,8 @@ Future<void> _initializeLocalData() async {
     );
     // 皮肤（整套界面风格）：读不到或非法值退化为仙侠，不拖住启动。
     skinNotifier.value = appSkinFromName(sp.getString(appSkinKey));
+    // 界面骨架（结构）：读不到或非法值退化为自带结构，不拖住启动。
+    skeletonNotifier.value = appSkeletonFromName(sp.getString(appSkeletonKey));
     // 播放页布局（短剧上下分屏/左右分栏）同样是可选偏好：读不到退化为
     // 沉浸式，不阻塞启动。
     PlayerLayoutPreferences.mode.value = PlayerLayoutPreferences.decode(
@@ -460,6 +463,7 @@ class _FqAppState extends State<FqApp> {
                 oledModeNotifier,
                 backgroundNotifier,
                 skinNotifier,
+                skeletonNotifier,
               ]),
               builder: (context, _) {
                 final oled = oledModeNotifier.value;
@@ -1232,7 +1236,10 @@ class _RootShellState extends State<RootShell>
     final navRadius = navFloating
         ? BorderRadius.circular(28)
         : BorderRadius.vertical(top: Radius.circular(navTokens.navRadius));
+    // 非自带骨架下底栏只留图标（录屏那套是图标底栏），文字标签省掉，
+    // 高度也压一档；自带结构照旧带文字。
     final navBar = EditableBottomNavBar(
+      showLabels: !skeletonUsesCustomLayout,
       tabs: bottomNavTabDefs(
         _bottomNavPrefs.visibleIds,
         actressUnlocked: actressUnlocked,

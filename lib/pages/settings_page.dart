@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../services/app_skeleton.dart';
 import '../services/app_skin.dart';
 import '../services/app_theme.dart';
 import '../services/audio_preferences.dart';
@@ -55,7 +56,7 @@ class SettingsPage extends StatelessWidget {
       SettingsCategory(
         icon: LucideIcons.palette,
         title: '外观',
-        subtitle: '主题风格、主题模式、OLED 纯黑、背景主题',
+        subtitle: '界面骨架、主题风格、主题模式、OLED 纯黑、背景主题',
         // 用 builder 而不是固定 items：切到深色 / 切回浅色后，分类页重建
         // 时会重新判定，OLED 行不必退出重进就能出现或消失。
         // 播放页布局已按改造批迁进播放器「更多」菜单（设置值不丢、
@@ -63,6 +64,7 @@ class SettingsPage extends StatelessWidget {
         itemsBuilder: (context) => [
           _themeModeItem(),
           _skinItem(),
+          _skeletonItem(),
           if (isDarkAppearance(
             systemBrightness: MediaQuery.platformBrightnessOf(context),
           ))
@@ -503,6 +505,84 @@ class SettingsPage extends StatelessWidget {
     ),
     onTap: (context, setState) => _showSkinDialog(context),
   );
+
+  /// 界面骨架：同一个 App 多套结构，随时切。与「主题风格」正交——皮肤管
+  /// 配色与形状，骨架管顶栏 / 内容排布 / 底栏形态这一层结构。
+  SettingsItem _skeletonItem() => SettingsItem(
+    icon: LucideIcons.layout_dashboard,
+    title: '界面骨架',
+    subtitle: '多套不同的页面结构：大图流、竖列清单、自带结构',
+    trailingBuilder: (context) => ListenableBuilder(
+      listenable: skeletonNotifier,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            appSkeletonLabel(skeletonNotifier.value),
+            style: TextStyle(fontSize: 13, color: moyiMutedOnDark),
+          ),
+          const SizedBox(width: 4),
+          Icon(LucideIcons.chevron_right, size: 18, color: moyiMutedOnDark),
+        ],
+      ),
+    ),
+    onTap: (context, setState) => _showSkeletonDialog(context),
+  );
+
+  Future<void> _showSkeletonDialog(BuildContext context) async {
+    final selected = await showDialog<AppSkeleton>(
+      context: context,
+      builder: (c) => XpSimpleDialog(
+        backgroundColor: moyiSheetFill,
+        title: const Text('界面骨架'),
+        children: [
+          RadioGroup<AppSkeleton>(
+            groupValue: skeletonNotifier.value,
+            onChanged: (v) {
+              if (v != null) Navigator.pop(c, v);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final skeleton in AppSkeleton.values)
+                  RadioListTile<AppSkeleton>(
+                    value: skeleton,
+                    title: Text(
+                      appSkeletonLabel(skeleton),
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    subtitle: Text(
+                      appSkeletonDescription(skeleton),
+                      style: const TextStyle(color: moyiMutedOnDark),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !context.mounted) return;
+    await _setSkeleton(context, selected);
+  }
+
+  /// 骨架落盘：写入后首页 / 底栏按新骨架重建；写盘失败只提示不保存，
+  /// 界面仍按新骨架显示（与皮肤同口径）。
+  Future<void> _setSkeleton(BuildContext context, AppSkeleton skeleton) async {
+    skeletonNotifier.value = skeleton;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (!await sp.setString(appSkeletonKey, appSkeletonName(skeleton))) {
+        throw StateError('Skeleton preference was not saved');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('界面骨架已切换，但未能保存')));
+      }
+    }
+  }
 
   Future<void> _showSkinDialog(BuildContext context) async {
     final selected = await showDialog<AppSkin>(

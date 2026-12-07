@@ -62,6 +62,10 @@ import 'video_page.dart';
 import '../widgets/site_import_flow.dart';
 import 'package:fqapp/widgets/xp/xp_dialog_shell.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
+import '../services/app_skeleton.dart';
+import '../skeletons/hero_wall_skeleton.dart';
+import '../skeletons/home_skeleton.dart' as skel;
+import '../skeletons/skeleton_registry.dart';
 
 /// 书城首页：以书为主的书架。
 ///
@@ -936,6 +940,29 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   /// 下拉与冷启动错误里的「重试」都走手动刷新：手动刷新会跳过续接快照，
   /// 用服务端的第一页整体替换列表（官方 `SaasClientReqType.Refresh`）。
+  /// 交给骨架的全部输入：只给数据与回调，页面结构由骨架自己决定。
+  skel.HomeSkeletonData _skeletonData(HomeState state) {
+    final categories = _categoriesOf(state);
+    return skel.HomeSkeletonData(
+      items: _visibleItems(state),
+      categories: [for (final category in categories) category.label],
+      categoryIndex: state.tabIndex,
+      loading: state.isLoading,
+      loadingMore: state.isLoadMore,
+      hasMore: state.hasMore,
+      error: state.error,
+      onRefresh: _refresh,
+      onLoadMore: () {
+        ref.read(homeProvider.notifier).loadMore();
+      },
+      onSelectCategory: _homeTabs.select,
+      onOpenItem: _openItem,
+      onOpenSearch: _openSearch,
+      onOpenCategoryPage: _openCategory,
+      onOpenRanks: _openRanks,
+    );
+  }
+
   Future<void> _refresh() =>
       ref.read(homeProvider.notifier).load(manualRefresh: true);
 
@@ -980,6 +1007,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(homeProvider);
+    // 界面骨架：注册表里没登记自带结构，所以查不到 = 走下面原有的历史
+    // 结构（一个像素都不动）；查到就把同一份数据交给那套骨架自己画。
+    final skeleton = homeSkeletonFor(skeletonNotifier.value);
+    if (skeleton != null) {
+      return buildSkeletonPage(context, skeleton, _skeletonData(state));
+    }
     final palette = HomePalette.of(context);
     final categories = _categoriesOf(state);
     final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;

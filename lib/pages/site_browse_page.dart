@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
+import '../hiker/haikuo_site_client.dart';
+import '../services/app_skeleton.dart';
+import '../services/rule_skeleton_spec.dart';
 import '../services/m3u_export_db.dart';
 import '../services/source_registry.dart';
 import '../widgets/home/drama_site_grid.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
+import '../skeletons/skeleton_parts.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
 
 /// 分类回退：没分类就只留“全部”。
 List<DramaSiteCategory> browseCategories(List<DramaSiteCategory> raw) {
@@ -99,6 +104,10 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
   String _selectedId = 'all';
   String? _error;
 
+  /// 海阔规则自带的 UI 声明（col_type）→ 本页骨架参数。
+  /// 只在「新骨架」开启、且站是海阔小程序规则时生效；自带结构照旧三列。
+  RuleSkeletonSpec? _ruleSpec;
+
   @override
   void initState() {
     super.initState();
@@ -123,6 +132,11 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
       setState(() {
         _loading = false;
         _client = resolved;
+        // 规则自带版式：海阔小程序规则的 col_type 决定列数与卡片形态，
+        // 规则说几列就几列（movie_3 → 三列、video_2 → 两列、text_1 → 列表）。
+        if (resolved is HaikuoSiteContentClient) {
+          _ruleSpec = ruleSkeletonSpec(resolved.rule.colType);
+        }
         _categories = browseCategories(cats);
         // 指定分类优先：详情页标签点按带进来的分类 id 在表里就
         // 直接选中（走该分类的 catalog 接口）；不在表里才走默认。
@@ -154,15 +168,49 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
 
   @override
   Widget build(BuildContext context) {
+    // 骨架切换：新骨架下这一页也换结构——顶栏压成一行文字条、分类改成
+    // 胶囊条、右下加浮动胶囊；自带结构完全走原来的分支。
+    final custom = skeletonUsesCustomLayout;
     return MoyiPageBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          foregroundColor: Colors.white,
-          title: Text(widget.siteName),
-          actions: [],
-        ),
+        appBar: custom
+            ? AppBar(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                titleSpacing: 4,
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.siteName,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () {},
+                      icon: const Icon(LucideIcons.heart, size: 19),
+                      tooltip: '收藏',
+                    ),
+                    IconButton(
+                      onPressed: () {},
+                      icon: const Icon(LucideIcons.ellipsis, size: 19),
+                      tooltip: '更多',
+                    ),
+                  ],
+                ),
+              )
+            : AppBar(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                title: Text(widget.siteName),
+                actions: [],
+              ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _client == null
@@ -179,7 +227,9 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                 builder: (context, constraints) {
                   return CustomScrollView(
                     slivers: [
-                      SliverToBoxAdapter(child: _categoryChips()),
+                      SliverToBoxAdapter(
+                        child: custom ? _skeletonChips() : _categoryChips(),
+                      ),
                       if (_error != null)
                         SliverToBoxAdapter(
                           child: Padding(
@@ -197,6 +247,10 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                         siteId: widget.siteId,
                         categoryId: _selectedId,
                         gridWidth: constraints.maxWidth,
+                        // 新骨架 + 规则声明了版式：列数按规则走。
+                        columns: custom && _ruleSpec != null
+                            ? _ruleSpec!.columns
+                            : 3,
                         client: _client,
                         autoSaveToDb: true,
                         browseCategory: _categories.firstWhere(
@@ -212,6 +266,23 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
               ),
       ),
     );
+  }
+
+  /// 新骨架下的分类条：胶囊形态（选中带色点）。多级分类仍按层级下钻，
+  /// 只是每一行换成同款胶囊。
+  Widget _skeletonChips() {
+    final cats = _categories;
+    if (!browseHasHierarchy(cats)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: SkeletonChipBar(
+          labels: [for (final c in cats) c.name],
+          index: cats.indexWhere((c) => c.id == _selectedId).clamp(0, cats.length - 1),
+          onSelect: (i) => setState(() => _selectedId = cats[i].id),
+        ),
+      );
+    }
+    return _categoryChips();
   }
 
   Widget _chipRow(

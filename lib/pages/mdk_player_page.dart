@@ -12,6 +12,7 @@ import '../services/api_client.dart';
 import '../services/app_log.dart';
 import '../services/drama_download_store.dart';
 import '../services/episode_source_cache.dart';
+import '../services/intro_outro_skip.dart';
 import '../services/library_store.dart';
 import '../services/loopback_preheat.dart';
 import '../services/mdk_subtitle_overlay.dart';
@@ -22,6 +23,7 @@ import '../services/player_preferences.dart';
 import '../services/player_tracks.dart';
 import '../services/subtitle_sub_convert.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/player/player_embed_menu.dart' show showSkipSettingsDialog;
 
 /// MDK 内核的全屏播放页（第三内核批）：经 [KernelPlayerPage] 在
 /// 用户选了 MDK 内核时构建，与 EXO 的 PlayerPage、MPV 的
@@ -140,6 +142,12 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   int _loadGeneration = 0;
   bool _disposed = false;
 
+  /// 片头片尾：与短剧播放页 / MPV 页同一份落盘偏好（按剧存秒数、
+  /// 总开关共享），起播改起始位置、按秒粒度判片尾。
+  IntroOutroSkipSettings _skipSettings = const IntroOutroSkipSettings();
+  bool _skipEnabled = true;
+  final Set<String> _outroSkipFired = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -162,6 +170,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _onProgressTick();
     });
+    unawaited(_loadSkipSettings());
     unawaited(_bootstrap());
   }
 
@@ -282,6 +291,76 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     return !_fvpRegisterFailed;
   }
 
+  /// 读片头片尾偏好（总开关 + 本剧秒数）。读不到按「不跳」播。
+  Future<void> _loadSkipSettings() async {
+    try {
+      final enabled = await IntroOutroSkipStore.loadEnabled();
+      final settings = await IntroOutroSkipStore.loadFor(widget.bookId);
+      if (_disposed) return;
+      setState(() {
+        _skipEnabled = enabled;
+        _skipSettings = settings;
+      });
+    } catch (_) {
+      // 偏好读不出来不挡起播。
+    }
+  }
+
+  /// 起播位置叠加片头：续播点已越过片头时保持续播点不动（绝不回拉）。
+  Duration? _withIntroSkip(Duration? resume) {
+    final targetMs = introSkipTargetMs(
+      enabled: _skipEnabled,
+      settings: _skipSettings,
+      startMs: resume?.inMilliseconds ?? 0,
+      durationMs: 0,
+    );
+    if (targetMs == null) return resume;
+    return Duration(milliseconds: targetMs);
+  }
+
+  /// 片尾判定：命中就 seek 到总时长，走既有的完播 → 自动连播那条路。
+  void _maybeSkipOutro(Duration position, Duration duration) {
+    if (!_skipEnabled || _completed || _completedFired) return;
+    if (_index < 0 || _index >= widget.eps.length) return;
+    final episode = widget.eps[_index];
+    if (_outroSkipFired.contains(episode.itemId)) return;
+    final controller = _controller;
+    if (controller == null) return;
+    final durationMs = duration.inMilliseconds;
+    if (!outroSkipDue(
+      enabled: _skipEnabled,
+      settings: _skipSettings,
+      positionMs: position.inMilliseconds,
+      durationMs: durationMs,
+      hasNextEpisode: _index + 1 < widget.eps.length,
+    )) {
+      return;
+    }
+    _outroSkipFired.add(episode.itemId);
+    unawaited(controller.seekTo(Duration(milliseconds: durationMs)));
+  }
+
+  /// 片头片尾设置弹窗（与另两页同一个组件），存本剧并立即生效。
+  Future<void> _showSkipSettings() async {
+    final saved = await showSkipSettingsDialog(
+      context,
+      introSeconds: _skipEnabled ? _skipSettings.introSeconds : 0,
+      outroSeconds: _skipEnabled ? _skipSettings.outroSeconds : 0,
+    );
+    if (saved == null || _disposed) return;
+    final next = IntroOutroSkipSettings(
+      introSeconds: saved.$1,
+      outroSeconds: saved.$2,
+    );
+    setState(() {
+      _skipSettings = next;
+      _skipEnabled = true;
+      _outroSkipFired.clear();
+    });
+    await IntroOutroSkipStore.saveFor(widget.bookId, next);
+    await IntroOutroSkipStore.saveEnabled(true);
+  }
+
   Future<void> _loadEpisode(int index) async {
     if (index < 0 || index >= widget.eps.length) return;
     final generation = ++_loadGeneration;
@@ -357,7 +436,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
         return;
       }
       if (_disposed || generation != _loadGeneration) return;
-      final start = _resumeStartFor(index);
+      final start = _withIntroSkip(_resumeStartFor(index));
       if (start != null && start > Duration.zero) {
         await controller.seekTo(start);
       }
@@ -442,6 +521,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     _buffering = value.isBuffering;
     _duration = value.duration;
     _position = value.position;
+    if (value.isInitialized) _maybeSkipOutro(value.position, value.duration);
     if (!_started &&
         (value.position > Duration.zero || value.duration > Duration.zero)) {
       _started = true;
@@ -1043,10 +1123,22 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
                       } else if (value == 'fit') {
                         setState(() => _fillFrame = !_fillFrame);
                         _pokeControls();
+                      } else if (value == 'skip') {
+                        unawaited(_showSkipSettings());
                       }
                     },
                     itemBuilder: (context) => [
                       const PopupMenuItem(value: 'episodes', child: Text('选集')),
+                      PopupMenuItem(
+                        value: 'skip',
+                        child: Text(
+                          _skipEnabled &&
+                                  (_skipSettings.introSeconds > 0 ||
+                                      _skipSettings.outroSeconds > 0)
+                              ? '片头 ${_skipSettings.introSeconds}s · 片尾 ${_skipSettings.outroSeconds}s'
+                              : '片头片尾',
+                        ),
+                      ),
                       PopupMenuItem(
                         value: 'fit',
                         child: Text(_fillFrame ? '画面完整显示' : '画面铺满'),
