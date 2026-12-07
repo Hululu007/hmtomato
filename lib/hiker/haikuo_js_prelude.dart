@@ -629,6 +629,40 @@ try {
   if (typeof __hkStored0 === 'string' && __hkStored0) storage0 = JSON.parse(__hkStored0) || {};
 } catch (e) { storage0 = {}; }
 
+// ---------- 规则配置 config（G5） ----------
+// 他家口径（LeeHikeView worker initConfig 源码）：config 是每
+// 规则一份的持久对象，initConfig(value) 把 value 合并进既有
+// config（非对象入参重置为 {}）；种子在宿主 privateVars 里跨
+// 求值存活。此前原生路无此全局，886 条规则读 config.xxx 直接
+// ReferenceError 整面崩。我方种子经 vars 仓 '__hk_config__'
+// 键进出（组装尾写回、下一轮 prelude 自行解出），与 storage0
+// 同通道；默认 {}。
+var config = {};
+try {
+  var __hkCfgSeed = __HK_VARS['__hk_config__'];
+  if (typeof __hkCfgSeed === 'string' && __hkCfgSeed) {
+    var __hkCfgObj = JSON.parse(__hkCfgSeed);
+    if (__hkCfgObj && typeof __hkCfgObj === 'object' &&
+        !Array.isArray(__hkCfgObj)) config = __hkCfgObj;
+  }
+} catch (e) { config = {}; }
+initConfig = function (value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    var merged = {};
+    for (var k1 in config) {
+      if (Object.prototype.hasOwnProperty.call(config, k1)) merged[k1] = config[k1];
+    }
+    for (var k2 in value) {
+      if (Object.prototype.hasOwnProperty.call(value, k2)) merged[k2] = value[k2];
+    }
+    config = merged;
+  } else {
+    config = {};
+  }
+  try { __HK_VARS['__hk_config__'] = JSON.stringify(config); } catch (e) {}
+  return config;
+};
+
 // ---------- 杂项 ----------
 var __HK_TOASTS = [];
 toast = function (text) { __HK_TOASTS.push(String(text == null ? '' : text)); };
@@ -657,6 +691,74 @@ batchFetch = function (tasks) {
   return out;
 };
 bf = batchFetch;
+
+// evalPrivateJS（G4）：他家口径（worker 源码实证）不是泛型
+// 私有求值——先用固定密钥 CryptoJS AES/ECB/PKCS7 解密
+// （'hk6666666109' 右补 '0' 至 32 字节），再在模块作用域
+// 求值解密产物。产物多为一整页页面脚本（js: 前缀、用
+// setResult/MY_URL/fetch 等页面全局），我方组装形态是页
+// 代码全局内联，全局 eval 的行为与之等价；他家的模块作用
+// 域隔离（顶层 var 不漏全局）在我方不复刻，登记在案。解不
+// 出（空明文）按他家抛错，让规则自己的 try/catch 或壳的
+// 中文错误面承接，不静默回空。
+evalPrivateJS = function (value) {
+  var text = '';
+  try {
+    var key = CryptoJS.enc.Utf8.parse('hk6666666109'.padEnd(32, '0'));
+    text = CryptoJS.AES.decrypt(String(value == null ? '' : value), key, {
+      mode: CryptoJS.mode.ECB, padding: CryptoJS.pad.Pkcs7
+    }).toString(CryptoJS.enc.Utf8);
+  } catch (e) { text = ''; }
+  if (!text) throw new Error('evalPrivateJS 解密失败');
+  text = text.replace(/^\s*\.?js:/, '');
+  return (0, eval)(text);
+};
+
+// parseLazyRule（G6，防御性补名）：真库复核订正——普查的
+// 794 次计数全是 x5 页桥的同名方法（fy_bridge_app.parseLazyRule
+// 等）与字符串字面量，裸全局调用实测 0 条；我方 x5 页桥面
+// 在 WebView 路已有同名件。此全局件只防个别规则裸调硬崩，
+// 语义取最小等价：函数入参以当前 input 直调；字符串入参
+// 剥 @lazyRule=/js: 前缀后以当前 input 求值回结果。
+parseLazyRule = function (lazy) {
+  var currentInput = (typeof input !== 'undefined') ? input : '';
+  if (typeof lazy === 'function') return lazy(currentInput);
+  var code = String(lazy == null ? '' : lazy).trim();
+  var at = code.indexOf('@lazyRule=');
+  if (at >= 0) code = code.substring(at + '@lazyRule='.length);
+  if (code.indexOf('.js:') === 0) code = code.substring(4);
+  else if (code.indexOf('js:') === 0) code = code.substring(3);
+  if (!code) return '';
+  var savedInput = (typeof input !== 'undefined') ? input : undefined;
+  try {
+    input = currentInput;
+    return (0, eval)(code);
+  } finally {
+    if (savedInput === undefined) { try { delete input; } catch (e) { input = undefined; } }
+    else input = savedInput;
+  }
+};
+
+// fetchCodeByWebView（G3，原生路降级）：WebView 路在隐藏
+// WebView 里渲染后回 HTML；原生 QuickJS 同步桥内无法等待
+// 一次 WebView 渲染往返，整条求值链改异步的改动面与本批
+// 不匹配，故不路由 WebView 路——降级为带规则头的直连抓取
+// （checkJs 等渲染类参数忽略），抓到回正文；抓不到/为空
+// 时回空串（与 fetch 失败口径一致；我方原文的 setError 一
+// 行已删——此垫片不另造全局报错，提示文案的缺失登记在案）。
+fetchCodeByWebView = function (url, options) {
+  var opt = options || {};
+  var body = '';
+  try {
+    body = __hkRequest(String(url == null ? '' : url), {
+      headers: opt.headers || {}
+    });
+  } catch (e) { body = ''; }
+  if (typeof body !== 'string' || !body) {
+    return '';
+  }
+  return body;
+};
 
 // 全局哈希（海阔常见写法）：走 CryptoJS 工厂的纯 JS 实现。
 md5 = function (text) {
@@ -1077,6 +1179,60 @@ $.importRequire = function (path, importParam, scope) {
   }
 };
 $.hiker = window;
+// fetchCache(url, hours, options, version)／fc（适配批验收
+// 补，G12）：带小时级缓存的 fetch——原版 API 清单里与
+// requireCache 并列（他家 globals 表 fetchCache/fc 成对），
+// 我方此前缺失（真规则「动物世界」首页死在 fc is not
+// defined）。与 requireCache 的差别：只取正文不 eval、
+// options 透传请求选项。缓存同走 vars 仓（跨求值存活、
+// 组装尾整表写回）；version 参与缓存键（他家以版本号失效
+// 旧缓存）。取不到回空串不硬崩，与 fetch 失败口径一致。
+// 缓存键用垫片现成的 md5()（我方原文的 __hkMd5/__hkStrToBytes
+// 形态已按接手审计改写，语义不变）。
+fetchCache = function (url, hours, options, version) {
+  var u = String(url || '');
+  var ttl = (typeof hours === 'number' && hours > 0) ? hours * 3600000 : 0;
+  var key = '__hk_fetchcache__' + md5(
+      u + '|' + (version == null ? '' : String(version)) + '|' +
+      (options ? JSON.stringify(options) : ''));
+  if (ttl > 0) {
+    try {
+      var rawEntry = __HK_VARS[key];
+      if (rawEntry) {
+        var entry = JSON.parse(rawEntry);
+        if (entry && typeof entry.text === 'string' &&
+            (Date.now() - (entry.at || 0)) < ttl) return entry.text;
+      }
+    } catch (e) {}
+  }
+  var text = '';
+  try {
+    text = options ? String(__hkRequest(u, options) || '')
+                   : String(fetch(u) || '');
+  } catch (e) { text = ''; }
+  if (text && ttl > 0) {
+    try {
+      __HK_VARS[key] = JSON.stringify({ at: Date.now(), text: text });
+    } catch (e) {}
+  }
+  return text;
+};
+fc = fetchCache;
+
+// getRandomColor()（适配批验收补，G12 同族）：随机颜色串，
+// 规则拿它给标题/按钮文字上色（如 '<font color="' +
+// getRandomColor() + '">…'）。原版有此全局，我方此前缺失
+// （真规则「动物世界」首页死在 getRandomColor is not
+// defined——fc 修好后暴露的下一处）。回 '#RRGGBB' 形态，
+// 与 font color 的用法对位。
+getRandomColor = function () {
+  var hex = '0123456789ABCDEF';
+  var c = '#';
+  for (var i = 0; i < 6; i++) {
+    c += hex.charAt(Math.floor(Math.random() * 16));
+  }
+  return c;
+};
 
 require = $.require;
 requirejs = $.require;
@@ -2023,7 +2179,17 @@ String buildHaikuoEvalScript({
     ..writeln('var fyclass = ${jsonEncode(cls)};')
     ..writeln('var fyarea = ${jsonEncode(area)};')
     ..writeln('var fyyear = ${jsonEncode(year)};')
-    ..writeln('var fysort = ${jsonEncode(sort)};');
+    ..writeln('var fysort = ${jsonEncode(sort)};')
+    // 筛选地址四名（适配批 G2）：他家 addressFields 口径——
+    // MY_CLASS_URL 等就是当前选中的 class/area/year/sort 值
+    // 本身（模块 home() 里 cls = MY_CLASS_URL 后 abs(cls)
+    // 拼址即此语义），与 fyclass 等同值、同一次注入，不另
+    // 开第二通道；与 C123 的页码变量桥（从 lazy 字面量学名
+    // 回灌）是不同机制、互不写同一变量。
+    ..writeln('var MY_CLASS_URL = ${jsonEncode(cls)};')
+    ..writeln('var MY_AREA_URL = ${jsonEncode(area)};')
+    ..writeln('var MY_YEAR_URL = ${jsonEncode(year)};')
+    ..writeln('var MY_SORT_URL = ${jsonEncode(sort)};');
   final pre = stripHaikuoJsPrefix(preRule);
   if (pre.isNotEmpty) buffer.writeln(pre);
   if (lazyCode.isNotEmpty) {
@@ -2057,6 +2223,12 @@ String buildHaikuoEvalScript({
   buffer.writeln(r'''
 ;(function () {
   try { __HK_VARS['__hk_storage0__'] = JSON.stringify(storage0); } catch (e) {}
+  // config 写回（G5）：规则可能整对象替换 config（不经
+  // initConfig），收尾统一把当前值写进 vars 仓种子键。
+  try {
+    if (typeof config !== 'undefined' && config && typeof config === 'object')
+      __HK_VARS['__hk_config__'] = JSON.stringify(config);
+  } catch (e) {}
   var env = { __hkEnvelope: 1, vars: __HK_VARS };
   if (typeof __HK_RESULT_SET !== 'undefined' && __HK_RESULT_SET) env.items = __HK_RESULT;
   if (typeof __HK_LAZY_SET !== 'undefined' && __HK_LAZY_SET) env.lazy = __HK_LAZY_VALUE;
