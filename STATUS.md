@@ -1260,3 +1260,50 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 
 - 真机未验：真删后站表刷新、外部 json/zip 安装、简介乱码在具体站点的实际效果。
 - 章节「模块文件被外部改坏」只有单测的坏文件跳过逻辑，没有真机文件破坏复现。
+
+## 2026.12.54（未构建）：启动鉴权门 + 海阔 `::` 指令剥壳
+
+### 1. 启动鉴权门（按 AUTH_GUIDE v2 落地）
+
+- `android/.../AuthChannel.kt`（新）：通道 `fqapp/auth`，`packageInfo` 返回
+  包名 / 签名证书 SHA-256 / 签名者数量 / 版本；`exit` 立刻
+  `finishAndRemoveTask()` + `killProcess`。已在 `MainActivity.configureFlutterEngine` 注册。
+- `lib/auth/auth_gate.dart`（新）：启动第一步跑
+  (a) 包名自检（`com.hongmeng.fanqie`，不符 → 闪退）
+  (b) 拉鉴权帖 `https://t.me/s/hmsjjq`（8s 超时；失败走 24h 缓存；再失败 → 拦住）
+  (c) 签名比对（与帖内 64 位 hex 发布钥；不符 → 闪退）
+  (d) 状态（拉闸 → 整页「服务已暂停」）
+  (e) 解密 `assets/auth/core.bin` 拿启动配置（解不开 → 闪退）
+- 密钥三路派生：`sha256(帖签名 | 自身签名 | 三段错位拼合种子)`，再分 enc/mac；
+  核心密文 = `ZKA1` + iv + HMAC-SHA256 + AES-256-CBC。
+- 种子分片：`lib/auth/auth_seed_a.dart` / `auth_seed_b.dart` / `auth_seed.dart`（C 段）。
+- 承重：`_initializeLocalData()` 第一行 `AuthGate.instance.requireBoot()`；
+  删掉鉴权调用 → boot 为空 → 本地数据不初始化、主界面起不来。
+- `lib/auth/auth_block_page.dart`（新）：拦住时的整页提示（拉闸/鉴权异常），不闪退。
+- `tools/gen_auth_core.py`：重新生成 core.bin（换钥时用，参数 = 帖签名 + 包签名）。
+
+签名实测值（apksigner verify --print-certs）：
+- 云端发布钥 CN=Hongmeng Tomato：`0e8a277963a0f4955b630c0949dff0bb84c15c9cb55b265331b9eae1e631415b`
+- 本地钥 CN=Hmtomato：`b32c4f7af924c3c974fdaa109d7b5b8796907313f0b2c7a0f8f731c10743a290`
+- `core.bin` 按**云端**签名生成 → 本地签名包启动即闪退（指南 v2 第 6 条，设计如此）。
+
+测试：`test/auth_gate_test.dart` 15/15（解析 5 + 判定 8 + 核心 2）。
+
+### 2. 海阔 `::区块 {JS}` 指令剥壳（用户 12-08 报：简介/标题显示成代码）
+
+- `lib/hiker/haikuo_directive.dart`（新）：扫 `::标签 {…}`，按括号配对（跳过字符串/
+  模板串/正则/注释）剥壳；块内有含中文或 HTML 标签的字符串字面量就取出来当正文。
+  纯数字标签（`12::30`）不当指令。
+- `looksLikeHaikuoScript`：**含中文也算脚本**——旧判据要求「一个中文都没有」，
+  带 `"展开"/"收起"` 常量的规则脚本因此漏出去，正是用户看到的代码墙。
+- 接入：`cleanHaikuoRichText` / `cleanHaikuoText`（原生详情页），
+  以及运行页 JS `stripDirectiveBlocks` / `looksLikeScriptFragment`（itemTitle/itemDesc/rich_text）。
+- 测试：`test/haikuo_directive_test.dart` 8/8；`haikuo_text_clean_test` 11/11。
+
+### 3. 未验 / 待办
+
+- 真机未验（未构建）。
+- 频道现状（12-08 01:2x 实测）：`https://t.me/s/hmsjjq` 302 → `t.me/hmsjjq`
+  显示的是「Contact @hmsjjq / Send Message」个人联系页，**不是公开频道预览页**，
+  预览页 0 条消息。App 目前拉不到鉴权帖 → 会停在「鉴权异常」整页。
+  需要：频道设为公开（有 username）并发一条 `🔐鉴权` 帖。

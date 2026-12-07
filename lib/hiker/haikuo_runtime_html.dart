@@ -2034,8 +2034,84 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   // 字面量转义（\u5267、\xE5）、URL 编码（%E5%89%A7）、整段 base64、
   // 两层 HTML 实体、没剥的 <script>/标签、以及 GBK 被当 latin1 解出来的
   // 「¾çÇé」。逐种按形态判，正常中文一个字不动。
-  function fixGarbledText(value) {
+  // 海阔区块指令 `::简介 {JS}`（2026-12-08 用户报：详情简介整段显示成代码）。
+  // 官方在规则上下文里执行那段脚本再渲染，运行页没有 m/storage0/findItem
+  // 那套上下文，原样显示就是代码墙。这里剥壳；块内若有像内容的字符串就取出。
+  function stripDirectiveBlocks(value) {
     var text = String(value == null ? '' : value);
+    if (text.indexOf('::') < 0) return text;
+    var out = '';
+    var i = 0;
+    while (i < text.length) {
+      var idx = text.indexOf('::', i);
+      if (idx < 0) { out += text.slice(i); break; }
+      out += text.slice(i, idx);
+      var head = /^::\s*([A-Za-z\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]{0,15})/.exec(text.slice(idx));
+      if (!head) { out += '::'; i = idx + 2; continue; }
+      var after = idx + head[0].length;
+      var j = after;
+      while (j < text.length && /\s/.test(text.charAt(j))) j++;
+      if (text.charAt(j) !== '{') { i = after; continue; }
+      var end = matchBraceJs(text, j);
+      if (end < 0) break;
+      var body = text.slice(j + 1, end);
+      var lit = contentLiteralJs(body);
+      if (lit) out += '\n' + lit + '\n';
+      i = end + 1;
+    }
+    return out;
+  }
+  function matchBraceJs(text, open) {
+    var depth = 0;
+    for (var i = open; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === '"' || ch === "'" || ch === '`') { i = skipStringJs(text, i); continue; }
+      if (ch === '/') {
+        var nx = text.charAt(i + 1);
+        if (nx === '/') { var nl = text.indexOf('\n', i); i = nl < 0 ? text.length : nl; continue; }
+        if (nx === '*') { var cl = text.indexOf('*/', i + 2); i = cl < 0 ? text.length : cl + 1; continue; }
+      }
+      if (ch === '{') depth++;
+      if (ch === '}') { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+  }
+  function skipStringJs(text, start) {
+    var quote = text.charAt(start);
+    for (var i = start + 1; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) return i;
+    }
+    return text.length;
+  }
+  function contentLiteralJs(body) {
+    var best = '';
+    var re = /'([^']{6,})'|"([^"]{6,})"/g, m;
+    while ((m = re.exec(body)) !== null) {
+      var sv = m[1] || m[2] || '';
+      if (!/[\u4e00-\u9fff]|<(div|span|p|br|img)/i.test(sv)) continue;
+      if (sv.length > best.length) best = sv;
+    }
+    return best;
+  }
+  // 含中文的规则脚本也算脚本（老判据要求「一个中文都没有」，带 "展开/收起"
+  // 这类中文常量的脚本就漏出去了，正是用户看到的代码墙）。
+  function looksLikeScriptFragment(t) {
+    var s = String(t || '');
+    if (s.length < 30) return false;
+    var markers = [/;\s*var\s+\w+\s*[=;]/, /;\s*let\s+\w+\s*[=;]/,
+      /;\s*const\s+\w+\s*[=;]/, /\bfunction\s*\w*\s*\(/, /\bstorage0\.\w+/,
+      /\bfindItem\s*\(/, /\bgetItem\s*\(\s*m\b/, /=>\s*[{(]/];
+    var hits = 0;
+    for (var i = 0; i < markers.length; i++) {
+      if (markers[i].test(s)) hits++;
+      if (hits >= 2) return true;
+    }
+    return false;
+  }
+  function fixGarbledText(value) {
+    var text = stripDirectiveBlocks(value);
     if (!text) return '';
     if (text.indexOf('\\') >= 0) {
       if (/\\u[0-9a-fA-F]{4}/.test(text)) {
@@ -2107,11 +2183,11 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     return imageSrc(pic);
   }
   function itemTitle(it) {
-    return fixGarbledText((it && (it.title || it.name)) || '')
+    return stripDirectiveBlocks(fixGarbledText((it && (it.title || it.name)) || ''))
       .replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
   }
   function itemDesc(it) {
-    return fixGarbledText((it && (it.desc || it.remarks || it.note)) || '');
+    return stripDirectiveBlocks(fixGarbledText((it && (it.desc || it.remarks || it.note)) || ''));
   }
   // 平铺色块：与海阔 tab 网格同一套色板，字形取标题首个字母/数字
   // （跳过开头的表情与符号，避免代理对截半个显示成“?”）。
@@ -4476,7 +4552,7 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
         var body = fixGarbledText((it && (it.title || it.desc)) || '');
         body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
         body = decodeEntities(body);
-        if (looksLikeCode(body)) body = '';
+        if (looksLikeCode(body) || looksLikeScriptFragment(body)) body = '';
         var dDescStyle = textStyleExtra(it);
         html += '<div class="d-desc" data-index="' + index + '"' + (dDescStyle ? ' style="' + dDescStyle + '"' : '') + '>' + escapeHtml(body) + '</div>';
         return;

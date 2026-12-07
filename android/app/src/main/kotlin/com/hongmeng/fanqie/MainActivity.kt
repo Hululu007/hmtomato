@@ -68,6 +68,9 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(FairMemoryPlugin())
         // 软件内更新桥（fqapp/appupdate）：读包版本、调系统安装器、开浏览器。
         flutterEngine.plugins.add(AppUpdatePlugin())
+        // 启动鉴权身份通道（fqapp/auth）：Dart 侧读自身包名 + 签名证书 SHA-256，
+        // 与 TG 鉴权帖比对；不符由 Dart 侧回调 exit 立刻退出进程。
+        AuthChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // 数据库导入前台服务桥（fqapp/import_foreground）：导入切后台保活承载。
         flutterEngine.plugins.add(ImportForegroundPlugin())
         // 系统代理读取：读手机的系统代理交给 Rust 核心当出口代理，见

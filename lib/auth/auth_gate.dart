@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
+import 'package:pointycastle/export.dart' as pc;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/platform_channel.dart';
+import 'auth_seed.dart';
+
+/// 鉴权频道（公开频道预览页，无需 token / 登录 / 凭据）。
+const String kAuthFeedUrl = 'https://t.me/s/hmsjjq';
+
+/// 官方包名。四壳同步时只改这一行。
+const String kAuthOfficialPackage = 'com.hongmeng.fanqie';
+
+/// 鉴权帖第一行的固定标记。频道里找「最新一条以它开头的帖子」。
+const String kAuthMark = '🔐';
+
+/// 拉取超时（指南：8 秒；正常网络下鉴权门最多多花 3 秒）。
+const Duration kAuthFetchTimeout = Duration(seconds: 8);
+
+/// 断网/拉取失败时缓存的宽限期。
+const Duration kAuthCacheTtl = Duration(hours: 24);
+
+/// 鉴权帖状态。
+enum AuthStatus { ok, revoked }
+
+/// 一条解析好的鉴权帖。
+class AuthFeed {
+  const AuthFeed({
+    required this.status,
+    required this.signature,
+    required this.raw,
+    required this.fetchedAt,
+  });
+
+  final AuthStatus status;
+
+  /// 发布钥证书 SHA-256（64 位小写 hex）。
+  final String signature;
+  final String raw;
+  final DateTime fetchedAt;
+
+  AuthFeed copyWith({DateTime? fetchedAt}) => AuthFeed(
+        status: status,
+        signature: signature,
+        raw: raw,
+        fetchedAt: fetchedAt ?? this.fetchedAt,
+      );
+
+  /// 从 `t.me/s/<channel>` 预览页 HTML 里取最新一条鉴权帖。
+  ///
+  /// 解析规则与指南第 2 节一致：第一行必须是 [kAuthMark]；
+  /// `状态` 只认「正常 / 拉闸」；`签名` 必须是 64 位 hex。
+  /// 任何一项不符合就返回 null——**不猜、不放宽**，调用方按「鉴权异常」拦住。
+  static AuthFeed? parse(String html, {DateTime? now}) {
+    if (html.isEmpty) return null;
+    // 一条消息一个 text 容器。非贪婪到最近的 </div>：海阔的鉴权帖是自己发的
+    // 纯文本（两行），里面不会有嵌套 div。
+    final blockRe =
+        RegExp(r'<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)</div>');
+    final blocks = blockRe.allMatches(html).toList();
+    for (final block in blocks.reversed) {
+      final text = _htmlToText(block.group(1) ?? '');
+      if (!text.trimLeft().startsWith(kAuthMark)) continue;
+      final statusMatch = RegExp(r'状态\s*[:：]\s*(正常|拉闸)').firstMatch(text);
+      final sigMatch =
+          RegExp(r'签名\s*[:：]\s*([0-9a-fA-F]{64})').firstMatch(text);
+      if (statusMatch == null || sigMatch == null) return null;
+      return AuthFeed(
+        status: statusMatch.group(1) == '拉闸' ? AuthStatus.revoked : AuthStatus.ok,
+        signature: sigMatch.group(1)!.toLowerCase(),
+        raw: text,
+        fetchedAt: now ?? DateTime.now(),
+      );
+    }
+    return null;
+  }
+
+  String toCacheJson() => jsonEncode({
+        'status': status == AuthStatus.revoked ? 'revoked' : 'ok',
+        'signature': signature,
+        'raw': raw,
+        'at': fetchedAt.millisecondsSinceEpoch,
+      });
+
+  static AuthFeed? fromCacheJson(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) return null;
+    try {
+      final map = jsonDecode(rawJson) as Map<String, dynamic>;
+      final sig = '${map['signature'] ?? ''}';
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(sig)) return null;
+      final at = DateTime.fromMillisecondsSinceEpoch(
+        (map['at'] as num?)?.toInt() ?? 0,
+      );
+      return AuthFeed(
+        status: map['status'] == 'revoked' ? AuthStatus.revoked : AuthStatus.ok,
+        signature: sig,
+        raw: '${map['raw'] ?? ''}',
+        fetchedAt: at,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// 鉴权门判定结果。
+enum AuthVerdict {
+  /// 放行。
+  allowed,
+
+  /// 拦住：显示整页提示，不进主界面（拉闸 / 鉴权源故障 / 断网无缓存）。
+  blocked,
+
+  /// 闪退：包名不符 / 签名不符 / 核心解不开——确定是篡改，直接退出进程。
+  tampered,
+}
+
+/// 鉴权通过后解锁出来的启动配置。
+class AuthBoot {
+  const AuthBoot({required this.version, required this.seed});
+
+  final int version;
+  final String seed;
+
+  static AuthBoot? parse(String json) {
+    try {
+      final map = jsonDecode(json) as Map<String, dynamic>;
+      final version = (map['v'] as num?)?.toInt() ?? 0;
+      final seed = '${map['seed'] ?? ''}';
+      if (version < 1 || seed.length < 16) return null;
+      return AuthBoot(version: version, seed: seed);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// 鉴权门结果。
+class AuthDecision {
+  const AuthDecision._({
+    required this.verdict,
+    this.message,
+    this.boot,
+    this.channelState,
+  });
+
+  final AuthVerdict verdict;
+
+  /// 拦住时给用户看的中文整页提示。
+  final String? message;
+  final AuthBoot? boot;
+
+  /// 诊断用（不显示给用户）：为什么拦。
+  final String? channelState;
+
+  bool get allowed => verdict == AuthVerdict.allowed;
+
+  static AuthDecision pass(AuthBoot boot, {String? state}) =>
+      AuthDecision._(verdict: AuthVerdict.allowed, boot: boot, channelState: state);
+
+  static AuthDecision block(String message, {String? state}) => AuthDecision._(
+        verdict: AuthVerdict.blocked,
+        message: message,
+        channelState: state,
+      );
+
+  static AuthDecision tamper(String reason) =>
+      AuthDecision._(verdict: AuthVerdict.tampered, channelState: reason);
+}
+
+/// 启动鉴权门（指南第 4 节）。
+///
+/// 启动第一步跑：包名自检 → 签名自检（与频道鉴权帖比对）→ 状态检查 →
+/// 解密鉴权核心拿启动密钥。任何一步不过都不进主界面。
+///
+/// 可注入 [probe] / [fetch] / [cache] 便于单测（真机上走默认实现）。
+class AuthGate {
+  AuthGate._();
+
+  static final AuthGate instance = AuthGate._();
+
+  /// 鉴权通过后才有值；主界面初始化依赖它（承重，见 [requireBoot]）。
+  AuthBoot? _boot;
+  AuthBoot? get boot => _boot;
+
+  /// 主界面初始化前必须拿到它。删掉鉴权调用 → 这里直接抛，界面起不来。
+  AuthBoot requireBoot() {
+    final boot = _boot;
+    if (boot == null) {
+      throw StateError('auth boot missing');
+    }
+    return boot;
+  }
+
+  /// 跑一次鉴权门。
+  Future<AuthDecision> enforce({
+    Future<Map<String, dynamic>?> Function()? probe,
+    Future<AuthFeed?> Function()? fetch,
+    Future<AuthFeed?> Function()? readCache,
+    Future<void> Function(AuthFeed)? writeCache,
+    DateTime Function()? clock,
+    bool? android,
+  }) async {
+    // 桌面/测试构建没有 Android 包签名概念，鉴权门只对 Android 壳生效。
+    if (!(android ?? Platform.isAndroid)) {
+      final boot = AuthBoot(version: 1, seed: 'desktop-bypass-unlocked');
+      _boot = boot;
+      return AuthDecision.pass(boot, state: 'non-android');
+    }
+
+    final info = await (probe ?? _probePackage)();
+    if (info == null) {
+      return AuthDecision.block('鉴权异常');
+    }
+    final packageName = '${info['packageName'] ?? ''}';
+    final selfSig = '${info['signature'] ?? ''}'.toLowerCase();
+    if (packageName != kAuthOfficialPackage) {
+      return AuthDecision.tamper('package:$packageName');
+    }
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(selfSig)) {
+      return AuthDecision.tamper('signature-unreadable');
+    }
+
+    final now = (clock ?? DateTime.now)();
+    var feed = await (fetch ?? _fetchFeed)();
+    if (feed == null) {
+      final cached = await (readCache ?? _readCache)();
+      if (cached != null && now.difference(cached.fetchedAt) <= kAuthCacheTtl) {
+        feed = cached;
+      }
+    } else {
+      try {
+        await (writeCache ?? _writeCache)(feed);
+      } catch (_) {
+        // 缓存写失败不影响本次放行。
+      }
+    }
+    if (feed == null) {
+      return AuthDecision.block('鉴权异常');
+    }
+    if (feed.signature != selfSig) {
+      return AuthDecision.tamper('signature-mismatch');
+    }
+    if (feed.status == AuthStatus.revoked) {
+      return AuthDecision.block('服务已暂停');
+    }
+
+    final boot = await _unlockCore(feed.signature, selfSig);
+    if (boot == null) {
+      return AuthDecision.tamper('core-unlock-failed');
+    }
+    _boot = boot;
+    return AuthDecision.pass(boot, state: 'ok');
+  }
+
+  /// 立刻退出进程：不显示界面、不弹提示。
+  Future<Never> killProcess() async {
+    try {
+      await const AppMethodChannel('fqapp/auth').invokeMethod('exit');
+    } catch (_) {
+      // 通道不可用时下面还有兜底。
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    exit(0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 默认实现（真机）
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>?> _probePackage() async {
+    try {
+      final map =
+          await const AppMethodChannel('fqapp/auth').invokeMapMethod<String, dynamic>(
+        'packageInfo',
+      );
+      return map;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<AuthFeed?> _fetchFeed() async {
+    try {
+      final res = await http.get(
+        Uri.parse(kAuthFeedUrl),
+        headers: const {
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) '
+                  'Chrome/128.0.0.0 Mobile Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9',
+        },
+      ).timeout(kAuthFetchTimeout);
+      if (res.statusCode != 200) return null;
+      return AuthFeed.parse(res.body);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const String _cacheKey = 'auth_feed_cache_v1';
+
+  Future<AuthFeed?> _readCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return AuthFeed.fromCacheJson(prefs.getString(_cacheKey));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(AuthFeed feed) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_cacheKey, feed.toCacheJson());
+  }
+
+  // ---------------------------------------------------------------------------
+  // 鉴权核心解密（AES-CBC + HMAC-SHA256，密钥三路派生）
+  // ---------------------------------------------------------------------------
+
+  /// 密钥 = SHA256(帖子签名 + 自身签名 + 三段拼合种子)，再分 enc / mac 两把。
+  ///
+  /// 三路缺一不可：帖子值来自网络（拉闸时可变）、自身签名来自 APK（换钥即变）、
+  /// 种子散落在三个源文件里。缺一路 → 解密失败 → 启动不了。
+  @visibleForTesting
+  static ({Uint8List enc, Uint8List mac}) deriveKeys(
+    String postSignature,
+    String selfSignature,
+  ) {
+    final material = sha256
+        .convert(utf8.encode('$postSignature|$selfSignature|${authSeed()}'))
+        .bytes;
+    final enc = sha256.convert([...material, ...utf8.encode('|enc')]).bytes;
+    final mac = sha256.convert([...material, ...utf8.encode('|mac')]).bytes;
+    return (enc: Uint8List.fromList(enc), mac: Uint8List.fromList(mac));
+  }
+
+  Future<AuthBoot?> _unlockCore(String postSig, String selfSig) async {
+    try {
+      final data = await rootBundle.load('assets/auth/core.bin');
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final plain = decryptCore(bytes, postSig, selfSig);
+      if (plain == null) return null;
+      return AuthBoot.parse(utf8.decode(plain));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 解密核心二进制。格式：`ZKA1` + iv(16) + mac(32) + 密文。
+  @visibleForTesting
+  static Uint8List? decryptCore(
+    Uint8List blob,
+    String postSig,
+    String selfSig,
+  ) {
+    if (blob.length < 4 + 16 + 32 + 16) return null;
+    if (blob[0] != 0x5a || blob[1] != 0x4b || blob[2] != 0x41 || blob[3] != 0x31) {
+      return null;
+    }
+    final iv = blob.sublist(4, 20);
+    final mac = blob.sublist(20, 52);
+    final ct = blob.sublist(52);
+    if (ct.isEmpty || ct.length % 16 != 0) return null;
+
+    final keys = deriveKeys(postSig, selfSig);
+    final expected =
+        Hmac(sha256, keys.mac).convert([...iv, ...ct]).bytes;
+    if (!_constantTimeEquals(expected, mac)) return null;
+
+    try {
+      final cipher = pc.CBCBlockCipher(pc.AESEngine())
+        ..init(
+          false,
+          pc.ParametersWithIV(pc.KeyParameter(keys.enc), Uint8List.fromList(iv)),
+        );
+      final input = Uint8List.fromList(ct);
+      final out = Uint8List(input.length);
+      for (var offset = 0; offset < input.length; offset += 16) {
+        cipher.processBlock(input, offset, out, offset);
+      }
+      return Uint8List.fromList(_pkcs7Unpad(out));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  static List<int> _pkcs7Unpad(Uint8List data) {
+    if (data.isEmpty) return const [];
+    final pad = data.last;
+    if (pad < 1 || pad > 16 || pad > data.length) return const [];
+    for (var i = data.length - pad; i < data.length; i++) {
+      if (data[i] != pad) return const [];
+    }
+    return data.sublist(0, data.length - pad);
+  }
+
+  /// 测试用：重置已解锁状态。
+  @visibleForTesting
+  void resetBootForTest() => _boot = null;
+}
+
+/// HTML 片段 → 纯文本（帖子只有 br / a / emoji 图片）。
+String _htmlToText(String html) {
+  var text = html
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]+>'), '');
+  const entities = {
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+    '&#x27;': "'",
+    '&nbsp;': ' ',
+  };
+  entities.forEach((key, value) => text = text.replaceAll(key, value));
+  text = text.replaceAllMapped(
+    RegExp(r'&#x([0-9a-fA-F]+);'),
+    (m) => String.fromCharCode(int.tryParse(m.group(1)!, radix: 16) ?? 63),
+  );
+  text = text.replaceAllMapped(
+    RegExp(r'&#(\d+);'),
+    (m) => String.fromCharCode(int.tryParse(m.group(1)!) ?? 63),
+  );
+  return text.trimRight();
+}

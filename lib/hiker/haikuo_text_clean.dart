@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../services/gbk_codec.dart' show gbkDecode;
 import 'haikuo_entities.dart';
+import 'haikuo_directive.dart';
 
 /// 海阔文本清洗：把规则里常见的「乱码代码」还原成人话（2026-12-08）。
 ///
@@ -29,15 +30,24 @@ import 'haikuo_entities.dart';
 /// 详情页原本会把脚本正文当简介铺出来，那比没有简介更糟。
 String cleanHaikuoRichText(String raw) {
   final text = _clean(raw, keepNewlines: true);
-  return _looksLikeCode(text) ? '' : text;
+  if (_looksLikeCode(text) || looksLikeHaikuoScript(text)) return '';
+  return text;
 }
 
 /// 单行文本清洗（标题 / 备注 / 线路名）。
-String cleanHaikuoText(String raw) => _clean(raw, keepNewlines: false);
+///
+/// `::区块名 {JS}` 指令（海阔区块语法）先剥壳；剥完还像脚本的标题直接给空，
+/// 宁可让上层换字段兜底，也不把 `var show=…` 当标题显示。
+String cleanHaikuoText(String raw) {
+  final text = _clean(raw, keepNewlines: false);
+  return looksLikeHaikuoScript(text) ? '' : text;
+}
 
 String _clean(String raw, {required bool keepNewlines}) {
   var text = raw;
   if (text.isEmpty) return '';
+  // 0. 海阔区块指令 `::简介 {JS}`：官方在规则上下文里执行，我们这里剥壳 + 能救就救。
+  text = stripHaikuoDirectiveBlocks(text);
   text = _decodeEscapes(text);
   text = _decodePercent(text);
   text = _decodeBase64IfWhole(text);

@@ -1,3 +1,5 @@
+import 'auth/auth_block_page.dart';
+import 'auth/auth_gate.dart';
 import 'services/audio_downloader.dart';
 import 'hiker/hiker_sites.dart';
 import 'widgets/desktop_app_frame.dart';
@@ -96,6 +98,18 @@ Future<void> main() async {
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // 启动第一步：鉴权门（包名自检 → 签名自检 → 频道鉴权帖状态 → 解密核心）。
+    // 换包名/换签名/核心解不开 = 篡改，直接退出进程，不显示任何界面；
+    // 拉闸、鉴权源拉不到、断网无缓存 = 整页提示，不进主界面。
+    final auth = await AuthGate.instance.enforce();
+    if (auth.verdict == AuthVerdict.tampered) {
+      await AuthGate.instance.killProcess();
+      return;
+    }
+    if (!auth.allowed) {
+      runApp(AuthBlockApp(message: auth.message ?? '鉴权异常'));
+      return;
+    }
     // 装配失败不许挡住界面：记一条错误后照常 runApp，各页面自行退化。
     try {
       await _prepareRuntime();
@@ -168,6 +182,10 @@ Future<void> _prepareRuntime() async {
 }
 
 Future<void> _initializeLocalData() async {
+  // 承重：鉴权门跑完才有 boot（它解锁出来的启动配置）。删掉鉴权调用 /
+  // 鉴权没通过，这里直接抛，本地数据不初始化、主界面起不来——
+  // 验证不是「弹个提示后面照常进」，是主界面初始化真的依赖它。
+  AuthGate.instance.requireBoot();
   await Hive.initFlutter();
   // 以下初始化互相独立（各开各的 box / 各读各的配置），串行等只会把
   // 磁盘 I/O 叠加到冷启动里；并行发起，失败语义与串行时一致：必需项

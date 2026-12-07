@@ -1,0 +1,206 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/auth/auth_gate.dart';
+
+/// 云端发布钥（CN=Hongmeng Tomato）：core.bin 就是按这把钥生成的。
+const cloudSig =
+    '0e8a277963a0f4955b630c0949dff0bb84c15c9cb55b265331b9eae1e631415b';
+
+/// 本地构建钥（CN=Hmtomato）：按指南 v2，本地签名的包必须拒绝。
+const localSig =
+    'b32c4f7af924c3c974fdaa109d7b5b8796907313f0b2c7a0f8f731c10743a290';
+
+String feedHtml({
+  String status = '正常',
+  String sig = cloudSig,
+  String mark = '🔐',
+  bool extraOldPost = true,
+}) {
+  final old = extraOldPost
+      ? '<div class="tgme_widget_message" data-post="hmsjjq/1">'
+          '<div class="tgme_widget_message_text js-message_text">'
+          '旧帖：状态：正常<br/>签名：${'a' * 64}</div></div>'
+      : '';
+  return '<html><body>$old'
+      '<div class="tgme_widget_message" data-post="hmsjjq/2">'
+      '<div class="tgme_widget_message_text js-message_text" dir="auto">'
+      '$mark鉴权<br/>状态：$status<br/>签名：$sig</div>'
+      '</div></body></html>';
+}
+
+void main() {
+  setUp(() => AuthGate.instance.resetBootForTest());
+
+  group('鉴权帖解析', () {
+    test('正常帖', () {
+      final feed = AuthFeed.parse(feedHtml());
+      expect(feed, isNotNull);
+      expect(feed!.status, AuthStatus.ok);
+      expect(feed.signature, cloudSig);
+    });
+
+    test('拉闸帖', () {
+      final feed = AuthFeed.parse(feedHtml(status: '拉闸'));
+      expect(feed!.status, AuthStatus.revoked);
+    });
+
+    test('取最新一条：旧帖签名不算数', () {
+      final feed = AuthFeed.parse(feedHtml());
+      expect(feed!.signature, cloudSig);
+    });
+
+    test('缺少标记 / 状态值非法 / 签名不是 64 位 → 解析失败', () {
+      expect(AuthFeed.parse(feedHtml(mark: '')), isNull);
+      expect(AuthFeed.parse(feedHtml(status: '暂停')), isNull);
+      expect(AuthFeed.parse(feedHtml(sig: 'abc')), isNull);
+      expect(AuthFeed.parse('<html></html>'), isNull);
+    });
+
+    test('签名大小写归一', () {
+      final feed = AuthFeed.parse(feedHtml(sig: cloudSig.toUpperCase()));
+      expect(feed!.signature, cloudSig);
+    });
+  });
+
+  group('鉴权门判定', () {
+    Future<AuthDecision> run({
+      String packageName = kAuthOfficialPackage,
+      String selfSig = cloudSig,
+      AuthFeed? feed,
+      AuthFeed? cache,
+      DateTime Function()? clock,
+    }) {
+      return AuthGate.instance.enforce(
+        probe: () async => {'packageName': packageName, 'signature': selfSig},
+        fetch: () async => feed,
+        readCache: () async => cache,
+        writeCache: (_) async {},
+        clock: clock,
+        android: true,
+      );
+    }
+
+    test('云端签名 + 正常帖 → 放行并解锁核心', () async {
+      final decision = await run(
+        feed: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: DateTime(2026, 12, 8),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.allowed);
+      expect(decision.boot, isNotNull);
+      expect(AuthGate.instance.boot, isNotNull);
+    });
+
+    test('包名不符（共存版）→ 闪退', () async {
+      final decision = await run(
+        packageName: 'com.hongmeng.fanqie.g',
+        feed: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: DateTime(2026, 12, 8),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.tampered);
+    });
+
+    test('本地签名对云端帖 → 闪退（指南 v2：本地构建拒绝）', () async {
+      final decision = await run(
+        selfSig: localSig,
+        feed: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: DateTime(2026, 12, 8),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.tampered);
+    });
+
+    test('拉闸 → 拦住提示，不闪退', () async {
+      final decision = await run(
+        feed: AuthFeed(
+          status: AuthStatus.revoked,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: DateTime(2026, 12, 8),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '服务已暂停');
+    });
+
+    test('拉不到帖但缓存 24h 内 → 按缓存放行', () async {
+      final now = DateTime(2026, 12, 8, 12);
+      final decision = await run(
+        clock: () => now,
+        cache: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: now.subtract(const Duration(hours: 3)),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('缓存超过 24h → 拦住', () async {
+      final now = DateTime(2026, 12, 8, 12);
+      final decision = await run(
+        clock: () => now,
+        cache: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: now.subtract(const Duration(hours: 25)),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '鉴权异常');
+    });
+
+    test('无帖无缓存 → 拦住', () async {
+      final decision = await run();
+      expect(decision.verdict, AuthVerdict.blocked);
+    });
+
+    test('未鉴权时 requireBoot 抛（删掉鉴权调用则启动不了）', () {
+      expect(() => AuthGate.instance.requireBoot(), throwsStateError);
+    });
+  });
+
+  group('鉴权核心', () {
+    test('云端签名能解开，本地签名解不开', () async {
+      final blob = await File('assets/auth/core.bin').readAsBytes();
+      final ok = AuthGate.decryptCore(
+        Uint8List.fromList(blob),
+        cloudSig,
+        cloudSig,
+      );
+      expect(ok, isNotNull);
+      final boot = AuthBoot.parse(utf8.decode(ok!));
+      expect(boot, isNotNull);
+      expect(boot!.seed.length, 64);
+
+      final bad = AuthGate.decryptCore(
+        Uint8List.fromList(blob),
+        cloudSig,
+        localSig,
+      );
+      expect(bad, isNull);
+    });
+
+    test('改一位密文 → MAC 校验失败', () async {
+      final blob = await File('assets/auth/core.bin').readAsBytes();
+      final tampered = Uint8List.fromList(blob);
+      tampered[tampered.length - 1] ^= 0x01;
+      expect(AuthGate.decryptCore(tampered, cloudSig, cloudSig), isNull);
+    });
+  });
+}
