@@ -14,6 +14,7 @@ import '../services/file_text_picker.dart';
 import '../services/import_failure_record.dart';
 import '../services/live_sources.dart';
 import '../services/local_file_import.dart';
+import '../services/builtin_site_modules.dart';
 import '../services/site_library.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart';
@@ -1058,6 +1059,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
   Widget _builtinTile(SourceEntry entry) {
     final checking = _checking.contains(entry.id);
     final checkError = _checkResults[entry.id];
+    // 内置站是随包模块（清单 assets/builtin_sites/modules.json）：
+    // 关掉开关 = 卸载模块（站表消失、不可播），打开 = 从安装包装回。
+    final uninstalled = BuiltinSiteModules.isUninstalled(entry.id);
     final clientExists =
         SourceRegistry.instance.hasDramaContentClient(entry.id) ||
         entry.id == 'original';
@@ -1066,7 +1070,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         title: Text(entry.name, style: const TextStyle(color: moyiBodyOnDark)),
         subtitle: Text(
           checkError == null
-              ? (entry.enabled ? '已启用' : '已关闭，不出现在站点列表与全局搜索')
+              ? (uninstalled
+                    ? '已卸载：模块仍在安装包内，打开开关即装回'
+                    : (entry.enabled ? '已启用' : '已关闭，不出现在站点列表与全局搜索'))
               : '检测失败：$checkError',
           style: const TextStyle(color: moyiMutedOnDark),
         ),

@@ -1090,3 +1090,102 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 
 覆盖说明：导出的 JSON 用规则原始文本（原样不改），原始不是合法 JSON 时才用
 `toJson()` 重建。系统分享走 `share_plus`（pubspec 里本来就有，之前没接）。
+
+---
+
+# 2026.12.52：内置站模块化（可装卸）+ 海阔作品区 + 图片头通道 + 新骨架密排宫格
+
+用户三件事：①看新发的 md（REPORT_V4 / FIX_GUIDE / 交卷报告）并处理海阔的修复与优化；
+②把影视内置站点从核心摘出来、通过桥嫁接播放、仍打在包里但能卸载/安装；③加一套新骨架、最后构建。
+
+## 1. 内置影视站 → 随包模块（用户令 ②）
+
+- 新增 `assets/builtin_sites/modules.json`（47KB，233 站）：**唯一真源**。
+  每站字段：`id / name / zone(short|drama) / categories[] / bridge / params`。
+- 新增 `lib/services/builtin_site_modules.dart`：清单装载、`revision` 通知、
+  **卸载/安装**（`builtin_site_modules_uninstalled` 偏好键）、`ensureLoaded()` 自愈。
+- `lib/services/drama_sites.dart`：删掉 233 行的 `const dramaSites` 大表，改成
+  `dramaSites` getter（按模块现算、过滤已卸载），只留 1 站极小兜底
+  （清单读不到时不至于整区空白）。`isShortDramaSite` 也认清单 `zone`。
+- 桥层（`drama_site_content.dart`）：
+  `dramaSiteContentClient` → 先查模块 `bridge`，再走 `builtinCoreSiteClient`（历史 if 链原样保留）。
+  桥型：`core`（默认）/ `maccms`（只需 `params.base`）/ `coreOnly` / `coreFallback`。
+  **新增一个苹果 CMS 站只要加一条 JSON，不用改 Dart。**
+- 装卸语义（`SourceRegistry`）：`isBuiltinEnabled` 现在同时看「关开关」与「已卸载」；
+  `setBuiltinEnabled` 联动 install/uninstall；新增 `uninstallBuiltinSite` /
+  `installBuiltinSite`；`builtinEntries()` **包含已卸载行**（否则卸载后无处装回）。
+- UI：站点列表长按 / 批量删除的内置站从「隐藏」升级为「卸载」（文案同步）；
+  站源管理里同一行开关 = 安装/卸载。
+- 启动：`main()` 在 `_initializeLocalData` 里 `await BuiltinSiteModules.load()`。
+- 测试：新增 `test/flutter_test_config.dart` 全局引导（测试也先装模块，否则只剩兜底站）。
+
+## 2. 海阔详情「作品」区（REPORT_V4 方案 A，壳侧）
+
+- `DramaSiteDetail` 新增 `works`（全量，不设 12 张上限）。
+- `haikuoMapDetailItems`：`movie_*` / `card` / `film` 且**不是播放入口**的网格卡
+  收进 `works`（以前整条静默丢弃 → 规则侧只能把 36 部作品硬塞成 1–24 数字选集）。
+- `SeriesDetailPage` 新增 `worksLoader` + 「作品」区（复用推荐网格，标题「作品」），
+  插在剧照之后、推荐之前；点卡走 `onOpenRelatedFilm → openDramaSiteItem`。
+- `drama_site_play` 注入 `worksLoader`（与详情共用同一份缓存，不多请求）。
+
+## 3. 指南 3.7 图片头通道（977 条规则）
+
+- `shell_proxy_url.dart` 新增 `splitHikerPicSuffix`：`@Referer=` / `@User-Agent=` /
+  `@Cookie=` / `@headers={JSON}` / `@js=` / `#originalSize#` / `#ignoreImg=true#`。
+- `resolveCoverUrl` 先拆后缀再解析地址，返回的头交给图片组件；新增 `extraHeaders`
+  参数（后缀优先）。明文图走本地代理时把 Referer 一并带上。
+- `haikuoItemPic` 改为统一走 `splitHikerPicSuffix`（以前只剥 `@headers=` 一种，
+  其余后缀原样进 URL → 图床 404 / 被挡 → 封面空白）；新增 `haikuoItemPicHeaders`。
+- 模型链：`DramaSiteItem.picHeaders` + `MediaItem.coverHeaders`，已接：
+  首页卡（HomeMediaCard）、骨架卡（SkeletonCover）、统一浏览影视区、
+  详情页推荐卡、成人频道 / 成人混排条目。
+- **未覆盖**：系列详情页头图/剧照那几处是直接 `CachedNetworkImage`，还没走
+  `resolveCoverUrl`（下一批统一）。
+
+## 4. 新骨架「密排宫格」（第 7 套）
+
+`lib/skeletons/grid_dense_skeleton.dart`：顶栏（计数 + 搜索/分类圆钮）→ 焦点横条
+（前 8 项 3:4 竖幅 + NO.01 角标）→ 分类胶囊 → 站点条 → 5 列密集海报墙
+（按目标卡宽 66px 算列数，3–8 列，手机约 5 列）。设置 → 外观 → 界面骨架里自动出现。
+
+## 5. 验证
+
+- 新增测试 15 条全过：
+  `test/builtin_sites_and_cover_headers_test.dart`（11：清单 233 站 / 区标记 /
+  桥名拼错退 core / 卸载后站表消失且装回 / 图片后缀五种形态 / 头合并优先级）、
+  `test/haikuo_detail_works_and_dense_skeleton_test.dart`（4：36 张作品全收且
+  播放入口不混入 / 无网格卡时老行为不变 / 枚举往返 / 七套骨架都在）。
+- 回归：`drama_zone_routing` / `zhenguojian_embedded` / `source_registry_idj` /
+  `core_drama_content`（36 条）/ `drama_site_grid_mixed` /
+  `skeleton_zone_and_koreplay` / `hiker_phase2_client` / `hiker_phase2_browse` 全过。
+- `flutter analyze lib`：0 error / 0 warning（398 info，基线 395 + 新文件 3）。
+
+## 6. 未验
+
+- 真机没验：骨架「密排宫格」观感、5 列在 360 宽小屏是否会挤、作品区 36 张的滚动性能。
+- 卸载/装回只在测试里验过流程，真机上「卸载后当前站回落」「装回后站表刷新」未实机确认。
+- `maccms` 桥只做了代码路径，没有用真实新站跑过（JSON 里现有站都是 `core`）。
+
+## 7. 构建（2026.12.52）
+
+- 产物：`output/鸿蒙番茄-2026.12.52-内置站模块化-作品区-密排骨架-arm64.apk`
+  （82,888,294 B / 82.9MB，versionCode 20261252，签名 CN=Hmtomato
+  b32c4f7a…a290 与 12.39–12.51 同一把，可直接覆盖装）
+- 包内核过：`assets/builtin_sites/modules.json` 233 站在包、
+  `GridDenseHomeSkeleton` / `_filmWorksSection` / `splitHikerPicSuffix` /
+  `BuiltinSiteModules` 都在 libapp.so。
+- **构建环境坑（下次照抄）**：
+  ```
+  export PATH=<ws>/.toolchain/flutter350/bin:$PATH
+  export PUB_CACHE=<ws>/.pubcache_local
+  export ANDROID_HOME=<ws>/android-sdk   # local.properties 的 sdk.dir 也要指这里
+  export ANDROID_SDK_ROOT=$ANDROID_HOME
+  export CHAQUOPY_BUILD_PYTHON=<home>/.local/share/uv/python/cpython-3.11.16-linux-x86_64-gnu/bin/python3.11
+  flutter build apk --release --target-platform android-arm64
+  ```
+  不设 SDK 会去装 NDK 到只读的 /opt/deepbot-toolchain/android-sdk；
+  不设 CHAQUOPY_BUILD_PYTHON 会报 "Couldn't find Python 3.11"。
+
+## 8. 未推远端
+
+源码本地已提交（419f0b4），没推 GitHub——推会触发一轮云构建，用户说推再推。
