@@ -1073,11 +1073,10 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     HaikuoVarsStore? varsStore,
     String? cryptoFactorySource,
     this._filesRoot,
-    HaikuoXPagesResolver? xpagesResolver,
+    this._xpagesResolver,
   }) : _evalFn = evalFn ?? _defaultHaikuoEval,
        _varsStore = varsStore ?? HaikuoVarsStore(),
-       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource(),
-       _xpagesResolver = xpagesResolver;
+       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource();
 
   final HaikuoProgram program;
   final HaikuoRuleData rule;
@@ -1089,6 +1088,13 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 跨规则子页注入表（G1b）的本实例缓存：脚本里的 ?rule=
   /// 引用在构造期不变，扫一遍查一遍即可。
   Future<Map<String, Map<String, String>>>? _xpagesFuture;
+
+  /// startProxyServer 登记表（G7，静态跨实例、按 program 分）：
+  /// 规则在目录/详情求值里登记的服务代码随信封回来登记在这，
+  /// 点播命中 `hiker://proxy/<id>` 时按 program＋id 取码重放。
+  /// 与详情缓存同为进程内状态：登记发生在打开站点的求值里，
+  /// 点播在同一进程生命周期内，跨实例查得到。
+  static final Map<String, Map<String, String>> _proxyServersByProgram = {};
 
   /// saveFile 家族的落盘根（海阔存储根，与运行页 HaikuoSavedFiles
   /// 同一个落点）；为空时只走本实例内存表（测试/无存储环境），
@@ -1408,6 +1414,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     // saveFile/deleteFile 的信封回传（文件批补）：落盘＋记内存表，
     // 后续求值靠注入快照读回、取址判定靠 hiker://files/ 解析。
     await _applyEnvelopeFiles(envelope);
+    // startProxyServer 的信封回传（适配批 G7）：登记进静态表，
+    // 点播命中 hiker://proxy/ 时取码重放。
+    _applyEnvelopeProxies(envelope);
     // setError/toast 的信封回传（文档对齐批补）：规则主动报错且
     // 没有产出任何条目/lazy 时，把规则的话当失败原因抛出，不再
     // 吞成「没有数据」；toast 只记日志（壳内无全局 toast 通道）。
@@ -1478,6 +1487,20 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       }
     }
     return out;
+  }
+
+  /// 收走信封里的 startProxyServer 登记（G7）：登记表按
+  /// program 静态存，点播解析 hiker://proxy/ 时取用。
+  void _applyEnvelopeProxies(Map<String, dynamic> envelope) {
+    final proxies = envelope['proxies'];
+    if (proxies is! Map || proxies.isEmpty) return;
+    final table = _proxyServersByProgram.putIfAbsent(
+      program.id,
+      () => <String, String>{},
+    );
+    for (final e in proxies.entries) {
+      table['${e.key}'] = '${e.value}';
+    }
   }
 
   @override
@@ -2324,6 +2347,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       // lazy 里 saveFile 的文件先落点，再递归解析返回值——返回值
       // 常正是 getPath 的 hiker://files/ 址，落点慢一步就解析不到。
       await _applyEnvelopeFiles(envelope);
+      _applyEnvelopeProxies(envelope);
       final lazy = envelope['lazy'];
       if (lazy is Map) {
         final urls = lazy['urls'];
@@ -2357,6 +2381,111 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     if (raw.startsWith('hiker://lazy#')) {
       // 一期 WebView 内存 lazyMap 的产物：离开运行页无从解析。
       throw StateError('该集链接只在规则原页面里有效');
+    }
+    if (raw.startsWith('hiker://proxy/')) {
+      // startProxyServer 的回放（适配批 G7）：规则先前求值里
+      // 登记的服务代码随信封进了静态表，这里按 id 取码、以
+      // lazy 同路重放（MY_PARAMS＝地址查询参数、input 为空），
+      // 返回值按他家口径即响应：清单正文（#EXTM3U）落内存
+      // 文件经本地代理出址（行 2 文件族已落，可直用）、地址/
+      // 播放 JSON 递归走普通解析。没登记到代码时中文点名，
+      // 不静默假播。Map 形回值按他树 lazy 分支同口径只认
+      // urls 数组形（haikuoNormalizePlayObject 不在他树，
+      // 不另引）。
+      if (depth >= 2) throw StateError('解析跳转太深，放弃');
+      var rest = raw.substring('hiker://proxy/'.length);
+      final hashAt = rest.indexOf('#');
+      if (hashAt >= 0) rest = rest.substring(0, hashAt);
+      final qAt = rest.indexOf('?');
+      final idPart = qAt >= 0 ? rest.substring(0, qAt) : rest;
+      final proxyId = idPart.split('/').first.trim();
+      final proxyCode = _proxyServersByProgram[program.id]?[proxyId];
+      if (proxyCode == null || proxyCode.isEmpty) {
+        throw StateError('该集用了规则的本地代理服务，但壳内没有登记到它的服务代码');
+      }
+      var proxyParams = <String, dynamic>{};
+      if (qAt >= 0) {
+        try {
+          proxyParams = Map<String, dynamic>.from(
+            Uri.splitQueryString(rest.substring(qAt + 1)),
+          );
+        } catch (_) {
+          proxyParams = <String, dynamic>{};
+        }
+      }
+      final proxyVars = await _varsStore.read();
+      final proxySeed = await _savedFilesSeed();
+      final proxyAssembled = buildHaikuoEvalScript(
+        cryptoFactorySource: _cryptoFactorySource,
+        vars: proxyVars,
+        myUrl: raw,
+        page: 1,
+        cls: '',
+        rule: rule.raw,
+        ua: rule.ua,
+        preRule: rule.preRule,
+        lazyCode: proxyCode,
+        lazyInput: '',
+        pages: rule.pages,
+        xpages: _xpagesResolver == null ? const {} : await _xpages(),
+        type: 'play',
+        params: proxyParams,
+        savedFiles: proxySeed.contents,
+        savedFileNames: proxySeed.names,
+      );
+      dynamic proxyResult;
+      try {
+        proxyResult = await _evalFn(proxyAssembled, timeoutMs: 45000);
+      } catch (e) {
+        debugPrint('海阔本地代理服务求值失败（${program.name}）：$e');
+        throw StateError('播放解析失败，请稍后重试');
+      }
+      if (proxyResult is! Map) throw StateError('播放解析没有返回结果');
+      final proxyEnvelope = {
+        for (final e in proxyResult.entries) '${e.key}': e.value,
+      };
+      final proxyNewVars = proxyEnvelope['vars'];
+      if (proxyNewVars is Map) {
+        await _varsStore.write({
+          for (final e in proxyNewVars.entries) '${e.key}': e.value,
+        });
+      }
+      await _applyEnvelopeFiles(proxyEnvelope);
+      _applyEnvelopeProxies(proxyEnvelope);
+      final proxyLazy = proxyEnvelope['lazy'];
+      if (proxyLazy is Map) {
+        final urls = proxyLazy['urls'];
+        if (urls is List && urls.isNotEmpty) {
+          return _playSourceFromJson(
+            {for (final e in proxyLazy.entries) '${e.key}': e.value},
+            headers,
+          );
+        }
+        throw StateError('播放解析没有返回地址');
+      }
+      if (proxyLazy is String && proxyLazy.trim().isNotEmpty) {
+        final text = proxyLazy.trim();
+        if (text.startsWith('#EXTM3U')) {
+          final key = 'proxy/$proxyId.m3u8';
+          final bytes = Uint8List.fromList(utf8.encode(text));
+          _savedFileMemory[key] = bytes;
+          final served = await _serveSavedFile(key, bytes);
+          return DramaPlaySource(url: served, headers: headers);
+        }
+        final next = await _resolvePlayPayload(text, depth: depth + 1);
+        if (headers.isEmpty) return next;
+        return DramaPlaySource(
+          url: next.url,
+          headers: {...headers, ...next.headers},
+          variants: next.variants,
+          subs: next.subs,
+        );
+      }
+      final proxyToasts = proxyEnvelope['toasts'];
+      if (proxyToasts is List && proxyToasts.isNotEmpty) {
+        throw StateError('${proxyToasts.first}');
+      }
+      throw StateError('播放解析没有返回地址');
     }
     if (raw.startsWith('hiker://files/')) {
       // saveFile 本地化文件的取址（文件批补）：规则把处理好的

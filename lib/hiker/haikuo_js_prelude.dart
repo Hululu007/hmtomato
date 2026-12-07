@@ -779,6 +779,21 @@ fetchCodeByWebView = function (url, options) {
   return body;
 };
 
+// startProxyServer（G7）：WebView 路把 code 登记在运行页、
+// 由本地服务按 id 回放求值（MY_PARAMS＝请求参数、input
+// 为空，返回值即响应正文/地址）。原生路同口径搬到信封：
+// 这里只登记（id→code）并回 hiker://proxy/<id> 基址，
+// 组装尾把登记表随信封带回 Dart（env.proxies）；规则拼的
+// ?参数与 #.m3u8 尾巴原样留在地址上，点播解析命中
+// hiker://proxy/ 时由客户端以 lazy 同路重放求值。
+var __HK_PROXY_SERVERS = {};
+var __hkProxySeq = 0;
+startProxyServer = function (code) {
+  var id = 'ps' + (++__hkProxySeq);
+  __HK_PROXY_SERVERS[id] = String(code == null ? '' : code);
+  return 'hiker://proxy/' + id;
+};
+
 // 全局哈希（海阔常见写法）：走 CryptoJS 工厂的纯 JS 实现。
 md5 = function (text) {
   try { return CryptoJS.MD5(String(text == null ? '' : text)).toString(); }
@@ -2256,6 +2271,13 @@ String buildHaikuoEvalScript({
       __HK_VARS['__hk_config__'] = JSON.stringify(config);
   } catch (e) {}
   var env = { __hkEnvelope: 1, vars: __HK_VARS };
+  // startProxyServer 登记表（G7）：非空才随信封带回，客户
+  // 端按 program 登记，点播命中 hiker://proxy/ 时重放。
+  try {
+    if (typeof __HK_PROXY_SERVERS !== 'undefined' &&
+        __HK_PROXY_SERVERS && Object.keys(__HK_PROXY_SERVERS).length)
+      env.proxies = __HK_PROXY_SERVERS;
+  } catch (e) {}
   if (typeof __HK_RESULT_SET !== 'undefined' && __HK_RESULT_SET) env.items = __HK_RESULT;
   if (typeof __HK_LAZY_SET !== 'undefined' && __HK_LAZY_SET) env.lazy = __HK_LAZY_VALUE;
   if (typeof __HK_ERROR !== 'undefined' && __HK_ERROR) env.error = __HK_ERROR;
