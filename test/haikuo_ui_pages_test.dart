@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/hiker/haikuo_program.dart';
 import 'package:fqapp/hiker/haikuo_site_client.dart';
-import 'package:fqapp/hiker/haikuo_store.dart';
 
 /// 造一条 pages 型规则：pages 里放哪几页由调用方给。
 HaikuoRuleData rule(List<Map<String, String>> pages) {

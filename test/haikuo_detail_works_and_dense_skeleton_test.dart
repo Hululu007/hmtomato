@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/hiker/haikuo_site_client.dart';
-import 'package:fqapp/services/drama_site_content.dart';
 
 /// 2026-12-07（REPORT_V4 方案 A）：海阔女优页那类「一次给几十张作品卡」的
 /// 详情脚本，以前 `movie_*` 普通地址卡被整条静默丢弃，规则侧只能把作品
