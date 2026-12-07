@@ -39,7 +39,7 @@
 - 包：arm64 82.7MB，签名 CN=Hmtomato `b32c4f7a…a290`（12.29 以来同一把，可覆盖装）
 - 包内核过：app.imy 里 pyc 含 `_do_http_cloudscraper`；tdjson/mihomo/tdtg 残留 0
 - **真机未验**：Chaquopy 里 cloudscraper 首次解挑战耗时、以及盾站首页/详情是否还在走缓存
-# STATUS — 鸿蒙番茄（hmtomato-src）
+# STATUS — 鸿蒙视界（hmtomato-src）
 
 ## 2026-12-06 · 12.39：tdtg（TG短剧）整套删除
 用户令：**删除 tdtg 所有东西**。已删干净的部分：
@@ -63,9 +63,12 @@ fork 会带走整个进程）。功能既然不要了，直接整块拔掉，不
 ## 这版换了底
 用户 2026-12-03 令：**凡人修仙版源码做底**，改成「鸿蒙番茄」。
 - 底：`fanren-src`（凡人 / fqapp，版本 2026.12.6+20261206）→ 派生 `hmtomato-src`
-- 包名 / namespace：`com.hongmeng.fanqie`（与凡人共存安装，中文名不能做 applicationId）
-- 应用显示名：**鸿蒙番茄**
+- 包名 / namespace：`com.hongmeng.shijie`（与凡人共存安装，中文名不能做 applicationId）
+- 应用显示名：**鸿蒙视界**
 - 图标：整套换成鸿蒙那份（mipmap 五档 + adaptive icon，背景色 #11181E）
+
+## 2026-12-07 · 改名
+用户令：12.47 改包名——12.46 与 12.47 同包名 `com.hongmeng.fanqie` 但签名钥不同，12.47 盖不上 12.46；先说「鸿蒙万象」一分钟后改口「鸿蒙视界」定版。包名 `com.hongmeng.fanqie` → `com.hongmeng.shijie`，应用显示名「鸿蒙番茄」→「鸿蒙视界」。本文件内 12.07 之前的版本记录仍写旧包名/旧名（那是当时实际出的包），不改写历史。
 
 ## 本轮改了什么
 1. **弹窗全量 XP 皮**

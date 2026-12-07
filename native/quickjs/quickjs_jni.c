@@ -184,7 +184,7 @@ static char *jni_pd(const char *arg) {
 }
 
 /* ---- 宿主桥类解析（2026-12-29 修：包名耦合导致 eval 全灭）----
-   病因：桥类已随包名迁移到 com.hongmeng.fanqie.QuickJSBridge，而
+   病因：桥类已随包名迁移到 com.hongmeng.shijie.QuickJSBridge，而
    这里导出的符号与 FindClass 还停在 com.fanrenxiuxianguanyingchuan。
    实测报错原文「No implementation found for java.lang.String
    com.xxx.QuickJSBridge.nativeEval(String, int)」：JNI 按
@@ -199,7 +199,7 @@ static char *jni_pd(const char *arg) {
    ③ 宿主回调类改用调用方传进来的对象自己那一类（GetObjectClass），
       拿不到才退候选表，彻底摘掉包名硬编码。 */
 static const char *const k_bridge_class_names[] = {
-    "com/hongmeng/fanqie/QuickJSBridge",
+    "com/hongmeng/shijie/QuickJSBridge",
     "com/fanren/yingshi/QuickJSBridge",
     "com/fanrenxiuxianguanyingchuan/QuickJSBridge",
     NULL,
@@ -284,7 +284,7 @@ static jstring qjs_native_eval_impl(JNIEnv *env, jobject thiz, jstring script,
    由下面 JNI_OnLoad 的候选类名表按类注册，各自包名对得上就注册得上，
    所以这里不再堆旧包名的转发包装。 */
 JNIEXPORT jstring JNICALL
-Java_com_hongmeng_fanqie_QuickJSBridge_nativeEval(JNIEnv *env, jobject thiz,
+Java_com_hongmeng_shijie_QuickJSBridge_nativeEval(JNIEnv *env, jobject thiz,
                                                   jstring script,
                                                   jint timeoutMs) {
     return qjs_native_eval_impl(env, thiz, script, timeoutMs);

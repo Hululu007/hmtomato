@@ -6,7 +6,8 @@
 com.fanrenxiuxianguanyingchuan，JNI 按「包名_类名_方法名」查不到就
 UnsatisfiedLinkError —— 海阔规则 JS 一行都跑不了（界面「规则执行失败，
 请稍后重试」），听书倍速链也建不起来。而 .so 能正常加载，status 照旧
-报可用，故障被彻底掩盖。
+报可用，故障被彻底掩盖。2026-12-07 包名再迁到 com.hongmeng.shijie，
+同一类风险仍适用（本脚本从 build.gradle.kts 读当前 namespace，不写死）。
 
 本脚本静态断言三件事，任一不满足退出非 0：
 
