@@ -1,6 +1,6 @@
 // 数据库导入进度窗（2026-12-03 按用户给的设计图做的 XP 版）：
 //
-// 标题栏「正在导入数据库」＋文件名行（文件夹图标）＋「文件 → 地球」
+// 标题栏「正在导入数据库」＋文件名行（文件夹图标）＋「文件 → 硬盘」
 // 的搬运示意＋凹面板里的三段文案（正在导入 / 已处理 N 条语句 /
 // 估计剩余时间）＋分段绿进度条＋银色「取消」。
 //
@@ -16,8 +16,12 @@
 //    而且点了取消立刻把面板文案换成「正在取消…」，按钮变灰，用户
 //    一按就有反馈。
 // ② 搬运示意原来是一张静态自绘图，现在真做动画：一个小文件（带
-//    折角的白页）沿虚线从左往右飞进地球，飞到尾巴淡出、地球亮一下，
-//    循环播放；进度停止更新时动画也不会说谎（只有 running 才跑）。
+//    折角的白页）沿虚线从左往右飞进硬盘，飞到尾巴淡出、硬盘指示灯
+//    亮一下，循环播放；进度停止更新时动画也不会说谎（只有 running 才跑）。
+//
+// 2026-12-07 修：① 落点图标由地球换成硬盘（数据落本机）；
+// ② 标题栏「—」最小化接上真动作：任务由进程级 ImportJobService
+// 持有，窗收起后导入照跑，主界面留一条迷你任务条随时点回来。
 
 import 'dart:async';
 
@@ -57,6 +61,7 @@ class XpImportProgressDialog extends StatefulWidget {
     required this.job,
     required this.onCancel,
     this.fileName,
+    this.onMinimize,
   });
 
   /// 进程级任务状态（ImportJobService.state）。
@@ -67,6 +72,10 @@ class XpImportProgressDialog extends StatefulWidget {
 
   /// 列表里选中的文件名（任务状态里没有时用它兜底）。
   final String? fileName;
+
+  /// 点标题栏「—」：收起窗口但不停任务（调用方负责记住最小化状态、
+  /// 并在主界面留一条可点回来的迷你任务条）。为空时该键只是样式键。
+  final VoidCallback? onMinimize;
 
   @override
   State<XpImportProgressDialog> createState() => _XpImportProgressDialogState();
@@ -136,6 +145,18 @@ class _XpImportProgressDialogState extends State<XpImportProgressDialog>
     }
   }
 
+  /// 最小化：任务照跑，只是把窗收起来。点了取消/任务已终局时不再
+  /// 响应——那时窗本来就要关，没有「收起来接着跑」这回事。
+  void _minimize() {
+    if (_cancelTapped || _state.phase != ImportJobPhase.running) return;
+    widget.onMinimize?.call();
+    // 自己收起：调用方只记「最小化过」，pop 由窗自己做，别让每个
+    // 调用点各写一遍。收起来以后任务终局不再重复 pop（_popScheduled）。
+    _popScheduled = true;
+    _transfer.stop();
+    Navigator.of(context).pop();
+  }
+
   void _cancel() {
     if (_cancelTapped) return;
     // 立刻给反馈：文案换「正在取消…」、按钮置灰。导入器在批间隙
@@ -168,123 +189,125 @@ class _XpImportProgressDialogState extends State<XpImportProgressDialog>
         canPop: false,
         child: XpWindowFrame(
           maxWidth: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            XpTitleBar(
-              title: '正在导入数据库',
-              onClose: _cancel,
-              closeButtonKey: const ValueKey('xp-import-close'),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 文件名行：文件夹图标 + 名字（长了截断）
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CustomPaint(painter: XpFileIconPainter()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          fileName,
-                          key: const ValueKey('xp-import-file-name'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Color(0xFF1A1A1A),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  // 搬运示意：文件夹 →(虚点)→ 地球，小文件沿虚线
-                  // 从左往右飞过去（用户要的那个动画）。
-                  SizedBox(
-                    key: const ValueKey('xp-import-transfer'),
-                    height: 46,
-                    child: AnimatedBuilder(
-                      animation: _transfer,
-                      builder: (context, _) => CustomPaint(
-                        painter: _TransferPainter(progress: _transfer.value),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  XpInsetPanel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              XpTitleBar(
+                title: '正在导入数据库',
+                onClose: _cancel,
+                onMinimize: widget.onMinimize == null ? null : _minimize,
+                minimizeButtonKey: const ValueKey('xp-import-minimize'),
+                closeButtonKey: const ValueKey('xp-import-close'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 文件名行：文件夹图标 + 名字（长了截断）
+                    Row(
                       children: [
-                        Text(
-                          phaseText,
-                          key: const ValueKey('xp-import-phase'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1A1A1A),
-                          ),
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CustomPaint(painter: XpFileIconPainter()),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '已处理 $statements 条语句',
-                          key: const ValueKey('xp-import-statements'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF333333),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '估计剩余时间 $etaText',
-                          key: const ValueKey('xp-import-eta'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF333333),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        XpSegmentedProgress(fraction: fraction),
-                        const SizedBox(height: 12),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: XpSilverButton(
-                            label: _cancelTapped ? '正在取消…' : '取消',
-                            // 已经按过就不再响应：反复点没有意义，
-                            // 只会让人以为按钮坏了。
-                            onTap: _cancelTapped ? () {} : _cancel,
-                            enabled: !_cancelTapped,
-                            buttonKey: const ValueKey('xp-import-cancel'),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            fileName,
+                            key: const ValueKey('xp-import-file-name'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF1A1A1A),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    // 搬运示意：文件夹 →(虚点)→ 地球，小文件沿虚线
+                    // 从左往右飞过去（用户要的那个动画）。
+                    SizedBox(
+                      key: const ValueKey('xp-import-transfer'),
+                      height: 46,
+                      child: AnimatedBuilder(
+                        animation: _transfer,
+                        builder: (context, _) => CustomPaint(
+                          painter: _TransferPainter(progress: _transfer.value),
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    XpInsetPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            phaseText,
+                            key: const ValueKey('xp-import-phase'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1A1A1A),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '已处理 $statements 条语句',
+                            key: const ValueKey('xp-import-statements'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF333333),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '估计剩余时间 $etaText',
+                            key: const ValueKey('xp-import-eta'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF333333),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          XpSegmentedProgress(fraction: fraction),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: XpSilverButton(
+                              label: _cancelTapped ? '正在取消…' : '取消',
+                              // 已经按过就不再响应：反复点没有意义，
+                              // 只会让人以为按钮坏了。
+                              onTap: _cancelTapped ? () {} : _cancel,
+                              enabled: !_cancelTapped,
+                              buttonKey: const ValueKey('xp-import-cancel'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// 「文件夹 → 地球」的搬运示意（纯自绘，跟设计图同构：左边文件夹、
-/// 中间一排虚线箭头、右边地球）＋一个沿虚线飞过去的小文件。
+/// 「文件夹 → 硬盘」的搬运示意（纯自绘：左边文件夹、中间一排虚线
+/// 箭头、右边本机硬盘）＋一个沿虚线飞过去的小文件。
 ///
-/// [progress] 为 0→1 的一趟：0 刚从文件夹出来、1 落进地球。末段
-/// 淡出并缩小，地球在接住那一刻亮一圈，接着下一趟。
+/// [progress] 为 0→1 的一趟：0 刚从文件夹出来、1 落进硬盘。末段
+/// 淡出并缩小，硬盘在接住那一刻点亮指示灯，接着下一趟。
 class _TransferPainter extends CustomPainter {
   _TransferPainter({required this.progress});
 
@@ -305,48 +328,17 @@ class _TransferPainter extends CustomPainter {
     final fRect = Rect.fromLTWH(leftCx - 17, cy - 12, 34, 24);
     canvas.drawRect(fRect, folder);
     canvas.drawRect(fRect, folderEdge);
-    canvas.drawRect(
-      Rect.fromLTWH(leftCx - 17, cy - 16, 15, 5),
-      folder,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(leftCx - 17, cy - 16, 15, 5),
-      folderEdge,
-    );
+    canvas.drawRect(Rect.fromLTWH(leftCx - 17, cy - 16, 15, 5), folder);
+    canvas.drawRect(Rect.fromLTWH(leftCx - 17, cy - 16, 15, 5), folderEdge);
 
-    // 地球
+    // 落点：本机硬盘（2026-12-07 用户令，原来是地球——数据落到硬盘
+    // 上，不是传到网上）。文件落进那一刻指示灯点亮。
     final hx = rightCx;
-    final globe = Paint()
-      ..color = const Color(0xFF3C8DFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
     final arrived = progress > 0.86;
-    canvas.drawCircle(
-      Offset(hx, cy),
-      16,
-      Paint()
-        ..color = arrived
-            ? const Color(0xFFB9DCFF)
-            : const Color(0xFFD8ECFF),
-    );
-    canvas.drawCircle(Offset(hx, cy), 16, globe);
-    canvas.drawLine(
-      Offset(hx - 16, cy),
-      Offset(hx + 16, cy),
-      Paint()
-        ..color = const Color(0xFF3C8DFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(hx, cy), radius: 8),
-      0,
-      6.283185307179586,
-      false,
-      Paint()
-        ..color = const Color(0xFF3C8DFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
+    paintXpDiskIcon(
+      canvas,
+      Rect.fromCenter(center: Offset(hx, cy + 1), width: 40, height: 34),
+      active: arrived,
     );
 
     // 中间虚线
@@ -354,7 +346,7 @@ class _TransferPainter extends CustomPainter {
       ..color = const Color(0xFF716F64)
       ..strokeWidth = 1.2;
     final from = leftCx + 24;
-    final to = hx - 22;
+    final to = hx - 28;
     for (var x = from; x < to; x += 8) {
       canvas.drawLine(Offset(x, cy), Offset(x + 4, cy), dash);
     }

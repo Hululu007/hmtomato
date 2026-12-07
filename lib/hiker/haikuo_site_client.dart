@@ -101,8 +101,7 @@ class HaikuoRuleData {
   bool get findRuleIsJs => haikuoIsJsScript(findRule);
 
   /// link 型：没有列表脚本也没有 pages，只有网址本体。
-  bool get isLinkForm =>
-      findRule.isEmpty && pages.isEmpty && !isHghubx;
+  bool get isLinkForm => findRule.isEmpty && pages.isEmpty && !isHghubx;
 
   /// pages 小程序型：没有 find_rule、靠 pages 入口页出五面。
   bool get isPagesForm => findRule.isEmpty && pages.isNotEmpty;
@@ -211,6 +210,136 @@ class HaikuoRuleData {
   }
 }
 
+/// 规则声明的一个小程序页面（pages 里的一页），供壳里顶部多 tab 用。
+class HaikuoUiPage {
+  const HaikuoUiPage({
+    required this.path,
+    required this.label,
+    required this.isEntry,
+  });
+
+  final String path;
+
+  /// 壳里显示的 tab 名（认得出的中文名，认不出就用 path 尾段）。
+  final String label;
+
+  /// 是不是规则入口页（入口页通常就是首页）。
+  final bool isEntry;
+
+  @override
+  String toString() => 'HaikuoUiPage($path → $label)';
+}
+
+/// pages 里不该当成顶部 tab 的页：详情、播放、搜索、网页容器这些
+/// 不是"换一面看列表"，列成 tab 只会点了空白。
+const _haikuoNonTabPageSegments = {
+  'detail',
+  'details',
+  'info',
+  'play',
+  'player',
+  'playpage',
+  'video',
+  'read',
+  'reader',
+  'search',
+  'webview',
+  'web',
+  'browser',
+  'about',
+  'setting',
+  'settings',
+};
+
+/// path → tab 中文名。认不出就看 path 最后一段，首字母大写。
+const _haikuoPageLabels = {
+  'index': '首页',
+  'home': '首页',
+  'main': '首页',
+  'first': '首页',
+  'shouye': '首页',
+  'category': '分类',
+  'categories': '分类',
+  'class': '分类',
+  'classes': '分类',
+  'type': '分类',
+  'types': '分类',
+  'fenlei': '分类',
+  'rank': '排行',
+  'ranking': '排行',
+  'top': '排行',
+  'paihang': '排行',
+  'hot': '热播',
+  'new': '最新',
+  'latest': '最新',
+  'zuixin': '最新',
+  'topic': '专题',
+  'topics': '专题',
+  'special': '专题',
+  'zt': '专题',
+  'mine': '我的',
+  'user': '我的',
+  'my': '我的',
+};
+
+/// 这一页的名字是不是「首页」（index/home/main 这类别名）。
+bool _haikuoPageIsHome(String path) =>
+    _haikuoPageLabel(path, isEntry: false) == '首页';
+
+String _haikuoPageLabel(String path, {required bool isEntry}) {
+  final segments = path
+      .split(RegExp(r'[/\\]'))
+      .where((s) => s.trim().isNotEmpty)
+      .toList();
+  final last = segments.isEmpty ? path : segments.last;
+  final key = last.replaceAll(RegExp(r'\.(js|json|html?)$'), '').toLowerCase();
+  final known = _haikuoPageLabels[key];
+  if (known != null) return known;
+  if (isEntry) return '首页';
+  final cleaned = key.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
+  if (cleaned.isEmpty) return path;
+  return cleaned
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+}
+
+bool _haikuoPageIsNonTab(String path) {
+  final segments = path
+      .toLowerCase()
+      .split(RegExp(r'[/\\_\-\.]'))
+      .where((s) => s.isNotEmpty);
+  return segments.any(_haikuoNonTabPageSegments.contains);
+}
+
+/// 规则 pages → 顶部 tab 清单（入口页在最前，详情/播放类页剔掉）。
+///
+/// 只有两页以上才有"多页"可言：一页时返回空表，浏览页照旧只出分类条。
+List<HaikuoUiPage> haikuoUiPages(HaikuoRuleData rule) {
+  final paths = rule.pages.keys.where((p) => !_haikuoPageIsNonTab(p)).toList();
+  if (paths.length < 2) return const [];
+  // 入口页可能是详情/播放页（被上面剔掉了），也可能规则就是按
+  // 分类页打头写的。tab 条第一颗得是"首页"那一面：优先取名字认
+  // 得出「首页」的页，认不出才退成第一个能当 tab 的页，别把分类
+  // 顶到首页前面。
+  final entry = paths.contains(rule.entryPagePath)
+      ? rule.entryPagePath
+      : paths.firstWhere(_haikuoPageIsHome, orElse: () => paths.first);
+  paths.sort((a, b) {
+    if (a == entry) return -1;
+    if (b == entry) return 1;
+    return a.compareTo(b);
+  });
+  return [
+    for (final path in paths)
+      HaikuoUiPage(
+        path: path,
+        label: _haikuoPageLabel(path, isEntry: path == entry),
+        isEntry: path == entry,
+      ),
+  ];
+}
 
 /// 规则 pages 解析：数组形态与 JSON 字符串形态都认
 /// （样本两种写法都有）；path → rule 代码原文。
@@ -221,7 +350,6 @@ Map<String, String> _haikuoParsePages(dynamic pagesRaw) {
       pages = jsonDecode(pages);
     } catch (_) {
       return const {};
-
     }
   }
   if (pages is! List) return const {};
@@ -301,8 +429,10 @@ String haikuoSubstituteTemplate(
   String sort = '',
 }) {
   var out = template;
-  if (RegExp(r'^(hiker|js|data|file|blob):', caseSensitive: false)
-      .hasMatch(out)) {
+  if (RegExp(
+    r'^(hiker|js|data|file|blob):',
+    caseSensitive: false,
+  ).hasMatch(out)) {
     return out;
   }
   final fp = RegExp(r'\[firstPage=([^\]]*)\]').firstMatch(out);
@@ -332,9 +462,7 @@ String haikuoSubstituteTemplate(
   out = out.replaceAllMapped(RegExp(r'\{([A-Za-z_][\w]*)\}'), (m) {
     final name = m.group(1)!;
     if (name == 'host') {
-      final hostMatch = RegExp(
-        r'^https?://([^/:?#]+)',
-      ).firstMatch(hostSource);
+      final hostMatch = RegExp(r'^https?://([^/:?#]+)').firstMatch(hostSource);
       if (hostMatch != null) return hostMatch.group(1)!;
       final v = vars['host'];
       return v == null || '$v'.isEmpty ? m.group(0)! : '$v';
@@ -372,8 +500,7 @@ String haikuoCatalogUrl(
       sort: sort,
     );
   }
-  final tail = StringBuffer()
-    ..write('##$cls##$page');
+  final tail = StringBuffer()..write('##$cls##$page');
   if (sort.isNotEmpty) tail.write('##$sort');
   if (area.isNotEmpty) tail.write('##$area');
   if (year.isNotEmpty) tail.write('##$year');
@@ -411,8 +538,9 @@ String haikuoItemDesc(Map item) =>
     _cleanText('${item['desc'] ?? item['remarks'] ?? item['note'] ?? ''}');
 
 String haikuoItemPic(Map item) {
-  var pic = '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
-      .trim();
+  var pic =
+      '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
+          .trim();
   if (pic.isEmpty) return '';
   if (pic.contains('#ignoreImg=true#')) return '';
   // 图片地址可带 @headers= 等加工后缀与 # 标记：封面只取本体段。
@@ -542,8 +670,7 @@ const haikuoPageFlags = <String>{
     kept.add(part);
   }
   if (kept.isEmpty) return (url: head.trim(), flags: flags);
-  final rebuilt =
-      '$head#${kept.join('#')}${endsWithHash ? '#' : ''}'.trim();
+  final rebuilt = '$head#${kept.join('#')}${endsWithHash ? '#' : ''}'.trim();
   return (url: rebuilt, flags: flags);
 }
 
@@ -598,8 +725,7 @@ bool _haikuoIsDeclaredClassNav(
     if (id.isEmpty) continue;
     if (id.startsWith('http')) {
       if (url == id || decoded.contains(id)) return true;
-    } else if (tokens.contains(id) ||
-        (id == title && decoded.contains(id))) {
+    } else if (tokens.contains(id) || (id == title && decoded.contains(id))) {
       return true;
     }
   }
@@ -617,21 +743,67 @@ List<DramaSiteItem> haikuoMapCatalogItems(
   required bool fromSearch,
   List<DramaSiteCategory> declaredClasses = const [],
 }) {
+  // 一份列表里能画出来的版式：原来的名片白名单只认网格/竖卡，
+  // 规则把 banner、单列横条、纯文字行混在同一个列表里时，那些条目
+  // 会被整条丢掉，于是"混排"根本无从谈起（2026-12-07 补）。
+  // 这里扩到「网格 n 列 / 单列大图 / 横条 / 文字行」四族；按钮类
+  // （scroll_button 等）与导航条目仍按下面的规则挡掉。
   const cardCols = {
     '',
+    'card',
+    'film',
+    // 网格与单列
+    'movie_4',
+    'movie_5',
     'movie_3',
     'movie_2',
     'movie_1',
     'movie_1_left_pic',
     'movie_1_vertical_pic',
     'movie_1_vertical_pic_blur',
+    'movie_1_center',
+    'movie_h_1',
+    'movie_h_2',
+    'movie_h_3',
+    'movie_h_4',
+    'movie_h_5',
+    'novel_1',
+    'novel_2',
+    'novel_3',
+    'novel_4',
+    'book_1',
+    'book_2',
+    'book_3',
+    'read_1',
+    'read_2',
+    'read_3',
+    // 图集
     'pic_1',
     'pic_1_full',
     'pic_1_center',
     'pic_2',
     'pic_3',
-    'card',
-    'film',
+    'pic_4',
+    'pic_5',
+    'image_1',
+    'image_2',
+    'image_3',
+    // banner / 轮播（单列宽幅）
+    'banner',
+    'banner_1',
+    'banner_2',
+    'slide',
+    'slide_1',
+    'carousel',
+    'swiper',
+    // 纯文字行 / 单列列表
+    'text_1',
+    'text_2',
+    'text_3',
+    'text_4',
+    'text_5',
+    'list_1',
+    'line_1',
   };
   final items = <DramaSiteItem>[];
   final seen = <String>{};
@@ -660,6 +832,7 @@ List<DramaSiteItem> haikuoMapCatalogItems(
         title: title.isEmpty ? '未命名' : title,
         cover: pic,
         remark: haikuoItemDesc(raw),
+        colType: col,
       ),
     );
   }
@@ -713,9 +886,7 @@ DramaSiteDetail haikuoMapDetailItems(
     final url = haikuoItemUrl(item);
     final title = haikuoItemTitle(item);
     if (col == 'rich_text') {
-      final body = _cleanText(
-        '${item['title'] ?? item['desc'] ?? ''}',
-      );
+      final body = _cleanText('${item['title'] ?? item['desc'] ?? ''}');
       if (body.isNotEmpty) synopsisParts.add(body);
       continue;
     }
@@ -751,11 +922,7 @@ DramaSiteDetail haikuoMapDetailItems(
     final headUrl = haikuoItemUrl(head);
     if (haikuoIsPlayEntry(headUrl)) {
       episodes.add(
-        DramaSiteEpisode(
-          videoId: headUrl,
-          title: '正片',
-          seriesId: fallbackId,
-        ),
+        DramaSiteEpisode(videoId: headUrl, title: '正片', seriesId: fallbackId),
       );
     }
   }
@@ -781,9 +948,7 @@ DramaSiteDetail haikuoMapDetailItems(
     synopsis: synopsisParts.isNotEmpty
         ? synopsisParts.join('\n')
         : (head != null ? haikuoItemDesc(head) : ''),
-    extra: {
-      if (lines.isNotEmpty) 'play_from': lines.join('\$\$\$'),
-    },
+    extra: {if (lines.isNotEmpty) 'play_from': lines.join('\$\$\$')},
     stills: stills,
     episodes: namedEpisodes,
   );
@@ -838,6 +1003,11 @@ class HaikuoVarsStore {
 // 客户端
 // ---------------------------------------------------------------------------
 
+/// 顶部多 tab 的分类 id 前缀：`page:<path>`。
+const String haikuoPageTabPrefix = 'page:';
+
+const String _pageTabPrefix = haikuoPageTabPrefix;
+
 class HaikuoSiteContentClient extends DramaSiteContentClient {
   HaikuoSiteContentClient({
     required this.program,
@@ -847,7 +1017,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     String? cryptoFactorySource,
   }) : _evalFn = evalFn ?? _defaultHaikuoEval,
        _varsStore = varsStore ?? HaikuoVarsStore(),
-       _cryptoFactorySource = cryptoFactorySource ?? haikuoCryptoFactorySource();
+       _cryptoFactorySource =
+           cryptoFactorySource ?? haikuoCryptoFactorySource();
 
   final HaikuoProgram program;
   final HaikuoRuleData rule;
@@ -959,7 +1130,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     );
     if (hasRealDeclared) return declared;
     if (rule.isHghubx || rule.isLinkForm) {
-      return declared.isNotEmpty ? declared : const [DramaSiteCategory('all', '全部')];
+      return declared.isNotEmpty
+          ? declared
+          : const [DramaSiteCategory('all', '全部')];
     }
     final harvested = _harvestedCategories;
     if (harvested != null) return harvested;
@@ -981,8 +1154,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         );
       } else if (rule.findRuleIsSelector) {
         envelope = await _runScript(
-          script:
-              '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
+          script: '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
           myUrl: myUrl,
           page: 1,
           cls: '',
@@ -1028,9 +1200,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     final tap = _lazyTapOf(url);
     if (tap != null) {
       if (_navCardCols.contains(haikuoItemColType(item).trim())) return null;
-      final tapName = haikuoItemTitle(item)
-          .replaceFirst(RegExp(r'^[\u2713\u2714\u221A]\s*'), '')
-          .trim();
+      final tapName = haikuoItemTitle(
+        item,
+      ).replaceFirst(RegExp(r'^[\u2713\u2714\u221A]\s*'), '').trim();
       if (tapName.isEmpty) return null;
       final tapId = 'hknav:${_navTapSeq++}';
       _navTaps[tapId] = tap;
@@ -1168,6 +1340,40 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     }
   }
 
+  /// 多页 tab 的列表取数：跑该页自己的脚本，条目仍走同一套映射。
+  ///
+  /// 页脚本是模块（写了 `$.exports`）时取它的 home/index 方法；是纯
+  /// 脚本页就整页直跑。跑不出条目返回空页（不抛，页面显示"暂无内容"
+  /// 比一句规则报错友好）。
+  Future<DramaSiteCatalogPage> _catalogForPage(
+    String pagePath,
+    int page,
+  ) async {
+    final code = rule.pages[pagePath] ?? '';
+    if (code.trim().isEmpty) {
+      return const DramaSiteCatalogPage(items: [], hasMore: false);
+    }
+    final script = code.contains(r'$.exports')
+        ? '(function(){ var m = \$.require(${jsonEncode(pagePath)}); '
+              'if (m && typeof m.home === "function") { m.home(); } '
+              'else if (m && typeof m.index === "function") { m.index(); } '
+              'else if (m && typeof m.onLoad === "function") { m.onLoad(); } '
+              'else { setResult([]); } })()'
+        : code;
+    final envelope = await _runScript(
+      script: script,
+      myUrl: 'hiker://page/$pagePath',
+      page: page,
+      cls: '',
+    );
+    final items = haikuoMapCatalogItems(
+      _itemsOf(envelope),
+      fromSearch: false,
+      declaredClasses: rule.classes,
+    );
+    return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
+  }
+
   /// 带筛选的列表：每次选择都把筛选值回灌进规则请求——分段序
   /// MY_URL（##分类##页##排序##地区##年份）、fyarea/fyyear/
   /// fysort 全局与模板代入三路同源（haikuoCatalogUrl＋组装脚本）。
@@ -1178,6 +1384,11 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   ) async {
     if (rule.isHghubx) {
       return const DramaSiteCatalogPage(items: [], hasMore: false);
+    }
+    // 顶部多 tab 的小程序页：`page:<path>` 直接跑那一页自己的脚本，
+    // 不套分类取数（那一页有自己的 myUrl 与 exports 方法）。
+    if (categoryId.startsWith(_pageTabPrefix)) {
+      return _catalogForPage(categoryId.substring(_pageTabPrefix.length), page);
     }
     // 分类钮型分类:没有能拼的地址,先把那次点击跑一遍(规则里是
     // 改 myVar 换分类 + 刷新,刷新在壳里是空实现),再按新的变量
@@ -1225,8 +1436,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       );
     } else if (rule.findRuleIsSelector) {
       envelope = await _runScript(
-        script:
-            '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
+        script: '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "catalog")',
         myUrl: myUrl,
         page: page,
         cls: cls,
@@ -1255,7 +1465,6 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
-
     if (rule.isHghubx || rule.isLinkForm) return const [];
     final myUrl = haikuoSearchUrl(rule, query, 1);
     final Map<String, dynamic> envelope;
@@ -1277,8 +1486,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       );
     } else if (rule.searchFind.isNotEmpty) {
       envelope = await _runScript(
-        script:
-            '__hkRunDeclarative(${jsonEncode(rule.searchFind)}, "search")',
+        script: '__hkRunDeclarative(${jsonEncode(rule.searchFind)}, "search")',
         myUrl: myUrl,
         page: 1,
         cls: '',
@@ -1286,8 +1494,7 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       );
     } else if (rule.findRuleIsSelector) {
       envelope = await _runScript(
-        script:
-            '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "search")',
+        script: '__hkRunDeclarative(${jsonEncode(rule.findRule)}, "search")',
         myUrl: myUrl,
         page: 1,
         cls: '',
@@ -1307,7 +1514,6 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       fromSearch: true,
       declaredClasses: rule.classes,
     );
-
   }
 
   @override
@@ -1579,7 +1785,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       // 选择器拼接（无函数调用、无语句）；带 $.方法( 调用、
       // function/return/分号的一律是 JS，交给求值。早期口径把
       // 「含 $.」当 JS 证据，$.a&&$.b 这种纯链会被误放行。
-      final looksJs = code.startsWith('(') ||
+      final looksJs =
+          code.startsWith('(') ||
           code.contains('function') ||
           code.contains('=>') ||
           code.contains('return') ||
@@ -1621,10 +1828,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       if (lazy is Map) {
         final urls = lazy['urls'];
         if (urls is List && urls.isNotEmpty) {
-          return _playSourceFromJson(
-            {for (final e in lazy.entries) '${e.key}': e.value},
-            headers,
-          );
+          return _playSourceFromJson({
+            for (final e in lazy.entries) '${e.key}': e.value,
+          }, headers);
         }
         throw StateError('播放解析没有返回地址');
       }

@@ -21,6 +21,7 @@ import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
 import 'actress_magnet_library.dart';
 import 'import_job_service.dart';
+import 'import_progress_window.dart';
 import 'mounted_library.dart';
 import 'mounted_library_page.dart';
 import 'actress_mytv_bind.dart';
@@ -125,8 +126,7 @@ class ActressDbManagePage extends StatefulWidget {
 
   // —— 更换播放源码链接（一键换域名）接缝 ——
   /// 域名盘点（测试注入假件；默认真引擎只读扫库）。
-  final Future<List<LinkDomainStat>> Function(String path)?
-      linkRewriteScanner;
+  final Future<List<LinkDomainStat>> Function(String path)? linkRewriteScanner;
 
   /// 库格式名探测（测试注入假件；默认真探测）。
   final Future<String> Function(String path)? linkRewriteFormatProbe;
@@ -136,7 +136,8 @@ class ActressDbManagePage extends StatefulWidget {
   final Future<LinkHostSwapOutcome> Function({
     required String dbPath,
     required String newHostInput,
-  })? linkRewriteRunner;
+  })?
+  linkRewriteRunner;
 
   // —— 在线数据库（插件仓库）接缝（2026-12-05 在线导入对齐批） ——
   /// 在线条目装载（测试注入假件；默认拉插件仓库索引找官方
@@ -145,8 +146,7 @@ class ActressDbManagePage extends StatefulWidget {
 
   /// 在线导入发起（测试注入假件；默认走 [ActressDbMarketImport]
   /// ——同一台导入任务机＋本页装配的统一分发器）。
-  final Future<bool> Function(ActressDbOnlineEntry entry)?
-      onlineImportStarter;
+  final Future<bool> Function(ActressDbOnlineEntry entry)? onlineImportStarter;
 
   /// 死链接检测中心（测试注入假件；默认进程级单例——挂
   /// 载自动检测与本页手动检测共用同一份会话与结果）。
@@ -220,6 +220,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       // 自动检测起不来不挡挂载：条目上还能手动点检测。
     }
   }
+
   var _mountEntries = const <MountedLibraryEntry>[];
   var _mountBusy = false;
 
@@ -242,8 +243,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
 
   String? get _message => _localMessage ?? _job.detailMessage;
   String? get _error => _localError ?? _job.detailError;
-  String? get _unifiedMessage =>
-      _cancelNotice ?? _job.message;
+  String? get _unifiedMessage => _cancelNotice ?? _job.message;
   String? get _unifiedError =>
       _cancelNotice != null ? null : (_localUnifiedError ?? _job.error);
 
@@ -252,9 +252,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   String? get _cancelNotice {
     final text = '${_job.error ?? ''}${_job.detailError ?? ''}';
     if (!text.contains('已取消') && !text.contains('已中断')) return null;
-    return text.contains('已中断')
-        ? '上次导入被中断，原数据库没有改动'
-        : '已取消，原数据库没有改动';
+    return text.contains('已中断') ? '上次导入被中断，原数据库没有改动' : '已取消，原数据库没有改动';
   }
 
   bool get _anyImporting => _job.running || _externalImporting;
@@ -269,6 +267,12 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     _jobService.ensureStartupChecked();
     _refresh();
     unawaited(_loadOnlineEntry());
+    // 进页面时任务已在跑（比如上次被最小化着、或刚在别的入口起的）：
+    // 没被最小化就把窗弹回来。放 post frame 里，等 Navigator 就绪。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (importProgressWindow.shouldAutoOpen(_job)) _showImportDialog();
+    });
   }
 
   @override
@@ -285,7 +289,14 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     setState(() {});
     // 导入一开跑就把进度窗弹出来（XP 皮，按用户给的设计图）：用户
     // 不用再往下翻页找那根进度条，进度/已处理条数/剩余时间全在窗上。
-    if (_job.running && !_importDialogOpen) _showImportDialog();
+    // 被最小化过就别再自动弹回来（用户自己收起来的，只有他点迷你条
+    // 才回到窗上）；任务终局由 controller 归零，下一轮照常自动弹。
+    if (_job.running &&
+        !_importDialogOpen &&
+        !importProgressWindow.minimized &&
+        !importProgressWindow.dialogOpen) {
+      _showImportDialog();
+    }
     // 任务刚成功收尾：刷新本页库状态（作品数/激活态）。
     if (_job.phase == ImportJobPhase.succeeded && wasRunning) {
       _refresh();
@@ -309,6 +320,8 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   void _showImportDialog() {
     if (!mounted || _importDialogOpen) return;
     _importDialogOpen = true;
+    final controller = importProgressWindow;
+    controller.markDialogOpened();
     unawaited(
       showDialog<void>(
         context: context,
@@ -317,8 +330,14 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           job: _jobService.state,
           onCancel: _jobService.cancel,
           fileName: _job.sourceName,
+          // 点「—」：窗自己 pop（见弹窗 _minimize），这里只记最小化——
+          // 任务在进程级服务里接着跑，全局迷你条负责点回来。
+          onMinimize: () => controller.minimize(_jobService.state.value),
         ),
-      ).whenComplete(() => _importDialogOpen = false),
+      ).whenComplete(() {
+        _importDialogOpen = false;
+        controller.markDialogClosed();
+      }),
     );
   }
 
@@ -393,9 +412,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       if (!name.toLowerCase().endsWith('.db')) {
         await ActressMytvBind.instance.releaseTemporaryGrants();
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('挂载只认 .db 数据库文件，请重新选')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('挂载只认 .db 数据库文件，请重新选')));
         return;
       }
       try {
@@ -417,9 +436,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     }
     if (picked == null || !mounted) return;
     if (!picked.toLowerCase().endsWith('.db')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('挂载只认 .db 数据库文件，请重新选')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('挂载只认 .db 数据库文件，请重新选')));
       return;
     }
     setState(() => _mountBusy = true);
@@ -447,9 +466,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     required bool isImported,
   }) async {
     if (!File(dbPath).existsSync()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('文件找不到了，没法换域名：$name')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('文件找不到了，没法换域名：$name')));
       return;
     }
     // 上一轮的结果先清掉（正在跑就不清，免得把进度抹了）。
@@ -462,20 +481,17 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       builder: (_) => _HostSwapDialog(
         libraryName: name,
         dbPath: dbPath,
-        scanner: widget.linkRewriteScanner ??
+        scanner:
+            widget.linkRewriteScanner ??
             const ActressDbLinkRewriter().scanByPath,
-        formatProbe: widget.linkRewriteFormatProbe ??
-            probeLinkDbFormatName,
-        onRun: widget.linkRewriteRunner ??
+        formatProbe: widget.linkRewriteFormatProbe ?? probeLinkDbFormatName,
+        onRun:
+            widget.linkRewriteRunner ??
             const ActressDbLinkRewriter().swapWhosLegacyHost,
         // 收尾回调落在宿主这边、不绑在窗上：窗小化/关掉了，
         // 后台跑完照样回来刷新列表并落提示（2027-01 用户令）。
         onSwapped: (outcome) => unawaited(
-          _afterLinkSwap(
-            name: name,
-            outcome: outcome,
-            isImported: isImported,
-          ),
+          _afterLinkSwap(name: name, outcome: outcome, isImported: isImported),
         ),
       ),
     );
@@ -499,8 +515,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   /// 用户还没手动换过（记忆里没新域名）就什么都不做，绝不猜域名。
   Future<LinkHostSwapOutcome?> _autoReapplyLinks(String dbPath) async {
     try {
-      final outcome = await const ActressDbLinkRewriter()
-          .autoReapplyIfNeeded(dbPath: dbPath);
+      final outcome = await const ActressDbLinkRewriter().autoReapplyIfNeeded(
+        dbPath: dbPath,
+      );
       if (outcome != null && mounted) {
         setState(() {
           _localMessage =
@@ -528,7 +545,8 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     if (!mounted) return;
     if (!_hostSwapDialogVisible) {
       setState(() {
-        _localMessage = '「$name」已更换播放源码链接：'
+        _localMessage =
+            '「$name」已更换播放源码链接：'
             '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
             '共改 ${outcome.totalChanged} 行；'
             '原库备份在 ${outcome.backupPath}';
@@ -636,10 +654,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                             isImported: false,
                           ),
                         ),
-                  child: const Text(
-                    '更换播放源码链接',
-                    style: TextStyle(fontSize: 12),
-                  ),
+                  child: const Text('更换播放源码链接', style: TextStyle(fontSize: 12)),
                 ),
                 TextButton(
                   onPressed: _mountBusy
@@ -808,8 +823,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       _onlineEntryError = null;
     });
     try {
-      final entry = await (widget.onlineEntryLoader ??
-          ActressDbMarketImport.loadOnlineEntry)();
+      final entry =
+          await (widget.onlineEntryLoader ??
+              ActressDbMarketImport.loadOnlineEntry)();
       if (!mounted) return;
       setState(() {
         _onlineEntry = entry;
@@ -819,8 +835,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       if (!mounted) return;
       setState(() {
         _onlineEntryLoading = false;
-        _onlineEntryError =
-            '仓库信息没读到（${importFailureZh(e)}），在线导入暂时不可用，本地导入不受影响';
+        _onlineEntryError = '仓库信息没读到（${importFailureZh(e)}），在线导入暂时不可用，本地导入不受影响';
       });
     }
   }
@@ -853,11 +868,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     }
     if (!mounted) return;
     if (!started) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('已有导入正在进行，在本页就能看进度，不用重复点'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已有导入正在进行，在本页就能看进度，不用重复点')));
     }
   }
 
@@ -1063,8 +1076,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       if (!mounted) return;
       final f = dbFiles[i];
       setState(
-        () => _oneTapLabel =
-            '正在挂载 ${i + 1}/${dbFiles.length}：${f.name}',
+        () => _oneTapLabel = '正在挂载 ${i + 1}/${dbFiles.length}：${f.name}',
       );
       try {
         final before = _mountEntries.length;
@@ -1158,7 +1170,8 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       final remaining = sqlFiles.length - ok - skipped - failed.length;
       setState(() {
         _oneTapLabel = null;
-        _oneTapResult = '已取消：$head'
+        _oneTapResult =
+            '已取消：$head'
             '${remaining > 0 ? '，剩 $remaining 份 SQL 没导' : ''}'
             '（没导的原数据库没有改动，随时可以再点一次）';
       });
@@ -1192,80 +1205,86 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                 _importSection(),
                 const SizedBox(height: 12),
                 _crawlSection(),
-            if (_lastFailure != null) ...[
-              const SizedBox(height: 10),
-              _failureCard(_lastFailure!),
-            ],
-            if (_message != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _message!,
-                key: const ValueKey('dual-message'),
-                style: const TextStyle(color: Neon.cyan, fontSize: 13),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                key: const ValueKey('dual-error'),
-                style: const TextStyle(color: Neon.pink, fontSize: 13),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                '详细原因已存到 ${ImportDebugLog.pathHintZh}。',
-                style: TextStyle(color: Neon.textDim, fontSize: 12),
-              ),
-            ],
-            const SizedBox(height: 16),
-            if (_loading || status == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 24),
-                child: Center(
-                  child: Text(
-                    '正在读取数据库状态…',
-                    style: TextStyle(color: Neon.textDim),
+                if (_lastFailure != null) ...[
+                  const SizedBox(height: 10),
+                  _failureCard(_lastFailure!),
+                ],
+                if (_message != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _message!,
+                    key: const ValueKey('dual-message'),
+                    style: const TextStyle(color: Neon.cyan, fontSize: 13),
                   ),
-                ),
-              )
-            else ...[
-              if (!status.activated) ...[
-                Container(
-                  key: const ValueKey('activation-guide'),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Neon.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Neon.pink.withValues(alpha: .55)),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    key: const ValueKey('dual-error'),
+                    style: const TextStyle(color: Neon.pink, fontSize: 13),
                   ),
-                  child: Text(
-                    status.fallbackActive
-                        ? '导入未成功，当前使用外置库兜底（只读）：'
-                              '演员库数据来自 MYTV/db/女优库.db，列表、'
-                              '详情、播放照常可用；导入成功后导入库会'
-                              '自动接管，兜底退场。'
-                        : '演员库还没激活：导入一个女优库'
-                              '（.db / .sql）完成激活后才能用；也可以在'
-                              '下面外置库卡上点「导入激活」。',
-                    style: const TextStyle(color: Neon.textDim, fontSize: 12),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '详细原因已存到 ${ImportDebugLog.pathHintZh}。',
+                    style: TextStyle(color: Neon.textDim, fontSize: 12),
                   ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              _slotCard(
-                slot: ActressDbSlot.external,
-                title: '外置库（导入来源）',
-                subtitle: 'MYTV/db/女优库.db（导入来源；未激活时结构过关会自动兜底出数据，点导入激活可正式收编；只读，不会被改动）',
-                status: status,
-              ),
-              const SizedBox(height: 12),
-              _slotCard(
-                slot: ActressDbSlot.imported,
-                title: '导入库（已激活）',
-                subtitle: '通过本页导入激活的 .db / .sql 落成的库',
-                status: status,
-              ),
-            ],
+                ],
+                const SizedBox(height: 16),
+                if (_loading || status == null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Center(
+                      child: Text(
+                        '正在读取数据库状态…',
+                        style: TextStyle(color: Neon.textDim),
+                      ),
+                    ),
+                  )
+                else ...[
+                  if (!status.activated) ...[
+                    Container(
+                      key: const ValueKey('activation-guide'),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Neon.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Neon.pink.withValues(alpha: .55),
+                        ),
+                      ),
+                      child: Text(
+                        status.fallbackActive
+                            ? '导入未成功，当前使用外置库兜底（只读）：'
+                                  '演员库数据来自 MYTV/db/女优库.db，列表、'
+                                  '详情、播放照常可用；导入成功后导入库会'
+                                  '自动接管，兜底退场。'
+                            : '演员库还没激活：导入一个女优库'
+                                  '（.db / .sql）完成激活后才能用；也可以在'
+                                  '下面外置库卡上点「导入激活」。',
+                        style: const TextStyle(
+                          color: Neon.textDim,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _slotCard(
+                    slot: ActressDbSlot.external,
+                    title: '外置库（导入来源）',
+                    subtitle:
+                        'MYTV/db/女优库.db（导入来源；未激活时结构过关会自动兜底出数据，点导入激活可正式收编；只读，不会被改动）',
+                    status: status,
+                  ),
+                  const SizedBox(height: 12),
+                  _slotCard(
+                    slot: ActressDbSlot.imported,
+                    title: '导入库（已激活）',
+                    subtitle: '通过本页导入激活的 .db / .sql 落成的库',
+                    status: status,
+                  ),
+                ],
                 _magnetMergedStatus(),
                 const SizedBox(height: 12),
                 _mountSection(),
@@ -1447,16 +1466,14 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           if (_job.running) ...[
             const SizedBox(height: 10),
             LinearProgressIndicator(
-              value: _job.progress == null ||
-                      _job.progress!.kind == 'sniff'
+              value: _job.progress == null || _job.progress!.kind == 'sniff'
                   ? null
                   : (_job.progress!.fraction).clamp(0, 1),
               color: Neon.cyan,
               backgroundColor: Neon.surfaceHigh,
             ),
             const SizedBox(height: 6),
-            if (_job.progress == null ||
-                _job.progress!.kind == 'sniff') ...[
+            if (_job.progress == null || _job.progress!.kind == 'sniff') ...[
               const Text(
                 '正在认这份文件是什么库…',
                 key: ValueKey('unified-import-sniffing'),
@@ -1479,10 +1496,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                               _job.progress!.statements == 0
                           ? '正在导入数据库…'
                           : '${_job.progress!.phaseLabel}…已处理 ${_job.progress!.statements} 条',
-                      style: const TextStyle(
-                        color: Neon.textDim,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: Neon.textDim, fontSize: 12),
                     ),
                   ),
                   TextButton(
@@ -1587,7 +1601,8 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   Widget _onlineDbBlock() {
     final entry = _onlineEntry;
     final currentVersion = _status?.activation?.libraryVersion ?? '';
-    final isCurrent = entry != null &&
+    final isCurrent =
+        entry != null &&
         entry.version.isNotEmpty &&
         currentVersion == entry.version;
     return Container(
@@ -1862,9 +1877,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                       _localError = null;
                     });
                     if (opened) {
-                      await ActressMytvBind.instance.ensureBound(
-                        refresh: true,
-                      );
+                      await ActressMytvBind.instance.ensureBound(refresh: true);
                       await _notifyLibraryChanged();
                     }
                     await _refresh();
@@ -2001,7 +2014,8 @@ class _HostSwapDialog extends StatefulWidget {
   final Future<LinkHostSwapOutcome> Function({
     required String dbPath,
     required String newHostInput,
-  }) onRun;
+  })
+  onRun;
   final void Function(LinkHostSwapOutcome outcome) onSwapped;
 
   @override
@@ -2063,9 +2077,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
     if (!mine) return;
     setState(() {
       _lastOutcome = hub.outcome;
-      _runError = hub.error == null
-          ? null
-          : '更换失败，原库没有改动：${hub.error}';
+      _runError = hub.error == null ? null : '更换失败，原库没有改动：${hub.error}';
     });
     if (!hub.running && hub.outcome != null && !_rescanQueued) {
       _rescanQueued = true;
@@ -2117,7 +2129,8 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
     final parsed = parseNewHostInput(_controller.text);
     if (parsed == null) {
       setState(() {
-        _runError = '新域名不对：填域名本身就行（如 $kWhosCurrentLinkHost），'
+        _runError =
+            '新域名不对：填域名本身就行（如 $kWhosCurrentLinkHost），'
             '也可以粘完整地址、只取域名部分';
       });
       return;
@@ -2139,10 +2152,8 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
     unawaited(
       hub.start(
         dbPath: widget.dbPath,
-        run: () => widget.onRun(
-          dbPath: widget.dbPath,
-          newHostInput: _controller.text,
-        ),
+        run: () =>
+            widget.onRun(dbPath: widget.dbPath, newHostInput: _controller.text),
         onDone: widget.onSwapped,
       ),
     );
@@ -2160,10 +2171,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
       closeButtonKey: const ValueKey('link-rewrite-close'),
       onMinimize: () => Navigator.of(context).pop(),
       onClose: () => Navigator.of(context).pop(),
-      title: const Text(
-        '更换播放源码链接',
-        style: TextStyle(color: Neon.text),
-      ),
+      title: const Text('更换播放源码链接', style: TextStyle(color: Neon.text)),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 460),
         child: SingleChildScrollView(
@@ -2218,8 +2226,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                                         ? Neon.cyan
                                         : Neon.text,
                                     fontSize: 13,
-                                    fontWeight:
-                                        stat.host == kWhosLegacyLinkHost
+                                    fontWeight: stat.host == kWhosLegacyLinkHost
                                         ? FontWeight.w700
                                         : FontWeight.normal,
                                   ),
@@ -2279,10 +2286,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     '${legacy.rowsByColumn.length} 个字段），'
                     '其他域名一字不动。执行前会先把原库备份成'
                     '同目录的 .bak 文件，改坏了能还原。',
-                    style: const TextStyle(
-                      color: Neon.textDim,
-                      fontSize: 13,
-                    ),
+                    style: const TextStyle(color: Neon.textDim, fontSize: 13),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -2545,10 +2549,7 @@ class _DeadlinkEntryStatusState extends State<_DeadlinkEntryStatus> {
               TextButton(
                 key: ValueKey('mount-deadlink-${widget.dbPath}'),
                 onPressed: running ? null : _start,
-                child: const Text(
-                  '检测死链接',
-                  style: TextStyle(fontSize: 12),
-                ),
+                child: const Text('检测死链接', style: TextStyle(fontSize: 12)),
               ),
             if (running)
               TextButton(

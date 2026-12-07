@@ -9,6 +9,7 @@ import '../../services/drama_site_content.dart';
 import '../../services/drama_site_play.dart';
 import '../../services/drama_sites.dart';
 import '../../services/m3u_export.dart';
+import '../../services/mixed_layout.dart';
 import '../../services/m3u_export_db.dart';
 import '../../services/midnight_gate.dart';
 import '../../services/site_health_tracking_client.dart';
@@ -33,6 +34,8 @@ class DramaSiteGrid extends StatefulWidget {
     this.browseCategory,
     this.dbSink,
     this.columns = 3,
+    this.mixedLayout = false,
+    this.ruleColType = '',
   });
 
   final String siteId;
@@ -41,6 +44,14 @@ class DramaSiteGrid extends StatefulWidget {
 
   /// 网格列数：默认 3 列（短剧区、浏览页沿用）；影视页两网格传 4 列。
   final int columns;
+
+  /// 按条目级 col_type 混排（banner 通栏 / n 列网格 / 单列横条 /
+  /// 纯文字行各画各的）。规则自带 UI 的浏览页打开；其余页面关着，
+  /// 行为与以前完全一致。
+  final bool mixedLayout;
+
+  /// 规则级 col_type：条目自己没声明版式时用它分段。
+  final String ruleColType;
 
   /// 测试注入的客户端；为空时走登记表取客户端。
   final DramaSiteContentClient? client;
@@ -440,6 +451,29 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
         (widget.gridWidth - (dramaGridColumns - 1) * homeGridGap) /
         dramaGridColumns;
     final scaler = MediaQuery.textScalerOf(context);
+    // 混排:规则把 banner / 网格 / 横条 / 文字行混在一份列表里时,
+    // 按 col_type 分段画,别一股脑塞进同一个网格。
+    final mixed =
+        widget.mixedLayout &&
+        itemsNeedMixedLayout(_items, ruleColType: widget.ruleColType);
+    if (mixed) {
+      return SliverMainAxisGroup(
+        slivers: [
+          if (widget.showFilterBar && _filterGroups.isNotEmpty)
+            SliverToBoxAdapter(child: _filterBar()),
+          ..._mixedSlivers(
+            buildMixedBlocks(
+              _items,
+              ruleColType: widget.ruleColType,
+              fallbackColumns: dramaGridColumns,
+            ),
+            cardWidth: cardWidth,
+            scaler: scaler,
+          ),
+          ..._tailSlivers(),
+        ],
+      );
+    }
     return SliverMainAxisGroup(
       slivers: [
         if (widget.showFilterBar && _filterGroups.isNotEmpty)
@@ -471,67 +505,401 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
             }, childCount: _items.length),
           ),
         ),
-        if (_loadingMore)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+        ..._tailSlivers(),
+      ],
+    );
+  }
+
+  /// 列表尾部的翻页状态(加载中 / 失败重试 / 加载更多 / 到底)与
+  /// 触底哨兵:网格分支与混排分支共用一套,不各写一份。
+  List<Widget> _tailSlivers() {
+    return [
+      if (_loadingMore)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text('加载中…', style: TextStyle(color: moyiBodyOnDark)),
+              ],
+            ),
+          ),
+        )
+      else if (_loadMoreFailed)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OutlinedButton(
+              key: const ValueKey('drama_site_grid_retry'),
+              onPressed: _retryLoadMore,
+              child: const Text('加载失败，点我重试'),
+            ),
+          ),
+        )
+      else if (_hasMore)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OutlinedButton(
+              onPressed: _loadMore,
+              child: const Text('加载更多'),
+            ),
+          ),
+        )
+      else
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+            child: Center(
+              child: Text(
+                '没有更多了',
+                style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
+              ),
+            ),
+          ),
+        ),
+      // 触底自动加载哨兵：滑到底自动取下一页；加载中/失败/
+      // 到底时不触发。内容不满一屏时哨兵不触发，短列表仍由
+      // 上面的「加载更多」按钮翻页。
+      SliverToBoxAdapter(
+        child: _AutoLoadSentinel(
+          enabled: _hasMore && !_loadingMore && !_loadMoreFailed,
+          onNearBottom: _loadMore,
+        ),
+      ),
+    ];
+  }
+
+  /// 混排分段 → slivers。每段自己的版式自己画:
+  /// - banner:通栏宽幅,标题压在底部渐变上;
+  /// - grid:与老网格同一套卡片与尺寸;
+  /// - row:单列横条(左封面右标题/备注);
+  /// - text:纯文字行(没有封面也照样出,不画空图框)。
+  List<Widget> _mixedSlivers(
+    List<MixedBlock> blocks, {
+    required double cardWidth,
+    required TextScaler scaler,
+  }) {
+    final slivers = <Widget>[];
+    for (final block in blocks) {
+      switch (block.kind) {
+        case MixedBlockKind.banner:
+          slivers.add(
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(homeGutter, 0, homeGutter, 16),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => Padding(
+                    padding: EdgeInsets.only(
+                      bottom: index == block.items.length - 1 ? 0 : 12,
+                    ),
+                    child: _MixedBannerCard(
+                      item: block.items[index],
+                      onTap: () => openDramaSiteItem(
+                        context,
+                        widget.siteId,
+                        block.items[index],
+                      ),
+                    ),
                   ),
-                  SizedBox(width: 8),
-                  Text('加载中…', style: TextStyle(color: moyiBodyOnDark)),
-                ],
-              ),
-            ),
-          )
-        else if (_loadMoreFailed)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: OutlinedButton(
-                key: const ValueKey('drama_site_grid_retry'),
-                onPressed: _retryLoadMore,
-                child: const Text('加载失败，点我重试'),
-              ),
-            ),
-          )
-        else if (_hasMore)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: OutlinedButton(
-                onPressed: _loadMore,
-                child: const Text('加载更多'),
-              ),
-            ),
-          )
-        else
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-              child: Center(
-                child: Text(
-                  '没有更多了',
-                  style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
+                  childCount: block.items.length,
                 ),
               ),
             ),
-          ),
-        // 触底自动加载哨兵：滑到底自动取下一页；加载中/失败/
-        // 到底时不触发。内容不满一屏时哨兵不触发，短列表仍由
-        // 上面的「加载更多」按钮翻页。
-        SliverToBoxAdapter(
-          child: _AutoLoadSentinel(
-            enabled: _hasMore && !_loadingMore && !_loadMoreFailed,
-            onNearBottom: _loadMore,
+          );
+        case MixedBlockKind.grid:
+          final columns = block.columns.clamp(1, 5);
+          final width =
+              (widget.gridWidth - (columns - 1) * homeGridGap) / columns;
+          slivers.add(
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(homeGutter, 0, homeGutter, 16),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: homeGridGap,
+                  mainAxisSpacing: 20,
+                  mainAxisExtent: homeCardExtent(context, width, scaler),
+                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final item = block.items[index];
+                  return HomeMediaCard(
+                    item: MediaItem(
+                      id: item.id,
+                      title: item.title,
+                      cover: item.cover,
+                      author: '',
+                      badge: '',
+                      ep: item.remark,
+                      kind: _cardKind,
+                    ),
+                    coverWidth: width,
+                    onTap: () =>
+                        openDramaSiteItem(context, widget.siteId, item),
+                  );
+                }, childCount: block.items.length),
+              ),
+            ),
+          );
+        case MixedBlockKind.row:
+          slivers.add(
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(homeGutter, 0, homeGutter, 8),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => _MixedRowCard(
+                    item: block.items[index],
+                    onTap: () => openDramaSiteItem(
+                      context,
+                      widget.siteId,
+                      block.items[index],
+                    ),
+                  ),
+                  childCount: block.items.length,
+                ),
+              ),
+            ),
+          );
+        case MixedBlockKind.text:
+          slivers.add(
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(homeGutter, 0, homeGutter, 8),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => _MixedTextRow(
+                    item: block.items[index],
+                    onTap: () => openDramaSiteItem(
+                      context,
+                      widget.siteId,
+                      block.items[index],
+                    ),
+                  ),
+                  childCount: block.items.length,
+                ),
+              ),
+            ),
+          );
+      }
+    }
+    return slivers;
+  }
+}
+
+/// 混排 banner 卡:通栏 16:9,封面铺满,标题压在底部渐变上。
+class _MixedBannerCard extends StatelessWidget {
+  const _MixedBannerCard({required this.item, required this.onTap});
+
+  final DramaSiteItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: ValueKey('mixed-banner-${item.id}'),
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _MixedCover(cover: item.cover),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x00000000), Color(0xB3000000)],
+                    stops: [0.45, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                      ),
+                    ),
+                    if (item.remark.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          item.remark,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: moyiMutedOnDark,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+/// 混排横条:左封面(3:4 小图)右标题 + 备注,单列一条。
+class _MixedRowCard extends StatelessWidget {
+  const _MixedRowCard({required this.item, required this.onTap});
+
+  final DramaSiteItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: ValueKey('mixed-row-${item.id}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 74,
+              child: AspectRatio(
+                aspectRatio: 3 / 4,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: _MixedCover(cover: item.cover),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                    ),
+                  ),
+                  if (item.remark.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        item.remark,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: moyiMutedOnDark,
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 混排纯文字行:一条一行,没有封面不画图框。
+class _MixedTextRow extends StatelessWidget {
+  const _MixedTextRow({required this.item, required this.onTap});
+
+  final DramaSiteItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: ValueKey('mixed-text-${item.id}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: [
+            if (item.cover.isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: _MixedCover(cover: item.cover),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+            if (item.remark.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  item.remark,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 混排段的封面:有地址就加载,没有/加载失败退成一块暗色占位,
+/// 卡片形状不塌。
+class _MixedCover extends StatelessWidget {
+  const _MixedCover({required this.cover});
+
+  final String cover;
+
+  @override
+  Widget build(BuildContext context) {
+    if (cover.isEmpty) return const ColoredBox(color: Color(0xFF1E2030));
+    return Image.network(
+      cover,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stack) =>
+          const ColoredBox(color: Color(0xFF1E2030)),
     );
   }
 }

@@ -720,3 +720,145 @@ class XpGlobeIconPainter extends CustomPainter {
   @override
   bool shouldRepaint(XpGlobeIconPainter old) => false;
 }
+
+/// XP 风格硬盘图标：侧视硬盘盒（上盖斜面＋正面凹槽＋绿色指示灯）。
+///
+/// 2026-12-07 用户令：导入弹窗搬运示意右边原来是地球，改成硬盘——
+/// 数据是落到本机硬盘上，不是传到网上。画法与 [XpFileIconPainter]
+/// 同口径（自绘矢量、1px 深描边、柔和渐变），落到 [rect] 里自适应。
+/// [active] 为真时指示灯点亮并带一圈光晕（文件落进硬盘那一刻）。
+void paintXpDiskIcon(Canvas canvas, Rect rect, {bool active = false}) {
+  final w = rect.width;
+  final h = rect.height;
+  double x(double k) => rect.left + w * k;
+  double y(double k) => rect.top + h * k;
+
+  // 投影：贴地的一层软阴影，让它坐在那儿而不是飘着。
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(x(0.5), y(0.94)),
+      width: w * 0.82,
+      height: h * 0.14,
+    ),
+    Paint()..color = const Color(0x33000000),
+  );
+
+  final top = y(0.34);
+  final bodyTop = top + h * 0.05;
+  final bodyRect = Rect.fromLTWH(x(0.04), bodyTop, w * 0.92, h * 0.52);
+
+  // 上盖斜面（3D 感：后窄前宽的梯形，比正面亮一档）。
+  final lid = Path()
+    ..moveTo(x(0.04), bodyTop + h * 0.02)
+    ..lineTo(x(0.12), y(0.16))
+    ..lineTo(x(0.88), y(0.16))
+    ..lineTo(x(0.96), bodyTop + h * 0.02)
+    ..close();
+  canvas.drawPath(
+    lid,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFFFFF), Color(0xFFE2E2E2)],
+      ).createShader(lid.getBounds()),
+  );
+  canvas.drawPath(
+    lid,
+    Paint()
+      ..color = const Color(0xFF6E6E6E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1,
+  );
+
+  // 盒体正面：银灰渐变（上亮下暗，XP 金属面板）。
+  final body = RRect.fromRectAndRadius(bodyRect, Radius.circular(w * 0.05));
+  canvas.drawRRect(
+    body,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFBFBFB), Color(0xFFE4E4E4), Color(0xFFCFCFCF)],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(bodyRect),
+  );
+  canvas.drawRRect(
+    body,
+    Paint()
+      ..color = const Color(0xFF6E6E6E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1,
+  );
+
+  // 正面凹槽（内嵌面板）：暗底＋内阴影，看着是凹进去的。
+  final slotRect = Rect.fromLTWH(
+    x(0.12),
+    bodyTop + h * 0.11,
+    w * 0.58,
+    h * 0.24,
+  );
+  final slot = RRect.fromRectAndRadius(slotRect, Radius.circular(w * 0.025));
+  canvas.drawRRect(slot, Paint()..color = const Color(0xFFC4CAD1));
+  canvas.drawRRect(
+    slot,
+    Paint()
+      ..color = const Color(0xFF8D959E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0,
+  );
+  // 凹槽下沿的一道亮线：内阴影的反光边。
+  canvas.drawLine(
+    Offset(slotRect.left + w * 0.03, slotRect.bottom + 1),
+    Offset(slotRect.right - w * 0.03, slotRect.bottom + 1),
+    Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..strokeWidth = 1.0,
+  );
+
+  // 指示灯：绿的才像在工作，[active] 时点亮并加光晕。
+  final led = Offset(x(0.82), bodyTop + h * 0.23);
+  final ledR = w * 0.055;
+  if (active) {
+    canvas.drawCircle(
+      led,
+      ledR * 2.4,
+      Paint()..color = const Color(0x5533DD55),
+    );
+  }
+  canvas.drawCircle(
+    led,
+    ledR,
+    Paint()..color = active ? const Color(0xFF52E052) : const Color(0xFF86A886),
+  );
+  canvas.drawCircle(
+    led,
+    ledR,
+    Paint()
+      ..color = active ? const Color(0xFF177A2C) : const Color(0xFF5D7A5D)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9,
+  );
+
+  // 右下两颗小铆钉，别让面板空着（XP 机箱同款细节）。
+  final rivet = Paint()..color = const Color(0xFFA9AFB6);
+  for (final kx in [0.76, 0.88]) {
+    canvas.drawCircle(Offset(x(kx), bodyTop + h * 0.42), w * 0.017, rivet);
+  }
+}
+
+/// 硬盘图标画笔（搬运示意落点 / 迷你条用）。
+class XpDiskIconPainter extends CustomPainter {
+  const XpDiskIconPainter({this.active = false});
+
+  /// 指示灯是否点亮（文件正往里落 / 任务正在跑）。
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    paintXpDiskIcon(canvas, Offset.zero & size, active: active);
+  }
+
+  @override
+  bool shouldRepaint(XpDiskIconPainter old) => old.active != active;
+}

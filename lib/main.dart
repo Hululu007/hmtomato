@@ -37,6 +37,7 @@ import 'actress/actress_adapter_repository.dart';
 import 'actress/actress_adapter_store.dart';
 import 'actress/actress_mytv_bind.dart';
 import 'actress/import_job_service.dart';
+import 'widgets/xp/import_progress_mini_bar.dart';
 import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
 import 'services/bottom_nav_prefs.dart';
@@ -257,12 +258,7 @@ Future<void> _initializeLocalData() async {
         await LocalMediaProxy.instance.start();
       }
     } catch (error, stack) {
-      AppLog.w(
-        'startup',
-        '本地代理启动失败，本次启动不常驻',
-        error: error,
-        stack: stack,
-      );
+      AppLog.w('startup', '本地代理启动失败，本次启动不常驻', error: error, stack: stack);
     }
   }());
   // 站点库：站点已随包内置（2026-11-28 取消激活令）——先静默
@@ -300,8 +296,9 @@ Future<void> _initializeLocalData() async {
   // 接线只是赋值与单例构造，正常不会失败；仍包一层护栏：插件
   // 系统坏掉只能让插件功能不可用，不许拖住启动（20261129 加固）。
   try {
-    IdjPluginStore.probeHandler =
-        IdjRuntime(store: SourceRegistry.instance.idjStore).probe;
+    IdjPluginStore.probeHandler = IdjRuntime(
+      store: SourceRegistry.instance.idjStore,
+    ).probe;
     IdjPluginStore.onInstalledChanged = () {
       unawaited(SourceRegistry.instance.syncIdjPluginSites());
     };
@@ -503,26 +500,32 @@ class _FqAppState extends State<FqApp> {
                       final isDark =
                           Theme.of(context).brightness == Brightness.dark;
                       final scrim = isDark ? Colors.black : Colors.white;
-                      return Stack(
-                        children: [
-                          Positioned.fill(
-                            child: Image.file(
-                              File(background.imagePath!),
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, _, _) =>
-                                  Container(color: scrim),
+                      return ImportProgressMiniBarHost(
+                        navigatorKey: _navigatorKey,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: Image.file(
+                                File(background.imagePath!),
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, _, _) =>
+                                    Container(color: scrim),
+                              ),
                             ),
-                          ),
-                          Positioned.fill(
-                            child: Container(
-                              color: scrim.withValues(alpha: 0.55),
+                            Positioned.fill(
+                              child: Container(
+                                color: scrim.withValues(alpha: 0.55),
+                              ),
                             ),
-                          ),
-                          framed,
-                        ],
+                            framed,
+                          ],
+                        ),
                       );
                     }
-                    return framed;
+                    return ImportProgressMiniBarHost(
+                      navigatorKey: _navigatorKey,
+                      child: framed,
+                    );
                   },
                   title: '鸿蒙番茄',
                   debugShowCheckedModeBanner: false,
@@ -709,8 +712,10 @@ class _RootShellState extends State<RootShell>
 
   /// 游戏 / 观影 3D 翻转切换的控制器（0..1：前半段旧页转走，
   /// 0.5 处换 tab，后半段新页转进来）。
-  late final AnimationController _flipController =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+  late final AnimationController _flipController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
 
   /// 翻转进行中（防连点重复翻）。
   bool _flipping = false;
@@ -853,9 +858,9 @@ class _RootShellState extends State<RootShell>
   Future<void> _onHideNavTab(String id) async {
     final ok = await _bottomNavPrefs.hide(id);
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('至少保留一个页签')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('至少保留一个页签')));
     }
   }
 
@@ -1110,8 +1115,7 @@ class _RootShellState extends State<RootShell>
       animation: _flipController,
       builder: (context, child) {
         final value = _flipController.value;
-        final angle =
-            value <= 0.5 ? value * math.pi : (1 - value) * math.pi;
+        final angle = value <= 0.5 ? value * math.pi : (1 - value) * math.pi;
         return Transform(
           transform: Matrix4.identity()
             ..setEntry(3, 2, 0.0015)
@@ -1161,9 +1165,7 @@ class _RootShellState extends State<RootShell>
         action: TextButton.icon(
           onPressed: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const CachedBooksPage(),
-            ),
+            MaterialPageRoute(builder: (_) => const CachedBooksPage()),
           ),
           icon: const Icon(LucideIcons.download),
           label: const Text('离线阅读'),
@@ -1202,299 +1204,303 @@ class _RootShellState extends State<RootShell>
         },
       );
     } else {
-    AudioFloatingRouteScope.configure(context, hidden: _index == 2);
-    final palette = HomePalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isDramaTab = _index == 2;
-    // 短剧的推荐频道压在全屏视频流上，dock 用深色玻璃。
-    final dramaOnVideo = isDramaTab && !dramaLightPageNotifier.value;
-    // 墨水屏模式：本 build 由 Theme 变化触发重建（上面读了 Theme.of），
-    // 这里直接读 notifier 当前值即可拿到最新开关，不另加监听。
-    final eink = einkModeNotifier.value;
-    // 第 27 轮背景全换补漏：全页已是魔蚁深紫蓝渐变底，底部导航 dock 与
-    // 顶栏也必须走深底（墨水屏除外：白底黑字另有分支）。原来只在深色外观
-    // 或短剧视频流时用深色 dock，浅色外观下是白底圆角条，与深底整页脱节。
-    final glassDark = !eink || isDark || dramaOnVideo;
-    // OLED 纯黑只在深色外观下生效，浅色 / 墨水屏时该值为 false。
-    final oled = oledActive();
-    // 底栏编辑态：游戏页签选中时整条底栏隐藏（见下方
-    // bottomNavigationBar），编辑态也随之不生效。
-    final editingNav = _editingNav && _index != 0;
-    final actressUnlocked =
-        CultivationService.instance.snapshot.unlockedActressLibrary;
-    final navUnselectedColor = eink
-        ? Colors.black
-        : (glassDark ? Colors.white.withValues(alpha: 0.65) : palette.muted);
-    // 皮肤决定底栏形态：仙侠（默认）是左右留白、四角全圆的浮动胶囊；霓虹
-    // 是贴底通栏、只圆上两个角。墨水屏沿用浮动胶囊（纯黑白下不需要第二套
-    // 形态，也免得贴底条与手势区打架）。
-    final navTokens = AppSkinTokens(skinNotifier.value);
-    final navFloating = navTokens.navFloating || eink;
-    final navPadding = navFloating
-        ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
-        : EdgeInsets.zero;
-    final navRadius = navFloating
-        ? BorderRadius.circular(28)
-        : BorderRadius.vertical(top: Radius.circular(navTokens.navRadius));
-    // 非自带骨架下底栏只留图标（录屏那套是图标底栏），文字标签省掉，
-    // 高度也压一档；自带结构照旧带文字。
-    final navBar = EditableBottomNavBar(
-      showLabels: !skeletonUsesCustomLayout,
-      tabs: bottomNavTabDefs(
-        _bottomNavPrefs.visibleIds,
-        actressUnlocked: actressUnlocked,
-      ),
-      // 当前页页签已被隐藏时 _pageTabIds[_index] 不在可见列表里，
-      // 控件内无页签命中即无选中态，不会崩。
-      selectedId: _pageTabIds[_index],
-      editing: editingNav,
-      selectedColor: eink ? Colors.black : HomePalette.accent,
-      selectedIconColor: eink ? Colors.white : HomePalette.accent,
-      selectedLabelColor: eink
+      AudioFloatingRouteScope.configure(context, hidden: _index == 2);
+      final palette = HomePalette.of(context);
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final isDramaTab = _index == 2;
+      // 短剧的推荐频道压在全屏视频流上，dock 用深色玻璃。
+      final dramaOnVideo = isDramaTab && !dramaLightPageNotifier.value;
+      // 墨水屏模式：本 build 由 Theme 变化触发重建（上面读了 Theme.of），
+      // 这里直接读 notifier 当前值即可拿到最新开关，不另加监听。
+      final eink = einkModeNotifier.value;
+      // 第 27 轮背景全换补漏：全页已是魔蚁深紫蓝渐变底，底部导航 dock 与
+      // 顶栏也必须走深底（墨水屏除外：白底黑字另有分支）。原来只在深色外观
+      // 或短剧视频流时用深色 dock，浅色外观下是白底圆角条，与深底整页脱节。
+      final glassDark = !eink || isDark || dramaOnVideo;
+      // OLED 纯黑只在深色外观下生效，浅色 / 墨水屏时该值为 false。
+      final oled = oledActive();
+      // 底栏编辑态：游戏页签选中时整条底栏隐藏（见下方
+      // bottomNavigationBar），编辑态也随之不生效。
+      final editingNav = _editingNav && _index != 0;
+      final actressUnlocked =
+          CultivationService.instance.snapshot.unlockedActressLibrary;
+      final navUnselectedColor = eink
           ? Colors.black
-          : (glassDark ? HomePalette.accent : palette.accentText),
-      unselectedColor: navUnselectedColor,
-      indicatorColor: eink
-          ? Colors.black
-          : HomePalette.accent.withValues(
-              alpha: glassDark ? navTokens.navIndicatorAlpha : 0.12,
-            ),
-      onSelect: (id) => _selectTab(_pageTabIds.indexOf(id)),
-      onEnterEdit: () => setState(() => _editingNav = true),
-      onHide: (id) => unawaited(_onHideNavTab(id)),
-      onMove: (id, target) => unawaited(_bottomNavPrefs.move(id, target)),
-    );
-
-    // 皮肤决定「深色 chrome」的色系：仙侠沿用魔蚁深紫 #1A0F3C；霓虹换成
-    // 更冷的近黑紫，配玫红细线，与仙侠的紫金气质一眼区分开。
-    final neonSkin = skinNotifier.value == AppSkin.neon;
-    final chromeFill = neonSkin ? const Color(0xFF141021) : moyiSheetFill;
-    final navFill = neonSkin ? const Color(0xFF110C1D) : moyiSheetFill;
-
-    // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
-    final navEditBar = Container(
-      decoration: BoxDecoration(
-        color: chromeFill,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.16),
-          width: 0.8,
+          : (glassDark ? Colors.white.withValues(alpha: 0.65) : palette.muted);
+      // 皮肤决定底栏形态：仙侠（默认）是左右留白、四角全圆的浮动胶囊；霓虹
+      // 是贴底通栏、只圆上两个角。墨水屏沿用浮动胶囊（纯黑白下不需要第二套
+      // 形态，也免得贴底条与手势区打架）。
+      final navTokens = AppSkinTokens(skinNotifier.value);
+      final navFloating = navTokens.navFloating || eink;
+      final navPadding = navFloating
+          ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
+          : EdgeInsets.zero;
+      final navRadius = navFloating
+          ? BorderRadius.circular(28)
+          : BorderRadius.vertical(top: Radius.circular(navTokens.navRadius));
+      // 非自带骨架下底栏只留图标（录屏那套是图标底栏），文字标签省掉，
+      // 高度也压一档；自带结构照旧带文字。
+      final navBar = EditableBottomNavBar(
+        showLabels: !skeletonUsesCustomLayout,
+        tabs: bottomNavTabDefs(
+          _bottomNavPrefs.visibleIds,
+          actressUnlocked: actressUnlocked,
         ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Row(
-        children: [
-          const Expanded(
-            child: Text(
-              '拖动排序 · 点 － 隐藏',
-              style: TextStyle(fontSize: 12.5, color: Colors.white),
-            ),
+        // 当前页页签已被隐藏时 _pageTabIds[_index] 不在可见列表里，
+        // 控件内无页签命中即无选中态，不会崩。
+        selectedId: _pageTabIds[_index],
+        editing: editingNav,
+        selectedColor: eink ? Colors.black : HomePalette.accent,
+        selectedIconColor: eink ? Colors.white : HomePalette.accent,
+        selectedLabelColor: eink
+            ? Colors.black
+            : (glassDark ? HomePalette.accent : palette.accentText),
+        unselectedColor: navUnselectedColor,
+        indicatorColor: eink
+            ? Colors.black
+            : HomePalette.accent.withValues(
+                alpha: glassDark ? navTokens.navIndicatorAlpha : 0.12,
+              ),
+        onSelect: (id) => _selectTab(_pageTabIds.indexOf(id)),
+        onEnterEdit: () => setState(() => _editingNav = true),
+        onHide: (id) => unawaited(_onHideNavTab(id)),
+        onMove: (id, target) => unawaited(_bottomNavPrefs.move(id, target)),
+      );
+
+      // 皮肤决定「深色 chrome」的色系：仙侠沿用魔蚁深紫 #1A0F3C；霓虹换成
+      // 更冷的近黑紫，配玫红细线，与仙侠的紫金气质一眼区分开。
+      final neonSkin = skinNotifier.value == AppSkin.neon;
+      final chromeFill = neonSkin ? const Color(0xFF141021) : moyiSheetFill;
+      final navFill = neonSkin ? const Color(0xFF110C1D) : moyiSheetFill;
+
+      // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
+      final navEditBar = Container(
+        decoration: BoxDecoration(
+          color: chromeFill,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.16),
+            width: 0.8,
           ),
-          // 「管理」按钮是「我的」页签被隐藏后的后路：移动端设置页入口
-          // 只在「我的」页顶栏齿轮，「我的」隐藏后从那里够不着设置；
-          // 长按底栏进编辑态、点这里仍能打开底部导航管理页恢复页签。
-          TextButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => const BottomNavManagePage(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                '拖动排序 · 点 － 隐藏',
+                style: TextStyle(fontSize: 12.5, color: Colors.white),
               ),
             ),
-            child: const Text('管理'),
-          ),
-          TextButton(
-            onPressed: () => setState(() => _editingNav = false),
-            child: const Text('完成'),
-          ),
-        ],
-      ),
-    );
+            // 「管理」按钮是「我的」页签被隐藏后的后路：移动端设置页入口
+            // 只在「我的」页顶栏齿轮，「我的」隐藏后从那里够不着设置；
+            // 长按底栏进编辑态、点这里仍能打开底部导航管理页恢复页签。
+            TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const BottomNavManagePage(),
+                ),
+              ),
+              child: const Text('管理'),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _editingNav = false),
+              child: const Text('完成'),
+            ),
+          ],
+        ),
+      );
 
-    // 静态半透明底：与毛玻璃同色，供短剧 tab 复用（短剧 tab 背后是每帧
-    // 变化的视频流，BackdropFilter 每帧重算模糊，GPU 满负荷；该 tab 下
-    // 用静态底，外观几乎不变；切出短剧 tab 后恢复毛玻璃）。OLED 纯黑直接
-    // 用不透明的近黑底：纯黑画布上毛玻璃只会晕出一圈灰，还白白模糊每帧。
-    // 第 27 轮背景全换补漏：其余 tab 的 dock 不再是白底（浅灰色圆角条），
-    // 改实色深紫 moyiSheetFill，与顶栏统一；短剧视频流仍沿用原来的深色
-    // 玻璃（背后是视频流，半透明 + 静态底是省 GPU 的做法，不动）。
-    // 贴底通栏形态：底栏内容自己让开手势区（SafeArea 的 bottom 已关）。
-    final restingBottomInset = navFloating
-        ? 0.0
-        : MediaQuery.paddingOf(context).bottom;
-    final staticNavBar = Container(
-      decoration: BoxDecoration(
-        color: oled
-            ? const Color(0xFF0C0C0E)
-            : (dramaOnVideo
-                  ? const Color(0xFF161619).withValues(alpha: 0.72)
-                  : navFill),
-        borderRadius: navRadius,
-        border: navFloating
-            ? Border.all(
-                color: Colors.white.withValues(alpha: 0.16),
-                width: 0.8,
-              )
-            : Border(
-                top: BorderSide(
-                  color: palette.line.withValues(alpha: 0.9),
+      // 静态半透明底：与毛玻璃同色，供短剧 tab 复用（短剧 tab 背后是每帧
+      // 变化的视频流，BackdropFilter 每帧重算模糊，GPU 满负荷；该 tab 下
+      // 用静态底，外观几乎不变；切出短剧 tab 后恢复毛玻璃）。OLED 纯黑直接
+      // 用不透明的近黑底：纯黑画布上毛玻璃只会晕出一圈灰，还白白模糊每帧。
+      // 第 27 轮背景全换补漏：其余 tab 的 dock 不再是白底（浅灰色圆角条），
+      // 改实色深紫 moyiSheetFill，与顶栏统一；短剧视频流仍沿用原来的深色
+      // 玻璃（背后是视频流，半透明 + 静态底是省 GPU 的做法，不动）。
+      // 贴底通栏形态：底栏内容自己让开手势区（SafeArea 的 bottom 已关）。
+      final restingBottomInset = navFloating
+          ? 0.0
+          : MediaQuery.paddingOf(context).bottom;
+      final staticNavBar = Container(
+        decoration: BoxDecoration(
+          color: oled
+              ? const Color(0xFF0C0C0E)
+              : (dramaOnVideo
+                    ? const Color(0xFF161619).withValues(alpha: 0.72)
+                    : navFill),
+          borderRadius: navRadius,
+          border: navFloating
+              ? Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
                   width: 0.8,
+                )
+              : Border(
+                  top: BorderSide(
+                    color: palette.line.withValues(alpha: 0.9),
+                    width: 0.8,
+                  ),
                 ),
-              ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.only(bottom: restingBottomInset),
-        child: navBar,
-      ),
-    );
-
-    // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
-    // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
-    // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。
-    // 第 27 轮背景全换补漏：各页已是魔蚁深紫蓝底，系统导航栏底色跟顶栏 /
-    // 底部 dock 统一用实色深紫 moyiSheetFill，不再是浅色画布色；墨水屏除外。
-    final lightSystemIcons = eink ? (dramaOnVideo || isDark) : true;
-    shell = Scaffold(
-      // 壳层画布：透明顶栏（影视 / 我的页 AppBar）透出的是这里。浅色外观下
-      // 主题画布是白色，顶栏“影视 / 游戏 / 分类”一行与状态栏下方就是那块
-      // 浅色底（白字“分类”在上面发白）；全页已是魔蚁深紫蓝，壳层画布跟顶栏
-      // 统一用实色深紫，墨水屏除外。
-      backgroundColor: eink ? null : chromeFill,
-      extendBody: true,
-      // 状态栏图标亮度挂在壳层、按选中 tab 切换：短剧页是黑底视频流（官方
-      // SeriesMallFragment 的透明顶栏直接压在 feed 上），深色图标在黑底上
-      // 整条状态栏都看不见，必须浅色；其余三页浅色底用深色。样式放壳层而不是
-      // 各页内部，是因为 IndexedStack 里未选中的页不参与绘制，页内
-      // AnnotatedRegion 切走后会残留上一个页的样式。
-      // 第 27 轮背景全换补漏：各页顶栏已是深底，状态栏图标一律浅色才看得清
-      // （墨水屏白底除外，仍按原来的深色图标）。
-      body: AnnotatedRegion<SystemUiOverlayStyle>(
-        value:
-            (lightSystemIcons
-                    ? SystemUiOverlayStyle.light
-                    : SystemUiOverlayStyle.dark)
-                .copyWith(
-                  systemNavigationBarColor: dramaOnVideo
-                      ? Colors.black
-                      : (eink ? palette.canvas : chromeFill),
-                  systemNavigationBarDividerColor: dramaOnVideo
-                      ? Colors.black
-                      : (eink ? palette.canvas : chromeFill),
-                  systemNavigationBarIconBrightness: lightSystemIcons
-                      ? Brightness.light
-                      : Brightness.dark,
-                ),
-        child: _flipWrap(
-          LazyIndexedStack(
-            index: _index,
-            children: [
-              GamePage(
-                active: _index == 0,
-                onExit: () => setState(() => _index = 1),
-                onOpenFilmTab: () => setState(() => _index = 3),
-                onOpenDramaTab: () => setState(() => _index = 2),
-                onSwitchToVideo: () => _flipToTab(3),
-              ),
-              HomePage(
-                scrollController: _homeScroll,
-              ),
-              DramaPage(active: _index == 2),
-              _actressLibraryTab(),
-              const LivePage(),
-              // 空书架上的「去书城找书」切回首页 tab；收藏空态的「找短剧」
-              // 切到短剧 tab。
-              LibraryPage(
-                onBrowse: () => setState(() => _index = 1),
-                onFindDrama: () => setState(() => _index = 2),
-              ),
-              const MinePage(),
-            ],
-          ),
         ),
-      ),
-      // 游戏 tab 全屏战场：底部导航藏掉，不遮战场；出游戏靠
-      // 游戏内「离开」钮或右上角「观影」切换钮。
-      bottomNavigationBar: _index == 0
-          ? null
-          : SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        // 贴底通栏（霓虹皮肤）时底部安全区不再由 SafeArea 推上面，改成
-        // 底栏自己的内边距，否则手势条下方会露出一条画布色缝。
-        bottom: navFloating,
         child: Padding(
-          padding: navPadding,
-          child: RepaintBoundary(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          padding: EdgeInsets.only(bottom: restingBottomInset),
+          child: navBar,
+        ),
+      );
+
+      // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
+      // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
+      // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。
+      // 第 27 轮背景全换补漏：各页已是魔蚁深紫蓝底，系统导航栏底色跟顶栏 /
+      // 底部 dock 统一用实色深紫 moyiSheetFill，不再是浅色画布色；墨水屏除外。
+      final lightSystemIcons = eink ? (dramaOnVideo || isDark) : true;
+      shell = Scaffold(
+        // 壳层画布：透明顶栏（影视 / 我的页 AppBar）透出的是这里。浅色外观下
+        // 主题画布是白色，顶栏“影视 / 游戏 / 分类”一行与状态栏下方就是那块
+        // 浅色底（白字“分类”在上面发白）；全页已是魔蚁深紫蓝，壳层画布跟顶栏
+        // 统一用实色深紫，墨水屏除外。
+        backgroundColor: eink ? null : chromeFill,
+        extendBody: true,
+        // 状态栏图标亮度挂在壳层、按选中 tab 切换：短剧页是黑底视频流（官方
+        // SeriesMallFragment 的透明顶栏直接压在 feed 上），深色图标在黑底上
+        // 整条状态栏都看不见，必须浅色；其余三页浅色底用深色。样式放壳层而不是
+        // 各页内部，是因为 IndexedStack 里未选中的页不参与绘制，页内
+        // AnnotatedRegion 切走后会残留上一个页的样式。
+        // 第 27 轮背景全换补漏：各页顶栏已是深底，状态栏图标一律浅色才看得清
+        // （墨水屏白底除外，仍按原来的深色图标）。
+        body: AnnotatedRegion<SystemUiOverlayStyle>(
+          value:
+              (lightSystemIcons
+                      ? SystemUiOverlayStyle.light
+                      : SystemUiOverlayStyle.dark)
+                  .copyWith(
+                    systemNavigationBarColor: dramaOnVideo
+                        ? Colors.black
+                        : (eink ? palette.canvas : chromeFill),
+                    systemNavigationBarDividerColor: dramaOnVideo
+                        ? Colors.black
+                        : (eink ? palette.canvas : chromeFill),
+                    systemNavigationBarIconBrightness: lightSystemIcons
+                        ? Brightness.light
+                        : Brightness.dark,
+                  ),
+          child: _flipWrap(
+            LazyIndexedStack(
+              index: _index,
               children: [
-                if (editingNav) navEditBar,
-                if (editingNav) const SizedBox(height: 8),
-                Container(
-              decoration: BoxDecoration(
-                borderRadius: navRadius,
-                // 贴底形态没有悬浮阴影，改用一条顶边把底栏和内容分开。
-                border: navFloating
-                    ? null
-                    : Border(
-                        top: BorderSide(
-                          color: palette.line.withValues(alpha: 0.9),
-                          width: 0.8,
-                        ),
-                      ),
-                // 墨水屏：阴影是灰阶 + 刷新残影来源，直接去掉，改用实线边框。
-                boxShadow: eink || !navFloating
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: glassDark ? 0.38 : 0.08,
-                          ),
-                          blurRadius: 22,
-                          offset: const Offset(0, 8),
-                        ),
-                        BoxShadow(
-                          color: HomePalette.accent.withValues(
-                            alpha: glassDark ? 0.06 : 0.03,
-                          ),
-                          blurRadius: 14,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
-              child: ClipRRect(
-                borderRadius: navRadius,
-                // 墨水屏：BackdropFilter 毛玻璃会把底部栏变成一团灰，改实色。
-                // 短剧 tab：背后是每帧变化的视频流，BackdropFilter 每帧都要
-                // 重算模糊，GPU 一直满负荷；该 tab 下改用同色静态半透明底，
-                // 外观几乎不变，省掉每帧重栅格化。切出短剧 tab 后恢复毛玻璃。
-                child: eink
-                    ? Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: navRadius,
-                          border: Border.all(color: Colors.black, width: 0.8),
-                        ),
-                        child: navBar,
-                      )
-                    : isDramaTab || oled
-                    ? staticNavBar
-                    : BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                        child: staticNavBar,
-                      ),
-              ),
-            ),
+                GamePage(
+                  active: _index == 0,
+                  onExit: () => setState(() => _index = 1),
+                  onOpenFilmTab: () => setState(() => _index = 3),
+                  onOpenDramaTab: () => setState(() => _index = 2),
+                  onSwitchToVideo: () => _flipToTab(3),
+                ),
+                HomePage(scrollController: _homeScroll),
+                DramaPage(active: _index == 2),
+                _actressLibraryTab(),
+                const LivePage(),
+                // 空书架上的「去书城找书」切回首页 tab；收藏空态的「找短剧」
+                // 切到短剧 tab。
+                LibraryPage(
+                  onBrowse: () => setState(() => _index = 1),
+                  onFindDrama: () => setState(() => _index = 2),
+                ),
+                const MinePage(),
               ],
             ),
           ),
         ),
-      ),
-    );
+        // 游戏 tab 全屏战场：底部导航藏掉，不遮战场；出游戏靠
+        // 游戏内「离开」钮或右上角「观影」切换钮。
+        bottomNavigationBar: _index == 0
+            ? null
+            : SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                // 贴底通栏（霓虹皮肤）时底部安全区不再由 SafeArea 推上面，改成
+                // 底栏自己的内边距，否则手势条下方会露出一条画布色缝。
+                bottom: navFloating,
+                child: Padding(
+                  padding: navPadding,
+                  child: RepaintBoundary(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (editingNav) navEditBar,
+                        if (editingNav) const SizedBox(height: 8),
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: navRadius,
+                            // 贴底形态没有悬浮阴影，改用一条顶边把底栏和内容分开。
+                            border: navFloating
+                                ? null
+                                : Border(
+                                    top: BorderSide(
+                                      color: palette.line.withValues(
+                                        alpha: 0.9,
+                                      ),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                            // 墨水屏：阴影是灰阶 + 刷新残影来源，直接去掉，改用实线边框。
+                            boxShadow: eink || !navFloating
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: glassDark ? 0.38 : 0.08,
+                                      ),
+                                      blurRadius: 22,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                    BoxShadow(
+                                      color: HomePalette.accent.withValues(
+                                        alpha: glassDark ? 0.06 : 0.03,
+                                      ),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: navRadius,
+                            // 墨水屏：BackdropFilter 毛玻璃会把底部栏变成一团灰，改实色。
+                            // 短剧 tab：背后是每帧变化的视频流，BackdropFilter 每帧都要
+                            // 重算模糊，GPU 一直满负荷；该 tab 下改用同色静态半透明底，
+                            // 外观几乎不变，省掉每帧重栅格化。切出短剧 tab 后恢复毛玻璃。
+                            child: eink
+                                ? Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: navRadius,
+                                      border: Border.all(
+                                        color: Colors.black,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: navBar,
+                                  )
+                                : isDramaTab || oled
+                                ? staticNavBar
+                                : BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 18,
+                                      sigmaY: 18,
+                                    ),
+                                    child: staticNavBar,
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+      );
     }
-    final wrapped = _localDataDegraded
-        ? _localDataDegradedShell(shell)
-        : shell;
+    final wrapped = _localDataDegraded ? _localDataDegradedShell(shell) : shell;
     return backendDegraded ? _degradedShell(wrapped) : wrapped;
   }
 }

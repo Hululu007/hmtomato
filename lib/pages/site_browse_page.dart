@@ -108,6 +108,18 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
   /// 只在「新骨架」开启、且站是海阔小程序规则时生效；自带结构照旧三列。
   RuleSkeletonSpec? _ruleSpec;
 
+  /// 规则级 col_type 原文：条目自己没声明版式时按它分段（混排）。
+  String _ruleColType = '';
+
+  /// 规则声明的小程序页 → 顶部多 tab（一页或没有页时为空，不出 tab）。
+  List<HaikuoUiPage> _uiPages = const [];
+
+  /// 选中的小程序页 path；空表示按分类取数。
+  String? _activePagePath;
+
+  /// 切小程序页前所在的分类 id：点回「分类」tab 时还原。
+  String _lastCategoryId = 'all';
+
   @override
   void initState() {
     super.initState();
@@ -136,6 +148,8 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
         // 规则说几列就几列（movie_3 → 三列、video_2 → 两列、text_1 → 列表）。
         if (resolved is HaikuoSiteContentClient) {
           _ruleSpec = ruleSkeletonSpec(resolved.rule.colType);
+          _ruleColType = resolved.rule.colType;
+          _uiPages = haikuoUiPages(resolved.rule);
         }
         _categories = browseCategories(cats);
         // 指定分类优先：详情页标签点按带进来的分类 id 在表里就
@@ -228,7 +242,17 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                   return CustomScrollView(
                     slivers: [
                       SliverToBoxAdapter(
-                        child: custom ? _skeletonChips() : _categoryChips(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 规则自带的多页（pages）：模块化的首页/分类/
+                            // 排行各成一页，顶部一排 tab 直接切，别让
+                            // 用户去分类里瞎找（2026-12-07 补）。
+                            if (custom && _uiPages.isNotEmpty) _pageTabBar(),
+                            if (_activePagePath == null)
+                              custom ? _skeletonChips() : _categoryChips(),
+                          ],
+                        ),
                       ),
                       if (_error != null)
                         SliverToBoxAdapter(
@@ -251,12 +275,16 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                         columns: custom && _ruleSpec != null
                             ? _ruleSpec!.columns
                             : 3,
+                        // 条目级 col_type 混排（banner/网格/横条/文字行）
+                        // 只在规则自带 UI 的浏览页打开。
+                        mixedLayout: custom && _ruleSpec != null,
+                        ruleColType: _ruleColType,
                         client: _client,
                         autoSaveToDb: true,
                         browseCategory: _categories.firstWhere(
                           (c) => c.id == _selectedId,
                           orElse: () =>
-                              DramaSiteCategory(_selectedId, _selectedId),
+                              DramaSiteCategory(_selectedId, _selectedName),
                         ),
                         dbSink: widget.dbSink ?? HiveM3uExportDb.instance,
                       ),
@@ -268,6 +296,73 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
     );
   }
 
+  /// 当前选中的名字：小程序页取它自己的 tab 名，分类取分类 id。
+  String get _selectedName {
+    final path = _activePagePath;
+    if (path == null) return _selectedId;
+    for (final page in _uiPages) {
+      if (page.path == path) return page.label;
+    }
+    return path;
+  }
+
+  /// 顶部多页 tab：第一颗「分类」回到分类模式，后面每页一颗。
+  Widget _pageTabBar() {
+    final index = _activePagePath == null
+        ? 0
+        : 1 + _uiPages.indexWhere((p) => p.path == _activePagePath);
+    final labels = ['分类', for (final p in _uiPages) p.label];
+    return SizedBox(
+      height: 46,
+      child: ListView.separated(
+        key: const ValueKey('browse-page-tabs'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        itemCount: labels.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final selected = i == index;
+          return GestureDetector(
+            onTap: () => _selectPageTab(i),
+            child: Container(
+              key: ValueKey('browse-page-tab-$i'),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: selected ? moyiPurple : moyiDarkCardFill,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: moyiDarkCardBorder),
+              ),
+              child: Text(
+                labels[i],
+                style: TextStyle(
+                  color: selected ? Colors.white : moyiBodyOnDark,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 切 tab：0 = 回分类（还原切页前的分类），其余按页 path 取数。
+  void _selectPageTab(int index) {
+    setState(() {
+      if (index == 0) {
+        _activePagePath = null;
+        _selectedId = _lastCategoryId;
+        return;
+      }
+      final page = _uiPages[index - 1];
+      if (_activePagePath == null) _lastCategoryId = _selectedId;
+      _activePagePath = page.path;
+      _selectedId = "$haikuoPageTabPrefix${page.path}";
+    });
+  }
+
   /// 新骨架下的分类条：胶囊形态（选中带色点）。多级分类仍按层级下钻，
   /// 只是每一行换成同款胶囊。
   Widget _skeletonChips() {
@@ -277,8 +372,14 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
         padding: const EdgeInsets.only(top: 6),
         child: SkeletonChipBar(
           labels: [for (final c in cats) c.name],
-          index: cats.indexWhere((c) => c.id == _selectedId).clamp(0, cats.length - 1),
-          onSelect: (i) => setState(() => _selectedId = cats[i].id),
+          index: cats
+              .indexWhere((c) => c.id == _selectedId)
+              .clamp(0, cats.length - 1),
+          onSelect: (i) => setState(() {
+            _lastCategoryId = cats[i].id;
+            _activePagePath = null;
+            _selectedId = cats[i].id;
+          }),
         ),
       );
     }
@@ -309,7 +410,11 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                 ),
                 side: const BorderSide(color: moyiDarkCardBorder),
                 onSelected: (_) {
-                  setState(() => _selectedId = cat.id);
+                  setState(() {
+                    _lastCategoryId = cat.id;
+                    _activePagePath = null;
+                    _selectedId = cat.id;
+                  });
                 },
               ),
             ),

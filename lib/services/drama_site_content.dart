@@ -30,11 +30,17 @@ class DramaSiteItem {
   final String cover;
   final String remark;
 
+  /// 规则给这一条声明的版式（海阔 `col_type`）：空表示没声明，按
+  /// 规则级版式画。列表里同时出现 banner / 几列网格 / 横条时靠它
+  /// 分段混排（见 services/mixed_layout.dart）。
+  final String colType;
+
   const DramaSiteItem({
     required this.id,
     required this.title,
     required this.cover,
     this.remark = '',
+    this.colType = '',
   });
 }
 
@@ -93,8 +99,7 @@ List<String> parseDetailStills(dynamic value) {
   for (final url in raw) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) continue;
-    if (!trimmed.startsWith('http://') &&
-        !trimmed.startsWith('https://')) {
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       continue;
     }
     if (seen.add(trimmed)) stills.add(trimmed);
@@ -328,8 +333,7 @@ String _stringOf(dynamic value) {
 /// 每个带密钥的正片都被误判为“无效的 HLS 密钥”。改用正则按字符校验。
 String huangdouHlsKeyHex(String rawKey) {
   if (rawKey.isEmpty) return '';
-  if (rawKey.length != 32 ||
-      !RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(rawKey)) {
+  if (rawKey.length != 32 || !RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(rawKey)) {
     throw StateError('黄豆返回了无效的 HLS 密钥');
   }
   return rawKey;
@@ -358,7 +362,10 @@ List<DramaSiteItem> _itemsFromHongguoSearchRows(List<dynamic> rawList) {
     );
     if (!RegExp(r'^\d+$').hasMatch(id) || seen.contains(id)) continue;
     final title = _stringOf(
-      node['series_title'] ?? node['series_name'] ?? node['title'] ?? node['name'],
+      node['series_title'] ??
+          node['series_name'] ??
+          node['title'] ??
+          node['name'],
     );
     if (title.isEmpty) continue;
     var remark = _stringOf(node['episode_right_text']);
@@ -418,7 +425,10 @@ class HgtvMirrorContentClient implements DramaSiteContentClient {
     final seen = <String>{};
     final categories = <DramaSiteCategory>[];
     for (final match in pattern.allMatches(body)) {
-      final id = (match.group(1) ?? '').trim().replaceAll(RegExp(r'^/+|/+$'), '');
+      final id = (match.group(1) ?? '').trim().replaceAll(
+        RegExp(r'^/+|/+$'),
+        '',
+      );
       final name = _unescape(match.group(2) ?? '');
       if (id.isEmpty || name.isEmpty || seen.contains(id) || id == 'comic') {
         continue;
@@ -451,9 +461,9 @@ class HgtvMirrorContentClient implements DramaSiteContentClient {
       if (id.isEmpty || seen.contains(id)) continue;
       var title = _firstGroup(titlePattern, block);
       if (title.isEmpty) {
-        title = _unescape(_firstGroup(altPattern, block))
-            .replaceAll(RegExp(r'封面$'), '')
-            .trim();
+        title = _unescape(
+          _firstGroup(altPattern, block),
+        ).replaceAll(RegExp(r'封面$'), '').trim();
       }
       if (title.isEmpty) continue;
       var cover = _firstGroup(coverPattern, block);
@@ -711,9 +721,24 @@ class HongguoRankBoard {
   String get loader => 'rank_$route/page';
 
   static const List<HongguoRankBoard> all = [
-    HongguoRankBoard(id: 'all', label: '综合', route: 'hot-drama', key: 'hongguo'),
-    HongguoRankBoard(id: 'real', label: '真人剧', route: 'hot-real-drama', key: 'real'),
-    HongguoRankBoard(id: 'comic', label: '漫剧', route: 'hot-comic-drama', key: 'comic'),
+    HongguoRankBoard(
+      id: 'all',
+      label: '综合',
+      route: 'hot-drama',
+      key: 'hongguo',
+    ),
+    HongguoRankBoard(
+      id: 'real',
+      label: '真人剧',
+      route: 'hot-real-drama',
+      key: 'real',
+    ),
+    HongguoRankBoard(
+      id: 'comic',
+      label: '漫剧',
+      route: 'hot-comic-drama',
+      key: 'comic',
+    ),
     HongguoRankBoard(id: 'ai', label: 'AI剧', route: 'hot-ai-drama', key: 'ai'),
   ];
 
@@ -785,7 +810,10 @@ class HongguoRankPageData {
   /// 按题材筛本榜作品，保留原榜名次。
   List<HongguoRankEntry> filtered(String topic) => topic.isEmpty
       ? entries
-      : [for (final entry in entries) if (entry.tags.contains(topic)) entry];
+      : [
+          for (final entry in entries)
+            if (entry.tags.contains(topic)) entry,
+        ];
 }
 
 /// 红果网页端：与红果镜像同域名同详情页，但分类页取 router 数据的
@@ -853,7 +881,10 @@ class HongguoContentClient implements DramaSiteContentClient {
       );
       if (!RegExp(r'^\d+$').hasMatch(id) || seen.contains(id)) continue;
       final title = _stringOf(
-        node['series_title'] ?? node['series_name'] ?? node['title'] ?? node['name'],
+        node['series_title'] ??
+            node['series_name'] ??
+            node['title'] ??
+            node['name'],
       );
       if (title.isEmpty) continue;
       var remark = _stringOf(node['episode_right_text']);
@@ -1089,9 +1120,7 @@ class HongguoContentClient implements DramaSiteContentClient {
     if (categoryId == 'all') return _homeCatalog(page);
     final route = routeForCategory(categoryId);
     final response = await _client.get(
-      Uri.parse(
-        '$baseUrl/category/$route?page=${page < 1 ? 1 : page}',
-      ),
+      Uri.parse('$baseUrl/category/$route?page=${page < 1 ? 1 : page}'),
       headers: {
         'Referer': '$baseUrl/',
         'User-Agent': HgtvMirrorContentClient.userAgent,
@@ -1344,7 +1373,8 @@ class HongguoContentClient implements DramaSiteContentClient {
       throw StateError('红果搜索 HTTP ${response.statusCode}');
     }
     return parseSearch(response.body);
-  }}
+  }
+}
 
 String _firstString(Map<String, dynamic> node, List<String> keys) {
   for (final key in keys) {
@@ -1362,7 +1392,6 @@ int _firstInt(Map<String, dynamic> node, List<String> keys) {
     if (parsed != null) return parsed;
   }
   return 0;
-
 }
 
 /// 饭果：西饭接口站，分类即搜索关键词，详情直接给每集播放直链，
@@ -1487,10 +1516,7 @@ class FanguoContentClient implements DramaSiteContentClient {
         'scene': '',
       },
     );
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('饭果列表 HTTP ${response.statusCode}');
     }
@@ -1498,10 +1524,7 @@ class FanguoContentClient implements DramaSiteContentClient {
     if (decoded is! Map<String, dynamic>) {
       throw StateError('饭果列表数据格式无法识别');
     }
-    return DramaSiteCatalogPage(
-      items: parseCatalog(decoded),
-      hasMore: false,
-    );
+    return DramaSiteCatalogPage(items: parseCatalog(decoded), hasMore: false);
   }
 
   @override
@@ -1513,13 +1536,10 @@ class FanguoContentClient implements DramaSiteContentClient {
       duanjuId = seriesId.substring(0, cut);
       source = seriesId.substring(cut + 1);
     }
-    final uri = Uri.parse('$baseUrl/xifan/drama/getDuanjuInfo').replace(
-      queryParameters: {'duanjuId': duanjuId, 'source': source},
-    );
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final uri = Uri.parse(
+      '$baseUrl/xifan/drama/getDuanjuInfo',
+    ).replace(queryParameters: {'duanjuId': duanjuId, 'source': source});
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('饭果详情 HTTP ${response.statusCode}');
     }
@@ -1679,9 +1699,9 @@ class GuanguoContentClient implements DramaSiteContentClient {
     if (page > 500) {
       return const DramaSiteCatalogPage(items: [], hasMore: false);
     }
-    final uri = Uri.parse('$baseUrl/drama/home/search').replace(
-      queryParameters: _query({}),
-    );
+    final uri = Uri.parse(
+      '$baseUrl/drama/home/search',
+    ).replace(queryParameters: _query({}));
     final response = await _client.post(
       uri,
       headers: {
@@ -1748,9 +1768,9 @@ class GuanguoContentClient implements DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
-    final uri = Uri.parse('$baseUrl/drama/home/search').replace(
-      queryParameters: _query({}),
-    );
+    final uri = Uri.parse(
+      '$baseUrl/drama/home/search',
+    ).replace(queryParameters: _query({}));
     final response = await _client.post(
       uri,
       headers: {
@@ -1785,8 +1805,7 @@ class HeguoContentClient implements DramaSiteContentClient {
 
   final http.Client _client;
 
-  HeguoContentClient([http.Client? client])
-    : _client = client ?? http.Client();
+  HeguoContentClient([http.Client? client]) : _client = client ?? http.Client();
 
   static Map<String, dynamic>? parsePageProps(String body) {
     final match = RegExp(
@@ -1804,9 +1823,7 @@ class HeguoContentClient implements DramaSiteContentClient {
     }
   }
 
-  static List<DramaSiteItem> parseCatalog(
-    Map<String, dynamic> pageProps,
-  ) {
+  static List<DramaSiteItem> parseCatalog(Map<String, dynamic> pageProps) {
     final items = <DramaSiteItem>[];
     final seen = <String>{};
     void addBooks(dynamic rows) {
@@ -2149,19 +2166,15 @@ class XingguoContentClient implements DramaSiteContentClient {
   @override
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
     final resourceId = categoryId.isEmpty ? '1287' : categoryId;
-    final uri = Uri.parse(
-      '$baseUrl/novel-api/app/pageModel/getResourceById',
-    ).replace(
-      queryParameters: _query({
-        'resourceId': resourceId,
-        'pageNum': '${page < 1 ? 1 : page}',
-        'pageSize': '10',
-      }),
-    );
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final uri = Uri.parse('$baseUrl/novel-api/app/pageModel/getResourceById')
+        .replace(
+          queryParameters: _query({
+            'resourceId': resourceId,
+            'pageNum': '${page < 1 ? 1 : page}',
+            'pageSize': '10',
+          }),
+        );
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('星果列表 HTTP ${response.statusCode}');
     }
@@ -2181,10 +2194,7 @@ class XingguoContentClient implements DramaSiteContentClient {
     final uri = Uri.parse(
       '$baseUrl/novel-api/basedata/book/getChapterList',
     ).replace(queryParameters: _query({'bookId': bookId}));
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('星果详情 HTTP ${response.statusCode}');
     }
@@ -2205,15 +2215,15 @@ class XingguoContentClient implements DramaSiteContentClient {
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
-    final uri = Uri.parse(
-      '$baseUrl/novel-api/basedata/book/searchBook',
-    ).replace(
-      queryParameters: _query({'key': query, 'pageNum': '1', 'pageSize': '20'}),
-    );
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final uri = Uri.parse('$baseUrl/novel-api/basedata/book/searchBook')
+        .replace(
+          queryParameters: _query({
+            'key': query,
+            'pageNum': '1',
+            'pageSize': '20',
+          }),
+        );
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('星果搜索 HTTP ${response.statusCode}');
     }
@@ -2233,15 +2243,69 @@ class MaoguoContentClient implements DramaSiteContentClient {
   static const _key = 'd3dGiJc651gSQ8w1';
 
   static const _charMap = {
-    '+': 'P', '/': 'X', '0': 'M', '1': 'U', '2': 'l', '3': 'E', '4': 'r',
-    '5': 'Y', '6': 'W', '7': 'b', '8': 'd', '9': 'J', 'A': '9', 'B': 's',
-    'C': 'a', 'D': 'I', 'E': '0', 'F': 'o', 'G': 'y', 'H': '_', 'I': 'H',
-    'J': 'G', 'K': 'i', 'L': 't', 'M': 'g', 'N': 'N', 'O': 'A', 'P': '8',
-    'Q': 'F', 'R': 'k', 'S': '3', 'T': 'h', 'U': 'f', 'V': 'R', 'W': 'q',
-    'X': 'C', 'Y': '4', 'Z': 'p', 'a': 'm', 'b': 'B', 'c': 'O', 'd': 'u',
-    'e': 'c', 'f': '6', 'g': 'K', 'h': 'x', 'i': '5', 'j': 'T', 'k': '-',
-    'l': '2', 'm': 'z', 'n': 'S', 'o': 'Z', 'p': '1', 'q': 'V', 'r': 'v',
-    's': 'j', 't': 'Q', 'u': '7', 'v': 'D', 'w': 'w', 'x': 'n', 'y': 'L',
+    '+': 'P',
+    '/': 'X',
+    '0': 'M',
+    '1': 'U',
+    '2': 'l',
+    '3': 'E',
+    '4': 'r',
+    '5': 'Y',
+    '6': 'W',
+    '7': 'b',
+    '8': 'd',
+    '9': 'J',
+    'A': '9',
+    'B': 's',
+    'C': 'a',
+    'D': 'I',
+    'E': '0',
+    'F': 'o',
+    'G': 'y',
+    'H': '_',
+    'I': 'H',
+    'J': 'G',
+    'K': 'i',
+    'L': 't',
+    'M': 'g',
+    'N': 'N',
+    'O': 'A',
+    'P': '8',
+    'Q': 'F',
+    'R': 'k',
+    'S': '3',
+    'T': 'h',
+    'U': 'f',
+    'V': 'R',
+    'W': 'q',
+    'X': 'C',
+    'Y': '4',
+    'Z': 'p',
+    'a': 'm',
+    'b': 'B',
+    'c': 'O',
+    'd': 'u',
+    'e': 'c',
+    'f': '6',
+    'g': 'K',
+    'h': 'x',
+    'i': '5',
+    'j': 'T',
+    'k': '-',
+    'l': '2',
+    'm': 'z',
+    'n': 'S',
+    'o': 'Z',
+    'p': '1',
+    'q': 'V',
+    'r': 'v',
+    's': 'j',
+    't': 'Q',
+    'u': '7',
+    'v': 'D',
+    'w': 'w',
+    'x': 'n',
+    'y': 'L',
     'z': 'e',
   };
 
@@ -2255,7 +2319,8 @@ class MaoguoContentClient implements DramaSiteContentClient {
     final payload = jsonEncode({
       'static_score': '0.8',
       'uuid': '00000000-7fc7-08dc-0000-000000000000',
-      'device-id': '20250220125449b9b8cac84c2dd3d035c9052a2572f7dd0122edde3cc42a70',
+      'device-id':
+          '20250220125449b9b8cac84c2dd3d035c9052a2572f7dd0122edde3cc42a70',
       'mac': '',
       'sourceuid': 'aa7de295aad621a6',
       'refresh-type': '0',
@@ -2302,8 +2367,7 @@ class MaoguoContentClient implements DramaSiteContentClient {
     };
   }
 
-  static String _sign(String raw) =>
-      md5.convert(utf8.encode(raw)).toString();
+  static String _sign(String raw) => md5.convert(utf8.encode(raw)).toString();
 
   static List<DramaSiteItem> parseCatalog(Map<String, dynamic> response) {
     final data = _asMap(response['data']);
@@ -2390,9 +2454,9 @@ class MaoguoContentClient implements DramaSiteContentClient {
   Future<List<DramaSiteCategory>> categories() async {
     try {
       final sign = _sign('operation=1$_key');
-      final uri = Uri.parse('$baseUrl/api/v1/playlet/tag/list').replace(
-        queryParameters: {'operation': '1', 'sign': sign},
-      );
+      final uri = Uri.parse(
+        '$baseUrl/api/v1/playlet/tag/list',
+      ).replace(queryParameters: {'operation': '1', 'sign': sign});
       final response = await _client.get(uri, headers: _headers());
       if (response.statusCode != 200) {
         return const [DramaSiteCategory('0', '推荐')];
@@ -2436,9 +2500,9 @@ class MaoguoContentClient implements DramaSiteContentClient {
       signRaw = 'operation=1playlet_privacy=1tag_id=$tagId$_key';
     }
     query['sign'] = _sign(signRaw);
-    final uri = Uri.parse('$baseUrl/api/v1/playlet/index').replace(
-      queryParameters: query,
-    );
+    final uri = Uri.parse(
+      '$baseUrl/api/v1/playlet/index',
+    ).replace(queryParameters: query);
     final response = await _client.get(uri, headers: _headers());
     if (response.statusCode != 200) {
       throw StateError('猫果列表 HTTP ${response.statusCode}');
@@ -2457,9 +2521,9 @@ class MaoguoContentClient implements DramaSiteContentClient {
   @override
   Future<DramaSiteDetail> detail(String seriesId) async {
     final sign = _sign('playlet_id=$seriesId$_key');
-    final uri = Uri.parse('$readUrl/player/api/v1/playlet/info').replace(
-      queryParameters: {'playlet_id': seriesId, 'sign': sign},
-    );
+    final uri = Uri.parse(
+      '$readUrl/player/api/v1/playlet/info',
+    ).replace(queryParameters: {'playlet_id': seriesId, 'sign': sign});
     final response = await _client.get(uri, headers: _headers());
     if (response.statusCode != 200) {
       throw StateError('猫果详情 HTTP ${response.statusCode}');
@@ -2482,7 +2546,10 @@ class MaoguoContentClient implements DramaSiteContentClient {
   @override
   Future<List<DramaSiteItem>> search(String query) async {
     const trackId = 'ec1280db127955061754851657967';
-    final sign = _sign('extend=page=1read_preference=0track_id=$trackId' 'wd=$query$_key');
+    final sign = _sign(
+      'extend=page=1read_preference=0track_id=$trackId'
+      'wd=$query$_key',
+    );
     final uri = Uri.parse('$baseUrl/api/v1/playlet/search').replace(
       queryParameters: {
         'extend': '',
@@ -2539,10 +2606,11 @@ class YaguoContentClient implements DramaSiteContentClient {
     var token = _firstString(decoded, ['token', 'access_token', 'accessToken']);
     if (token.isEmpty) {
       // 有些响应把令牌嵌在 data 里，兼容一层嵌套。
-      token = _firstString(
-        _asMap(decoded['data']),
-        ['token', 'access_token', 'accessToken'],
-      );
+      token = _firstString(_asMap(decoded['data']), [
+        'token',
+        'access_token',
+        'accessToken',
+      ]);
     }
     if (token.isEmpty) {
       final detail = _firstString(decoded, ['msg', 'message', 'error']);
@@ -2592,7 +2660,11 @@ class YaguoContentClient implements DramaSiteContentClient {
       final node = _asMap(entry);
       final theater = _asMap(node['theater']);
       final target = theater.isNotEmpty ? theater : node;
-      final id = _firstString(target, ['id', 'theater_id', 'theater_parent_id']);
+      final id = _firstString(target, [
+        'id',
+        'theater_id',
+        'theater_parent_id',
+      ]);
       if (id.isEmpty) continue;
       final title = _firstString(target, ['title', 'name']);
       if (title.isEmpty) continue;
@@ -2675,27 +2747,25 @@ class YaguoContentClient implements DramaSiteContentClient {
       if (categories.isEmpty) throw StateError('empty');
       return categories;
     } catch (_) {
-      return const [
-        DramaSiteCategory('1', '剧场'),
-        DramaSiteCategory('9', '榜单'),
-      ];
+      return const [DramaSiteCategory('1', '剧场'), DramaSiteCategory('9', '榜单')];
     }
   }
 
   @override
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
     if (categoryId == '9') {
-      final response = await _request(
-        '/cloud/v1/first_level_ranking/detail',
-        {'id': '1'},
-      );
+      final response = await _request('/cloud/v1/first_level_ranking/detail', {
+        'id': '1',
+      });
       final data = _asMap(response['data']);
       final rows = data['list'];
       if (rows is! List) {
         return const DramaSiteCatalogPage(items: [], hasMore: false);
       }
       return DramaSiteCatalogPage(
-        items: parseCatalog({'data': {'list': rows}}),
+        items: parseCatalog({
+          'data': {'list': rows},
+        }),
         hasMore: false,
       );
     }
@@ -2760,7 +2830,9 @@ class YaguoContentClient implements DramaSiteContentClient {
       rows = _asMap(data['theater'])['search_data'];
     }
     if (rows is! List) return const [];
-    return parseCatalog({'data': {'list': rows}});
+    return parseCatalog({
+      'data': {'list': rows},
+    });
   }
 }
 
@@ -2781,8 +2853,7 @@ class MaccmsContentClient implements DramaSiteContentClient {
 
   Future<String> Function(String url)? get _effectiveWebFetch =>
       webFetch ?? defaultWebFetch;
-  bool get _useWebFetch =>
-      siteId == 'wuguo' && _effectiveWebFetch != null;
+  bool get _useWebFetch => siteId == 'wuguo' && _effectiveWebFetch != null;
 
   final http.Client _client;
 
@@ -3158,10 +3229,7 @@ class MaccmsContentClient implements DramaSiteContentClient {
     }
     for (final pattern in [
       RegExp(r'''\$\.url\s*=\s*"([^"]+)"''', caseSensitive: false),
-      RegExp(
-        r'"url"\s*:\s*"([^"]+\.(?:m3u8|mp4)[^"]*)"',
-        caseSensitive: false,
-      ),
+      RegExp(r'"url"\s*:\s*"([^"]+\.(?:m3u8|mp4)[^"]*)"', caseSensitive: false),
       RegExp(
         r'''(https?://[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*)''',
         caseSensitive: false,
@@ -3181,8 +3249,7 @@ class MaccmsContentClient implements DramaSiteContentClient {
     if (iframeMatch != null) {
       var encoded = iframeMatch.group(1)!;
       try {
-        final padded =
-            encoded + '=' * ((4 - encoded.length % 4) % 4);
+        final padded = encoded + '=' * ((4 - encoded.length % 4) % 4);
         final decoded = utf8.decode(base64Decode(padded));
         for (final candidate in decoded.split(',')) {
           if (candidate.trim().toLowerCase().startsWith('http')) {
@@ -3321,9 +3388,7 @@ class MaccmsContentClient implements DramaSiteContentClient {
         return DramaSiteDetail(
           id: seriesId,
           title: parsed.title,
-          cover: parsed.cover.isEmpty
-              ? ''
-              : _resolve(baseUrl, parsed.cover),
+          cover: parsed.cover.isEmpty ? '' : _resolve(baseUrl, parsed.cover),
           episodes: [
             for (final episode in parsed.episodes)
               DramaSiteEpisode(
@@ -3444,13 +3509,13 @@ class NiuguoContentClient implements DramaSiteContentClient {
     return decoded;
   }
 
-  Future<Map<String, dynamic>> _fetch(String path, Map<String, String> query) async {
+  Future<Map<String, dynamic>> _fetch(
+    String path,
+    Map<String, String> query,
+  ) async {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
     final requestUri = uri.path + (uri.query.isNotEmpty ? '?${uri.query}' : '');
-    final response = await _client.get(
-      uri,
-      headers: {'Referer': '$baseUrl/'},
-    );
+    final response = await _client.get(uri, headers: {'Referer': '$baseUrl/'});
     if (response.statusCode != 200) {
       throw StateError('牛果请求 HTTP ${response.statusCode}');
     }
@@ -3596,9 +3661,9 @@ class NiuguoContentClient implements DramaSiteContentClient {
     StateError? lastError;
     for (final base in _parseBases) {
       for (final script in ['qy.php', 'dj.php']) {
-        final uri = Uri.parse('$base/jx/$script').replace(
-          queryParameters: {'url': episode.videoId},
-        );
+        final uri = Uri.parse(
+          '$base/jx/$script',
+        ).replace(queryParameters: {'url': episode.videoId});
         try {
           final response = await _client.get(
             uri,
@@ -3707,8 +3772,7 @@ class HuangdouContentClient implements DramaSiteContentClient {
     final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000)
         .toString();
     final signRaw = 'Dart|$_sessionId|$rid|$timestamp|$path';
-    final sign =
-        '${sha256.convert(utf8.encode(signRaw))}-$timestamp';
+    final sign = '${sha256.convert(utf8.encode(signRaw))}-$timestamp';
     final response = await _client.post(
       Uri.parse('$host/api$path'),
       headers: {
@@ -3846,9 +3910,7 @@ class HuangdouContentClient implements DramaSiteContentClient {
           number: number,
           episode: DramaSiteEpisode(
             videoId: '$number',
-            title: episodeTitle.isNotEmpty
-                ? episodeTitle
-                : '第$number集',
+            title: episodeTitle.isNotEmpty ? episodeTitle : '第$number集',
             seriesId: seriesId,
           ),
         ));
@@ -3912,9 +3974,7 @@ class HuangdouContentClient implements DramaSiteContentClient {
 
   @override
   Future<DramaSiteDetail> detail(String seriesId) async {
-    final id = seriesId.startsWith('rp_')
-        ? seriesId.substring(3)
-        : seriesId;
+    final id = seriesId.startsWith('rp_') ? seriesId.substring(3) : seriesId;
     final decoded = await _call('/drama/detail', {'id': id});
     return parseDetail(decoded, seriesId);
   }
@@ -3972,11 +4032,7 @@ class HuangdouContentClient implements DramaSiteContentClient {
 /// 只用于核心路由（dramaSiteContentClient）与影视区核心站表
 /// （videoZoneSites）；成人分档不再读这里，改读 adultVideoSiteOrder
 /// （分档登记顺序，删核心前的顺序，见 cultivation.dart）。
-const coreVideoSiteIds = <String>{
-  'hgdjv',
-  'hgdj',
-  'hgdj58',
-};
+const coreVideoSiteIds = <String>{'hgdjv', 'hgdj', 'hgdj58'};
 
 /// 只走核心的午夜视频站：没有 Dart 版客户端，核心报错时直接把错
 /// 抛出去，界面如实显示，不兜底、不冒充（与阅读区
@@ -4109,8 +4165,8 @@ class CoreDramaContentClient implements DramaSiteContentClient {
     ApiClient? api,
     DramaSiteContentClient? fallback,
     http.Client? fallbackClient,
-  })  : _api = api ?? ApiClient.instance,
-        _fallback = fallback ?? _defaultFallback(siteId, fallbackClient);
+  }) : _api = api ?? ApiClient.instance,
+       _fallback = fallback ?? _defaultFallback(siteId, fallbackClient);
 
   /// 只走核心的站用：回退就是 [_CoreOnlyFallback]，没有真实 Dart
   /// 客户端；核心任何错都不走回退、直接把原错抛出去（超时/断网换成
@@ -4365,10 +4421,7 @@ class CoreReadingContentClient implements DramaSiteContentClient {
     final payload = await _api.readingPlay(siteId, episode.videoId);
     final url = _stringOf(payload['url']);
     if (url.isEmpty) throw StateError('核心阅读取流无地址');
-    return DramaPlaySource(
-      url: url,
-      headers: _headersOf(payload['header']),
-    );
+    return DramaPlaySource(url: url, headers: _headersOf(payload['header']));
   }
 
   @override
@@ -4399,18 +4452,43 @@ const Set<String> coreReadingSiteIds = {
 
 /// 核心阅读站的类型：novel（小说）、comic（漫画）、audio（听书）。
 const Map<String, String> coreReadingKinds = {
-  '1000novel': 'novel', '69story': 'novel', 'aabook': 'novel',
-  'buliang': 'novel', 'canovel': 'novel', 'cheniyo': 'novel',
-  'cjg': 'novel', 'h528': 'novel', 'hwg4': 'novel', 'jywx2': 'novel',
-  'lbwen': 'novel', 'ssxxs': 'novel', 'ylxs': 'novel', 'yinse': 'novel',
-  '55comics': 'comic', 'csmanhua': 'comic', 'dongmanla': 'comic',
-  'ho5ho': 'comic', 'kmh001': 'comic', 'kuaikan': 'comic',
-  'kxmanhua': 'comic', 'mhbl': 'comic', 'modu18': 'comic',
-  'nnhanman': 'comic', 'tencent': 'comic',
-  'tingyou': 'audio', 'hsvoice31': 'audio', 'hysxs': 'audio',
-  'ximalaya': 'audio', 'hongguo': 'audio', 'shuyinfm': 'audio',
-  'tingshuwang': 'audio', 'lrts': 'audio', 'bilibili': 'audio',
-  'yuntu': 'audio', 'bookan': 'audio', 'asmrmoon': 'audio',
+  '1000novel': 'novel',
+  '69story': 'novel',
+  'aabook': 'novel',
+  'buliang': 'novel',
+  'canovel': 'novel',
+  'cheniyo': 'novel',
+  'cjg': 'novel',
+  'h528': 'novel',
+  'hwg4': 'novel',
+  'jywx2': 'novel',
+  'lbwen': 'novel',
+  'ssxxs': 'novel',
+  'ylxs': 'novel',
+  'yinse': 'novel',
+  '55comics': 'comic',
+  'csmanhua': 'comic',
+  'dongmanla': 'comic',
+  'ho5ho': 'comic',
+  'kmh001': 'comic',
+  'kuaikan': 'comic',
+  'kxmanhua': 'comic',
+  'mhbl': 'comic',
+  'modu18': 'comic',
+  'nnhanman': 'comic',
+  'tencent': 'comic',
+  'tingyou': 'audio',
+  'hsvoice31': 'audio',
+  'hysxs': 'audio',
+  'ximalaya': 'audio',
+  'hongguo': 'audio',
+  'shuyinfm': 'audio',
+  'tingshuwang': 'audio',
+  'lrts': 'audio',
+  'bilibili': 'audio',
+  'yuntu': 'audio',
+  'bookan': 'audio',
+  'asmrmoon': 'audio',
   'asmrhoney': 'audio',
 };
 
