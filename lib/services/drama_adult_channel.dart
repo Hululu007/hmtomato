@@ -207,6 +207,7 @@ Future<List<AdultDramaEntry>> _fetchOneSite(
             ep: item.remark,
             kind: 'video',
             categories: [site.name],
+            coverHeaders: item.picHeaders,
           ),
           siteId: site.id,
           siteItem: item,

@@ -87,8 +87,13 @@ class HeroWallHomeSkeleton extends HomeSkeleton {
                         () => data.onRefresh(),
                       ),
                       SkeletonAction(
+                        LucideIcons.globe,
+                        '站点',
+                        data.onOpenSourcePicker,
+                      ),
+                      SkeletonAction(
                         LucideIcons.refresh_cw,
-                        '切换',
+                        '换肤',
                         _cycleSkeleton,
                       ),
                     ],

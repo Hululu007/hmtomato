@@ -15,6 +15,7 @@ import '../cloud_drive/cloud_drive_client.dart';
 
 import 'api_client.dart';
 import 'backend_transport.dart';
+import 'builtin_site_modules.dart';
 import 'drama_playback.dart';
 import 'drama_sites.dart';
 import 'local_media_proxy.dart';
@@ -35,12 +36,18 @@ class DramaSiteItem {
   /// 分段混排（见 services/mixed_layout.dart）。
   final String colType;
 
+  /// 封面要带的请求头：海阔图片后缀 `@Referer=` / `@headers={…}` /
+  /// `@Cookie=` / `@User-Agent=` 解析出来的那一份（指南 3.7）。空表 =
+  /// 不带额外头，与历史行为一致。
+  final Map<String, String> picHeaders;
+
   const DramaSiteItem({
     required this.id,
     required this.title,
     required this.cover,
     this.remark = '',
     this.colType = '',
+    this.picHeaders = const {},
   });
 }
 
@@ -72,6 +79,14 @@ class DramaSiteDetail {
   final List<String> stills;
   final List<DramaSiteEpisode> episodes;
 
+  /// 详情页「作品」区（2026-12-07 用户令 + REPORT_V4 方案 A）：详情脚本里
+  /// 那些**不是播放条目**的网格卡（海阔 `movie_*` / `card` / `film`，典型
+  /// 是女优页的 36 部作品）。以前整条静默丢弃，只能把作品硬塞成选集按钮；
+  /// 现在全量收在这里，详情页按海报网格画，点卡进作品详情页再播。
+  ///
+  /// 不设 12 张上限（与「猜你喜欢」那种相关推荐档不同）。
+  final List<DramaSiteItem> works;
+
   const DramaSiteDetail({
     required this.id,
     required this.title,
@@ -80,6 +95,7 @@ class DramaSiteDetail {
     this.extra = const {},
     this.stills = const [],
     required this.episodes,
+    this.works = const [],
   });
 }
 
@@ -4062,7 +4078,81 @@ class _CoreOnlyFallback implements DramaSiteContentClient {
       throw StateError('该站只走核心，核心未返回搜索结果');
 }
 
+/// Dart 侧回落客户端表（`coreFallback` 桥的 `fallback` 参数按名取）。
+DramaSiteContentClient? builtinFallbackClient(String name) => switch (name) {
+  'huangju' => HuangjuContentClient(),
+  'yeguo' => YeguoContentClient(),
+  'huangdou' => HuangdouContentClient(),
+  'niuguo' => NiuguoContentClient(),
+  'hgtvmirror' => HgtvMirrorContentClient(),
+  'hongguo' => HongguoContentClient(),
+  'hgtv' => HgtvContentClient(),
+  'fanguo' => FanguoContentClient(),
+  'guanguo' => GuanguoContentClient(),
+  'heguo' => HeguoContentClient(),
+  'xingguo' => XingguoContentClient(),
+  'maoguo' => MaoguoContentClient(),
+  'original' => OriginalContentClient(),
+  _ => null,
+};
+
+/// 桥工厂（2026-12-07 用户令「内置站点从核心摘出来，通过桥嫁接播放」）：
+/// 按随包模块清单里声明的 `bridge` 造客户端。
+///
+/// - `core`：交给 [builtinCoreSiteClient]（核心按站点 id 分派，历史行为）；
+/// - `maccms`：苹果 CMS 接口站，只认 `params.base`——新增一个站只需在
+///   `assets/builtin_sites/modules.json` 里加一条，不用改 Dart；
+/// - `coreOnly`：只走核心路由；
+/// - `coreFallback`：核心优先，失败回落 Dart 实现。
+///
+/// 返回 null 表示「这条桥不管事」，调用方继续走核心分派。
+DramaSiteContentClient? builtinSiteBridgeClient(BuiltinSiteModule module) {
+  switch (module.bridge) {
+    case 'maccms':
+      final base = (module.params['base'] ?? '').trim();
+      if (base.isEmpty) return null;
+      return MaccmsContentClient(module.id, base);
+    case 'coreOnly':
+      return CoreDramaContentClient.coreOnly(
+        siteId: module.params['siteId']?.isNotEmpty == true
+            ? module.params['siteId']!
+            : module.id,
+      );
+    case 'coreFallback':
+      final fallback = builtinFallbackClient(module.params['fallback'] ?? '');
+      if (fallback == null) return null;
+      return CoreDramaContentClient(
+        siteId: module.params['siteId']?.isNotEmpty == true
+            ? module.params['siteId']!
+            : module.id,
+        fallback: fallback,
+      );
+    default:
+      return null;
+  }
+}
+
 DramaSiteContentClient? dramaSiteContentClient(String siteId) {
+  if (siteId.startsWith('cloud:')) {
+    // 网盘当站：cloud:<网盘id>（与 SourceRegistry._clientForRaw
+    // 同一条分支，两处解析一致）。
+    return CloudDriveContentClient(
+      providerId: siteId.substring('cloud:'.length),
+    );
+  }
+  final module = BuiltinSiteModules.byId(siteId);
+  if (module != null) {
+    // 已卸载的内置站模块：不注册、不可播（装回来即恢复）。
+    if (BuiltinSiteModules.isUninstalled(siteId)) return null;
+    final bridged = builtinSiteBridgeClient(module);
+    if (bridged != null) return bridged;
+  }
+  return builtinCoreSiteClient(siteId);
+}
+
+/// 核心内置站分派（历史行为，原样保留）：模块清单只决定
+/// 「有哪些站、归哪个区、走哪条桥」，具体取数实现仍在这里。
+DramaSiteContentClient? builtinCoreSiteClient(String siteId) {
   if (siteId.startsWith('cloud:')) {
     // 网盘当站：cloud:<网盘id>（与 SourceRegistry._clientForRaw
     // 同一条分支，两处解析一致）。

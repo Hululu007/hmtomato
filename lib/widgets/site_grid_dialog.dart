@@ -107,7 +107,11 @@ String? resolveCurrentSiteId(String? currentId, List<String> visibleIds) {
 /// 里可再打开恢复）。行 id 先归一化成核心站 id 再记隐藏：种子行
 /// `seed_x` / jar 行 `jar:zakatv:ZakaXxx` 与裸站行 `x` 是同一站，
 /// 站源管理里的开关管的也是裸 id，归一化后两边才对得上。
-/// 返回 true 表示删/藏成了，弹窗把该行摘掉；false 则行留着。
+///
+/// 2026-12-07 起内置站升级成「随包模块」：这里走
+/// [SourceRegistry.uninstallBuiltinSite] 真卸载（站表消失、不可播），
+/// 模块清单仍在安装包里，站源管理里一行开关即装回。
+/// 返回 true 表示删/卸载成了，弹窗把该行摘掉；false 则行留着。
 Future<bool> deleteSiteGridEntry(SiteGridEntry entry) async {
   if (entry.zone == SiteGridZone.plugin) {
     // 插件条目的卸载在「我的 → 插件管理」页走 IdjPluginStore
@@ -120,9 +124,8 @@ Future<bool> deleteSiteGridEntry(SiteGridEntry entry) async {
     await SourceRegistry.instance.removeCustom(entry.id);
     return true;
   }
-  await SourceRegistry.instance.setBuiltinEnabled(
+  await SourceRegistry.instance.uninstallBuiltinSite(
     adultSiteIdForUnifiedId(entry.id),
-    false,
   );
   return true;
 }
@@ -188,6 +191,14 @@ Future<String?> showSiteGridDialog({
   bool enableHikerInPluginZone = false,
   Future<bool> Function(SiteGridEntry entry)? onUninstallHiker,
   Future<String?> Function(SiteGridEntry entry)? onShareHiker,
+
+  /// 导出单条海阔规则文件（`.json`）并调系统分享，返回给用户看的提示语；
+  /// null = 导出失败。不传则菜单里不出现这一项。
+  Future<String?> Function(SiteGridEntry entry)? onExportHiker,
+
+  /// 批量导出选中的海阔规则（打成 zip），返回提示语；null = 失败。
+  /// 不传则批量条里不出现「导出」钮。
+  Future<String?> Function(List<SiteGridEntry> entries)? onExportHikerBatch,
 }) async {
   if (sites.isEmpty && !enablePluginZone) return null;
   final screenHeight = MediaQuery.of(context).size.height;
@@ -212,6 +223,8 @@ Future<String?> showSiteGridDialog({
         enableHikerInPluginZone: enableHikerInPluginZone,
         onUninstallHiker: onUninstallHiker,
         onShareHiker: onShareHiker,
+        onExportHiker: onExportHiker,
+        onExportHikerBatch: onExportHikerBatch,
       );
     },
   );
@@ -237,6 +250,8 @@ class SiteGridDialog extends StatefulWidget {
     this.enableHikerInPluginZone = false,
     this.onUninstallHiker,
     this.onShareHiker,
+    this.onExportHiker,
+    this.onExportHikerBatch,
   });
 
   final List<SiteGridEntry> sites;
@@ -269,6 +284,13 @@ class SiteGridDialog extends StatefulWidget {
   final bool enableHikerInPluginZone;
   final Future<bool> Function(SiteGridEntry entry)? onUninstallHiker;
   final Future<String?> Function(SiteGridEntry entry)? onShareHiker;
+
+  /// 导出单条海阔规则文件（见 [showSiteGridDialog] 同名参数）。
+  final Future<String?> Function(SiteGridEntry entry)? onExportHiker;
+
+  /// 批量导出海阔规则（见 [showSiteGridDialog] 同名参数）。
+  final Future<String?> Function(List<SiteGridEntry> entries)?
+  onExportHikerBatch;
 
   @override
   State<SiteGridDialog> createState() => _SiteGridDialogState();
@@ -438,13 +460,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       builder: (confirmContext) => XpAlertDialog(
         key: const ValueKey('site-grid-delete-confirm'),
         title: Text(
-          isImport ? '删除导入站' : '隐藏内置站',
+          isImport ? '删除导入站' : '卸载内置站点',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         content: Text(
           isImport
               ? '确定删除「${entry.name}」吗？删除后从站点列表移除；Python 导入站同时删除本地文件副本。操作不可恢复。'
-              : '「${entry.name}」只隐藏、不删除，可在「站源管理」里重新打开。',
+              : '「${entry.name}」会从站点列表卸载（模块仍随安装包内置，随时可在「站源管理」里装回）。',
           style: const TextStyle(fontSize: 14),
         ),
         actions: [
@@ -457,7 +479,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             key: const ValueKey('site-grid-delete-confirm-ok'),
             onPressed: () => Navigator.pop(confirmContext, true),
             child: Text(
-              isImport ? '删除' : '隐藏',
+              isImport ? '删除' : '卸载',
               style: TextStyle(
                 color: isImport ? XpPalette.destructiveInk : XpPalette.ink,
               ),
@@ -516,6 +538,20 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 ),
                 onTap: () => Navigator.pop(menuContext, 'share'),
               ),
+            if (widget.onExportHiker != null)
+              ListTile(
+                key: const ValueKey('site-grid-hiker-export'),
+                leading: const Icon(
+                  Icons.file_download_outlined,
+                  color: XpPalette.iconAccent,
+                ),
+                title: const Text('导出规则文件', style: TextStyle(fontSize: 15)),
+                subtitle: const Text(
+                  '存成 .json 并调起系统分享，换机、备份、发给别人都能用',
+                  style: TextStyle(fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(menuContext, 'export'),
+              ),
             if (widget.onUninstallHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-uninstall'),
@@ -544,6 +580,8 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     if (!mounted || action == null) return;
     if (action == 'share') {
       await _shareHiker(entry);
+    } else if (action == 'export') {
+      await _exportHiker(entry);
     } else if (action == 'uninstall') {
       await _confirmUninstallHiker(entry);
     }
@@ -574,6 +612,37 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           ? '口令已复制，也已打开系统分享'
           : '海阔口令已复制，粘贴给朋友就能导入',
     );
+  }
+
+  /// 导出单条规则文件（2026-12-07 用户令：要官方那种导出）。
+  /// 调用方负责写文件 + 调系统分享，这里只负责把结果如实说出来。
+  Future<void> _exportHiker(SiteGridEntry entry) async {
+    final handler = widget.onExportHiker;
+    if (handler == null) return;
+    final message = await handler(entry);
+    if (!mounted) return;
+    _snackHere(message ?? '导出失败，这条规则读不出来了');
+  }
+
+  /// 批量导出：只导海阔站（导入站的规则文件在站源管理里各自有导出），
+  /// 一个都没选海阔站时直接说清楚，不做空转。
+  Future<void> _runBatchExport() async {
+    if (_batchBusy) return;
+    final handler = widget.onExportHikerBatch;
+    if (handler == null) return;
+    final targets = [
+      for (final entry in _entries)
+        if (_batchSelected.contains(entry.id) && _canHikerMenu(entry)) entry,
+    ];
+    if (targets.isEmpty) {
+      _snackHere('选中的里没有海阔小程序规则，勾几个再导');
+      return;
+    }
+    setState(() => _batchBusy = true);
+    final message = await handler(targets);
+    if (!mounted) return;
+    setState(() => _batchBusy = false);
+    _snackHere(message ?? '导出失败，再试一次');
   }
 
   /// 卸载确认（口径对齐 [_confirmDelete] 的导入站删除）：确认后
@@ -714,7 +783,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     final parts = <String>[
       if (registry.isNotEmpty) '删除 ${registry.length} 个导入站',
       if (hiker.isNotEmpty) '卸载 ${hiker.length} 个海阔站',
-      if (hidden.isNotEmpty) '隐藏 ${hidden.length} 个内置站（可在「站源管理」恢复）',
+      if (hidden.isNotEmpty) '卸载 ${hidden.length} 个内置站（可在「站源管理」装回）',
     ];
     final confirmed = await showDialog<bool>(
       context: context,
@@ -903,7 +972,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
               if (_batchMode) ...[
                 const SizedBox(height: 8),
                 const Text(
-                  '点站点勾选，底部可一键删除／卸载；内置站只隐藏，可在「站源管理」恢复',
+                  '点站点勾选，底部可一键删除／卸载；内置站卸载后可在「站源管理」装回',
                   style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                 ),
               ] else if (widget.onDeleteSite != null) ...[
@@ -986,6 +1055,19 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             onPressed: _batchBusy ? null : _exitBatchMode,
             child: const Text('取消', style: TextStyle(color: moyiMutedOnDark)),
           ),
+          if (widget.onExportHikerBatch != null) ...[
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              key: const ValueKey('site-grid-batch-export'),
+              onPressed: count == 0 || _batchBusy ? null : _runBatchExport,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: moyiCyan,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+              icon: const Icon(Icons.file_download_outlined, size: 18),
+              label: const Text('导出'),
+            ),
+          ],
           const SizedBox(width: 6),
           FilledButton.icon(
             key: const ValueKey('site-grid-batch-delete'),

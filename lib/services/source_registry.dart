@@ -20,6 +20,7 @@ import 'm3u_export_db.dart';
 import 'site_health_tracking_client.dart';
 import 'site_identity.dart';
 import 'import_failure_record.dart';
+import 'builtin_site_modules.dart';
 import 'site_library.dart';
 import 'sql_text_stream.dart' show importFailureZh;
 import 'zakatv_builtin.dart';
@@ -791,15 +792,40 @@ class SourceRegistry {
     } catch (_) {}
   }
 
-  bool isBuiltinEnabled(String siteId) => !_disabledBuiltin.contains(siteId);
+  /// 内置站是否可用：既没被关掉，也没被「卸载模块」。
+  ///
+  /// 2026-12-07 用户令后，内置站是随包模块（清单见
+  /// `assets/builtin_sites/modules.json`）：关开关 = 卸载，站表里消失、
+  /// 不可播；装回来 = 清卸载记录、按清单原样恢复。
+  bool isBuiltinEnabled(String siteId) =>
+      !_disabledBuiltin.contains(siteId) &&
+      !BuiltinSiteModules.isUninstalled(siteId);
 
   Future<void> setBuiltinEnabled(String siteId, bool enabled) async {
     await load();
     if (enabled) {
       _disabledBuiltin.remove(siteId);
+      await BuiltinSiteModules.install(siteId);
     } else {
       _disabledBuiltin.add(siteId);
+      await BuiltinSiteModules.uninstall(siteId);
     }
+    await _persist();
+  }
+
+  /// 只卸载模块、不动「关掉」标志（站点列表长按卸载走这里，语义更直）。
+  Future<void> uninstallBuiltinSite(String siteId) async {
+    await load();
+    _disabledBuiltin.add(siteId);
+    await BuiltinSiteModules.uninstall(siteId);
+    await _persist();
+  }
+
+  /// 装回一个已卸载的内置站模块。
+  Future<void> installBuiltinSite(String siteId) async {
+    await load();
+    _disabledBuiltin.remove(siteId);
+    await BuiltinSiteModules.install(siteId);
     await _persist();
   }
 
@@ -905,6 +931,9 @@ class SourceRegistry {
     return out;
   }
 
+  /// 内置站条目（站源管理用）：含**已卸载**的模块——卸载后行不能消失，
+  /// 否则用户没有地方把它装回来。已卸载的行 `enabled == false`，
+  /// 打开开关即安装。
   List<SourceEntry> builtinEntries() => [
     for (final site in dramaSites)
       SourceEntry(
@@ -913,6 +942,14 @@ class SourceRegistry {
         kind: SourceKind.builtinDrama,
         enabled: isBuiltinEnabled(site.id),
       ),
+    for (final module in BuiltinSiteModules.all)
+      if (BuiltinSiteModules.isUninstalled(module.id))
+        SourceEntry(
+          id: module.id,
+          name: module.name,
+          kind: SourceKind.builtinDrama,
+          enabled: false,
+        ),
   ];
 
   SourceEntry? customById(String id) {

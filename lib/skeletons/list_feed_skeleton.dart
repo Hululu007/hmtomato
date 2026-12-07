@@ -46,6 +46,10 @@ class ListFeedHomeSkeleton extends HomeSkeleton {
                 onSelect: data.onSelectCategory,
                 onOpenMore: data.onOpenCategoryPage,
               ),
+            SkeletonZoneBar(
+              onTap: data.onOpenSourcePicker,
+              siteLabel: data.sourceLabel,
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: Row(

@@ -106,6 +106,7 @@ class SeriesDetailPage extends StatefulWidget {
     this.contentLoader,
     this.relatedLoader,
     this.homeRelatedLoader,
+    this.worksLoader,
     this.seasonsLoader,
     this.onSeasonTap,
     this.onOpenRelatedFilm,
@@ -207,6 +208,10 @@ class SeriesDetailPage extends StatefulWidget {
   /// 推荐视频区已展示的条目与当前这部。为空时不画相关推荐区。
   final Future<List<DramaSiteItem>> Function(String seriesId)?
   homeRelatedLoader;
+
+  /// 详情页「作品」区（REPORT_V4 方案 A）：海阔女优页那种一次给几十张
+  /// 作品卡、以前被整条丢弃的站，从这里全量取；空 / 失败整块不画。
+  final Future<List<DramaSiteItem>> Function(String seriesId)? worksLoader;
 
   /// 红果专属（运维三件批件三）：「全部季」聚合加载器（官方相关
   /// 作品 + 标题词干聚合）。只有红果入口传；为空时不画全部季区。
@@ -316,6 +321,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   List<DramaSiteItem> _relatedItems = const [];
   bool _relatedDone = false;
   bool _relatedStarted = false;
+
+  /// 详情页「作品」区：全量（不设 12 张上限），点卡进作品详情页。
+  List<DramaSiteItem> _worksItems = const [];
+  bool _worksDone = false;
+  bool _worksStarted = false;
 
   /// 推荐区卡片列宽档：与魔蚁详情页同一档（列宽 150→85；390 宽手机
   /// 4 列、单卡约 82 宽，原横排卡 120 宽）。两块推荐区共用。
@@ -453,6 +463,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     }
     _loadCodeMeta();
     _loadRecommended();
+    unawaited(_loadWorks());
   }
 
   /// 影视区头区演员行：站详情回来后按番号查三站元数据 + who's 索引
@@ -757,6 +768,24 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _relatedDone = true);
+    }
+  }
+
+  /// 详情页「作品」区：只拉一次，失败整块不画。与推荐区互不阻塞。
+  Future<void> _loadWorks() async {
+    final loader = widget.worksLoader;
+    if (loader == null || _worksStarted) return;
+    _worksStarted = true;
+    try {
+      final items = await _request(() => loader(widget.seriesId));
+      if (!mounted) return;
+      setState(() {
+        _worksItems = items;
+        _worksDone = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _worksDone = true);
     }
   }
 
@@ -1193,6 +1222,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                           SliverToBoxAdapter(child: _filmMoyiDetail()),
                           SliverToBoxAdapter(child: _filmSeasonsSection()),
                           SliverToBoxAdapter(child: _filmStillsSection()),
+                          SliverToBoxAdapter(child: _filmWorksSection()),
                           SliverToBoxAdapter(child: _filmRecommendedSection()),
                           SliverToBoxAdapter(child: _filmRelatedSection()),
                         ] else ...[
@@ -2269,6 +2299,20 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     );
   }
 
+  /// 详情页「作品」区：女优页那种一次几十张的作品卡，海报网格全量画，
+  /// 点卡进作品自己的详情页再播（REPORT_V4 方案 A）。
+  Widget _filmWorksSection() {
+    if (!_worksDone || _worksItems.isEmpty) {
+      return const SizedBox.shrink(key: ValueKey('series-detail-works-section'));
+    }
+    return _recommendGrid(
+      sectionKey: 'series-detail-works-section',
+      cardPrefix: 'film-works-card',
+      title: '作品',
+      items: _worksItems,
+    );
+  }
+
   /// 推荐区小卡片网格（两块推荐区共用，魔蚁 `_recommendedSection` /
   /// `_relatedSection` 同一套列宽档）：列宽档 150→85，390 宽手机 4 列、
   /// 单卡约 82 宽（原横排卡 120 宽）；卡片是影视网格的 HomeMediaCard
@@ -2316,6 +2360,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                       badge: '',
                       ep: item.remark,
                       kind: 'film',
+                      coverHeaders: item.picHeaders,
                     ),
                     coverWidth: tileWidth,
                     onTap: () => _openRelatedFilm(item),

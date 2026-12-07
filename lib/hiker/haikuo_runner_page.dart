@@ -2618,6 +2618,117 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
     await response.close();
   }
 
+  /// /__webrule：executeWebRule / ewr。POST JSON {url, headers,
+  /// timeout, interval, rule}，回 {value}。
+  ///
+  /// 官方 ewr 的语义是「在真 WebView 里反复执行这段规则，非空即返回」，
+  /// 规则拿它过盾、取动态 Cookie、跑页面里的加密函数。以前我们只实现了
+  /// 取整页 HTML 的 fcbw，规则写 ewr 会直接报 ReferenceError。
+  Future<void> _handleWebRule(HttpRequest request) async {
+    final response = request.response;
+    response.headers.contentType = ContentType.json;
+    String value = '';
+    try {
+      final bytes = await request.fold<BytesBuilder>(
+        BytesBuilder(copy: false),
+        (builder, chunk) => builder..add(chunk),
+      );
+      final payload = jsonDecode(utf8.decode(bytes.takeBytes()));
+      if (payload is Map) {
+        value = await _execRuleByWebView(payload);
+      }
+    } catch (_) {
+      value = '';
+    }
+    response.write(jsonEncode({'value': value}));
+    await response.close();
+  }
+
+  /// 隐藏 WebView 执行规则：加载页面 → 每隔 interval 执行一次 rule →
+  /// 首次拿到非空结果即返回；超时回空串。
+  ///
+  /// 与 [_fetchHtmlByWebView] 共用同一条隐藏 WebView 槽位（同一时间只跑
+  /// 一个），所以规则里连写几个 ewr 不会互相踩。
+  Future<String> _execRuleByWebView(Map payload) async {
+    final url = '${payload['url'] ?? ''}';
+    if (!url.startsWith('http://') && !url.startsWith('https://')) return '';
+    final rule = '${payload['rule'] ?? ''}';
+    if (rule.isEmpty) return '';
+    if (!mounted) return '';
+    final timeoutMs = (payload['timeout'] as num?)?.toInt() ?? 30000;
+    final timeout = Duration(milliseconds: timeoutMs.clamp(1000, 120000));
+    final intervalMs = (payload['interval'] as num?)?.toInt() ?? 300;
+    final interval = Duration(milliseconds: intervalMs.clamp(100, 3000));
+    final headers = <String, String>{};
+    final rawHeaders = payload['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((key, value) {
+        headers['$key'] = '$value';
+      });
+    }
+    final splitUa = haikuoSplitUserAgent(headers);
+    final pageUa = splitUa.userAgent;
+    final loadHeaders = splitUa.headers;
+    final loaded = Completer<void>();
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFF120B20))
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (!loaded.isCompleted) loaded.complete();
+          },
+        ),
+      );
+    if (!mounted) return '';
+    setState(() => _webviewFetchController = controller);
+    // 规则表达式编码一次，循环里复用；函数源码会被当函数调用。
+    final encodedRule = jsonEncode(rule);
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (pageUa.isNotEmpty) {
+        await controller.setUserAgent(pageUa);
+      }
+      await controller.loadRequest(Uri.parse(url), headers: loadHeaders);
+      final deadline = DateTime.now().add(timeout);
+      while (DateTime.now().isBefore(deadline)) {
+        try {
+          final pad = haikuoBridgePadScript(await _pageCookiesFor(url));
+          final script =
+              '(function(){try{$pad}catch(e){}'
+              'try{var __f=(0,eval)($encodedRule);'
+              'var __r=(typeof __f==="function")?__f():__f;'
+              'if(__r===null||__r===undefined||__r===false||__r==="")return "";'
+              'return JSON.stringify({v:String(__r)});}catch(e){return "";}})()';
+          final raw = await controller.runJavaScriptReturningResult(script);
+          await _drainBridgeWriteFiles(controller);
+          final text = _sniffResultText(raw);
+          if (text.isNotEmpty) {
+            final decoded = jsonDecode(text);
+            if (decoded is Map) {
+              final v = '${decoded['v'] ?? ''}';
+              if (v.isNotEmpty) return v;
+            }
+          }
+        } catch (_) {
+          // 页面还没就绪，下一拍再试
+        }
+        await Future<void>.delayed(interval);
+      }
+      return '';
+    } catch (_) {
+      return '';
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (identical(_webviewFetchController, controller)) {
+            _webviewFetchController = null;
+          }
+        });
+      }
+    }
+  }
+
   /// 隐藏 WebView 取码：加载页面，checkJs 轮询通过（或无 checkJs
   /// 时加载完成 + 宽限）后取 outerHTML；超时回空。
   Future<String> _fetchHtmlByWebView(Map payload) async {
@@ -3011,6 +3122,10 @@ class _HaikuoRunnerPageState extends State<HaikuoRunnerPage>
       }
       if (request.uri.path == '/__webview') {
         await _handleWebviewFetch(request);
+        return;
+      }
+      if (request.uri.path == '/__webrule') {
+        await _handleWebRule(request);
         return;
       }
       if (request.uri.path == '/__history' ||

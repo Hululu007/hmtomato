@@ -1,0 +1,2724 @@
+{
+  "formatVersion": 1,
+  "updated": "2026-12-07",
+  "note": "内置站点模块清单：站清单/分类/所在区/桥都在这里维护，改完重启即生效；用户可在站点列表里卸载/安装。",
+  "bridges": {
+    "core": "由核心按站点 id 分派（默认）",
+    "maccms": "苹果CMS接口站，params.base 填接口基址",
+    "coreOnly": "只走核心路由（params.siteId 可覆盖）",
+    "coreFallback": "核心优先，失败回落 Dart 实现（params.fallback 指定）"
+  },
+  "sites": [
+    {
+      "id": "original",
+      "name": "番茄短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        },
+        {
+          "id": "recommend",
+          "name": "推荐"
+        },
+        {
+          "id": "watch",
+          "name": "看剧"
+        },
+        {
+          "id": "manju",
+          "name": "漫剧"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "hongguo",
+      "name": "红果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        },
+        {
+          "id": "real-drama",
+          "name": "真人剧"
+        },
+        {
+          "id": "comic-drama",
+          "name": "漫剧"
+        },
+        {
+          "id": "ai-drama",
+          "name": "AI剧"
+        },
+        {
+          "id": "comic",
+          "name": "动漫"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "hgtv",
+      "name": "HGTV",
+      "categories": [
+        {
+          "id": "home",
+          "name": "首页推荐"
+        },
+        {
+          "id": "real",
+          "name": "真人剧"
+        },
+        {
+          "id": "comic",
+          "name": "漫剧"
+        },
+        {
+          "id": "ai",
+          "name": "AI剧"
+        },
+        {
+          "id": "latest",
+          "name": "最新上架"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "hgtvmirror",
+      "name": "红果镜像",
+      "categories": [
+        {
+          "id": "real-drama",
+          "name": "真人剧"
+        },
+        {
+          "id": "comic-drama",
+          "name": "漫剧"
+        },
+        {
+          "id": "ai-drama",
+          "name": "AI剧"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "huangdou",
+      "name": "黄豆",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "huangju",
+      "name": "剧果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "yeguo",
+      "name": "野果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "yaguo",
+      "name": "芽果",
+      "categories": [
+        {
+          "id": "1",
+          "name": "剧场"
+        },
+        {
+          "id": "9",
+          "name": "榜单"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "maoguo",
+      "name": "猫果",
+      "categories": [
+        {
+          "id": "0",
+          "name": "推荐"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "fanguo",
+      "name": "饭果",
+      "categories": [
+        {
+          "id": "都市",
+          "name": "都市"
+        },
+        {
+          "id": "甜宠",
+          "name": "甜宠"
+        },
+        {
+          "id": "逆袭",
+          "name": "逆袭"
+        },
+        {
+          "id": "战神",
+          "name": "战神"
+        },
+        {
+          "id": "古装",
+          "name": "古装"
+        },
+        {
+          "id": "穿越",
+          "name": "穿越"
+        },
+        {
+          "id": "萌宝",
+          "name": "萌宝"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "guanguo",
+      "name": "观果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "heguo",
+      "name": "河果",
+      "categories": [
+        {
+          "id": "462",
+          "name": "甜宠"
+        },
+        {
+          "id": "1102",
+          "name": "古装仙侠"
+        },
+        {
+          "id": "1145",
+          "name": "现代言情"
+        },
+        {
+          "id": "1170",
+          "name": "青春"
+        },
+        {
+          "id": "585",
+          "name": "豪门恩怨"
+        },
+        {
+          "id": "417-464",
+          "name": "逆袭"
+        },
+        {
+          "id": "439-465",
+          "name": "重生"
+        },
+        {
+          "id": "1159",
+          "name": "系统"
+        },
+        {
+          "id": "1147",
+          "name": "总裁"
+        },
+        {
+          "id": "943",
+          "name": "职场商战"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "xingguo",
+      "name": "星果",
+      "categories": [
+        {
+          "id": "1287",
+          "name": "推荐一"
+        },
+        {
+          "id": "1288",
+          "name": "推荐二"
+        },
+        {
+          "id": "1289",
+          "name": "推荐三"
+        },
+        {
+          "id": "1290",
+          "name": "推荐四"
+        },
+        {
+          "id": "1291",
+          "name": "推荐五"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "huaguo",
+      "name": "花果",
+      "categories": [
+        {
+          "id": "27",
+          "name": "短剧"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "niuguo",
+      "name": "牛果",
+      "categories": [
+        {
+          "id": "1",
+          "name": "短剧"
+        },
+        {
+          "id": "2",
+          "name": "电影"
+        },
+        {
+          "id": "3",
+          "name": "电视剧"
+        },
+        {
+          "id": "4",
+          "name": "动漫"
+        },
+        {
+          "id": "5",
+          "name": "综艺"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "wangguo",
+      "name": "网果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "faguo",
+      "name": "发果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "wuguo",
+      "name": "伍果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "huangdou_yh",
+      "name": "黄豆短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "mjv011",
+      "name": "🔞mjv011",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "huangguo",
+      "name": "🔞黄果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hl365",
+      "name": "🔞黑料不打烊",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "sex8",
+      "name": "🔞Sex8",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgdjv",
+      "name": "🔞黄果短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "km2",
+      "name": "🔞新快猫",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "cucumber",
+      "name": "🔞黄瓜视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "haijiao",
+      "name": "🔞海角社区",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "md",
+      "name": "🔞麻豆",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "utube",
+      "name": "🔞Utube",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "av91",
+      "name": "🔞av91",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "lxs",
+      "name": "🔞撸先生",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javrate",
+      "name": "🔞鉴黄师",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xszav",
+      "name": "🔞XSZAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "txfans",
+      "name": "🔞糖心Fans",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "juyin",
+      "name": "🔞巨婴云播",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "99jj",
+      "name": "🔞久久热",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dayday",
+      "name": "🔞天天A片",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dsav",
+      "name": "🔞DSAV影视",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "kuaihuo",
+      "name": "🔞快活影院",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jack20",
+      "name": "🔞後宮電影院",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "gqck",
+      "name": "🔞高清仓库",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "wuyetv",
+      "name": "🔞午夜TV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hjw",
+      "name": "🔞海角网",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pigav",
+      "name": "🔞PIGAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "sihucdn",
+      "name": "🔞四虎·免盾CDN",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "sihu",
+      "name": "🔞四虎·4hu",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xx9",
+      "name": "🔞XX9",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "69vj",
+      "name": "🔞69VJ",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avcnn",
+      "name": "🔞AVCNN",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javhd",
+      "name": "🔞JAVHD",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "fq",
+      "name": "🔞番茄视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "wnzs",
+      "name": "🔞万能蜘蛛",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "tudou",
+      "name": "🔞土豆视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xjh5",
+      "name": "🔞香蕉视频H5",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xj2",
+      "name": "🔞香蕉视频免登入",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "missav",
+      "name": "🔞MissAV官方",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hddj",
+      "name": "🔞黄豆短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jm",
+      "name": "🔞JAV目錄",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "getav",
+      "name": "🔞帝皇影视",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hsck",
+      "name": "🔞帝皇影视·黄色仓库②",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "123av",
+      "name": "🔞123AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dsd",
+      "name": "🔞懂色帝",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "lissav",
+      "name": "🔞麻豆视频·LissAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xhamster",
+      "name": "🔞xHamster",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "rou",
+      "name": "🔞肉视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pb",
+      "name": "🔞好色TV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "rouav",
+      "name": "🔞rouAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "av18av",
+      "name": "🔞18AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dage",
+      "name": "🔞大哥视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "sporn",
+      "name": "🔞SuperPorn",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "okxxx",
+      "name": "🔞OKXXX",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "591av",
+      "name": "🔞591AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avjoy",
+      "name": "🔞AVJOY",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hanime",
+      "name": "🔞Hanime1",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hbook",
+      "name": "🔞HBook",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jav188",
+      "name": "🔞AV18.Live",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xvideo",
+      "name": "🔞XVIDEOS",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ptt01",
+      "name": "🔞PTT01",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "cporn",
+      "name": "🔞CartoonPorno",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xanimu",
+      "name": "🔞Xanimu",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xx01",
+      "name": "🔞XX01",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "netflav",
+      "name": "🔞Netflav",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "goodav",
+      "name": "🔞正妹AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "av6k",
+      "name": "🔞AV6K",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jav",
+      "name": "🔞J-AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jav777",
+      "name": "🔞JAV777",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "airav",
+      "name": "🔞AirAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "go2av",
+      "name": "🔞GO2AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "mmtv7",
+      "name": "🔞7MMTV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "zggjav",
+      "name": "🔞GGJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avbigplat",
+      "name": "🔞AV大平台",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xhy11",
+      "name": "🔞小黄鸭",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pj5ti",
+      "name": "🔞蜜桃社",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "thdh",
+      "name": "🔞探花短视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hjapp",
+      "name": "🔞海角社区App",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "17rip",
+      "name": "🔞17rip",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javplay",
+      "name": "🔞JavPlay",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javguru",
+      "name": "🔞JavGuru",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "wukong",
+      "name": "🔞悟空传媒",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "chengren91",
+      "name": "🔞91成人",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "badyi",
+      "name": "🔞八度影院",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aiye",
+      "name": "🔞爱液视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "av18avmcg",
+      "name": "🔞18AV主站",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avtoday",
+      "name": "🔞AV Today",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hohoj",
+      "name": "🔞好好J",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jptt",
+      "name": "🔞JPTT禁片天堂",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xojav",
+      "name": "🔞XOJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "px8x",
+      "name": "🔞Px8x",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "tinyav",
+      "name": "🔞TinyAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pachub",
+      "name": "🔞PacHub",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ssis",
+      "name": "🔞ssisJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aisxpc",
+      "name": "🔞Ai小视频┃短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "321av",
+      "name": "🔞321AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "porncgw",
+      "name": "🔞Porn吃瓜网",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xlook",
+      "name": "🔞XLook中文大全",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgdj",
+      "name": "🔞黄果短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgdj58",
+      "name": "🔞黄果短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "huai",
+      "name": "🔞欢爱",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "huangguotv",
+      "name": "🔞黄果TV短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgtvim",
+      "name": "🔞黄果短剧HGTV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javmap",
+      "name": "🔞JAVMAP",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "madao",
+      "name": "🔞麻豆傳媒",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "chinax",
+      "name": "🔞中国X站",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "chinaxjx",
+      "name": "🔞中国X站精选",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "swagr",
+      "name": "🔞SWAG资源合集",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "tanhua91",
+      "name": "🔞九色",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "theporny",
+      "name": "🔞thePorny",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aimove",
+      "name": "🔞新黄果短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "henhenlu",
+      "name": "🔞狠狠撸",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pandatv",
+      "name": "🔞PANDATV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "mianfeiai",
+      "name": "🔞免费AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avyanjiuyuan",
+      "name": "🔞AV研究院",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xingkongfuli",
+      "name": "🔞星空福利视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ai2026",
+      "name": "🔞2026短剧AI",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dj91",
+      "name": "🔞91短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "toptv",
+      "name": "🔞TOPTV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jin18",
+      "name": "🔞18禁乐园",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "klxq",
+      "name": "🔞快乐星球",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "taose",
+      "name": "🔞AI成人短剧1",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hongyan",
+      "name": "🔞红颜AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "naihenda",
+      "name": "🔞奶很大",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "haijiao4k",
+      "name": "🔞海角社区4K",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "uudj",
+      "name": "🔞UU短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "madou",
+      "name": "🔞2048成人短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dj69",
+      "name": "🔞69短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ywmm",
+      "name": "🔞高清开苞处女",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "luoliai",
+      "name": "🔞萝莉AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "shaofu",
+      "name": "🔞少妇·短剧AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgai",
+      "name": "🔞黄瓜AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "danai",
+      "name": "🔞大奶Ai短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "yunmeng",
+      "name": "🔞云梦在线",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javzw",
+      "name": "🔞Jav中文",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hduanju",
+      "name": "🔞H-短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "rscg91",
+      "name": "🔞91人兽吃瓜",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aidj",
+      "name": "🔞AI短剧AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "mose365",
+      "name": "🔞魔色365",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "yiren",
+      "name": "🔞伊人AV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "zwdj",
+      "name": "🔞中文短剧网",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hongxing",
+      "name": "🔞红杏",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "shunvwang",
+      "name": "🔞熟女网",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "heitaoduanju",
+      "name": "🔞黑桃短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "dingjiaseku",
+      "name": "🔞顶级AI色库",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aiduanju",
+      "name": "🔞AI短剧网",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "fuchou",
+      "name": "🔞妇愁者联盟",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "shunvqu",
+      "name": "🔞熟女群",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "huangguazy",
+      "name": "🔞黄瓜资源",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "zwwm",
+      "name": "🔞中文无码",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgaidj",
+      "name": "🔞黄果AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jiuse",
+      "name": "🔞九色",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xianxia",
+      "name": "🔞仙侠AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ai4k",
+      "name": "🔞4K.AI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "muzi",
+      "name": "🔞母子视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "guzhuang",
+      "name": "🔞古装AI",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "nvdi",
+      "name": "🔞女帝",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "caoliu",
+      "name": "🔞草榴视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "djwo",
+      "name": "🔞短剧窝",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgkpz",
+      "name": "🔞黄瓜看片",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "huangduanju",
+      "name": "🔞黄.短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jiuseduanju",
+      "name": "🔞九色短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xj",
+      "name": "🔞香蕉视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "duanjuone",
+      "name": "🔞短剧one",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "crdj",
+      "name": "🔞91成人短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javher",
+      "name": "🔞JavHer",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javwine",
+      "name": "🔞JAV.WINE",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "lissavcn",
+      "name": "🔞麻豆视频┃国产区",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "pornhub",
+      "name": "🔞Pornhub",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hongluo",
+      "name": "🔞红裸短剧（成人）",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "ddys",
+      "name": "低端影视",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javgg",
+      "name": "🔞JavGG",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javtiful",
+      "name": "🔞Javtiful",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "jable",
+      "name": "🔞Jable",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "vjav",
+      "name": "🔞VJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "tiktvod",
+      "name": "🔞TikTok成人版",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "topjav",
+      "name": "🔞TopJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "avhwa",
+      "name": "🔞AVHWA",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javdino",
+      "name": "🔞JavDino",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javhdtube",
+      "name": "🔞JAVHDTube",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javmit",
+      "name": "🔞JAVMIT",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "roshy",
+      "name": "🔞Roshy",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "abjav",
+      "name": "🔞ABJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "herexxx",
+      "name": "🔞HereXXX",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "japanwhores",
+      "name": "🔞Japan Whores",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javfun",
+      "name": "🔞JJavFun",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "koreanporn",
+      "name": "🔞Korean Porn Movie",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "mythav",
+      "name": "🔞MythAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "senzuri",
+      "name": "🔞Senzuri Tube",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "tokyomotion",
+      "name": "🔞TokyoMotion",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "x51",
+      "name": "🔞51X",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "taiav",
+      "name": "🔞TaiAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "rouvideo",
+      "name": "🔞肉视频",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "porna91",
+      "name": "🔞91porna",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "asextv",
+      "name": "🔞A色TV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "kissjav",
+      "name": "🔞KissJAV",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javtsunami",
+      "name": "🔞JAV Tsunami",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "javsiri",
+      "name": "🔞JAVSiri",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "sexkbj",
+      "name": "🔞SexKbj",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "wohs",
+      "name": "🔍whos识图┃原生",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "kankux",
+      "name": "🔞看裤X",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aihi",
+      "name": "🔞AIHI短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aipornx",
+      "name": "🔞AiPorn短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "aiyinhang",
+      "name": "🔞AI淫航",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "sexaix",
+      "name": "🔞幻影AI",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "qmdj",
+      "name": "🔞七猫短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "hgdjapp",
+      "name": "🔞黄果短剧App",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "xandaskday",
+      "name": "🔞AI不用钱",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "huangguomanju",
+      "name": "🔞黄果漫剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "youzidj",
+      "name": "🔞柚子短剧",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "drama"
+    },
+    {
+      "id": "youguo",
+      "name": "🔞柚果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "manman",
+      "name": "🔞漫果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "luguo",
+      "name": "🔞露果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "liuguo",
+      "name": "🔞榴果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "liguo",
+      "name": "🔞荔果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    },
+    {
+      "id": "ningguo",
+      "name": "🔞柠果",
+      "categories": [
+        {
+          "id": "all",
+          "name": "全部"
+        }
+      ],
+      "zone": "short"
+    }
+  ]
+}

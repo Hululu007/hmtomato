@@ -145,6 +145,7 @@ class _StoryCoverState extends State<StoryCover> {
     final resolved = resolveCoverUrl(
       widget.item.cover,
       proxyBase: LocalMediaProxy.instance.baseUrl,
+      extraHeaders: widget.item.coverHeaders,
     );
     return CachedNetworkImage(
       // 换 key 强制重建：同一地址失败后不换 key，图片组件不会重新发请求。

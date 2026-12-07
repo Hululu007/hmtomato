@@ -103,6 +103,10 @@ class MagazineHomeSkeleton extends HomeSkeleton {
                 index: data.categoryIndex,
                 onSelect: data.onSelectCategory,
               ),
+            SkeletonZoneBar(
+              onTap: data.onOpenSourcePicker,
+              siteLabel: data.sourceLabel,
+            ),
             if (data.loading && items.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 60),

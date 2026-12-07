@@ -15,7 +15,9 @@ import 'package:flutter/foundation.dart';
 /// - [AppSkeleton.railRows]：泳道流结构 —— 分类条 + 大横幅 + 一条条横滑泳道；
 /// - [AppSkeleton.magazine]：杂志墙结构 —— 大字刊头 + 头条大卡 + 双列错落墙；
 /// - [AppSkeleton.listFeed]：竖列清单结构 —— 一行一条，左大图右信息，
-///   扫读最快，适合找具体的某一部。
+///   扫读最快，适合找具体的某一部；
+/// - [AppSkeleton.gridDense]：密排宫格结构 —— 焦点横条 + 5 列密集海报，
+///   一屏塞满，适合先扫一批再挑。
 ///
 /// 新增一套骨架的步骤：这里加一个枚举值、在 `lib/skeletons/` 里实现
 /// 对应的骨架类并注册进注册表，页面侧不用改。
@@ -24,7 +26,9 @@ enum AppSkeleton {
   heroWall,
   railRows,
   magazine,
-  listFeed;
+  listFeed,
+  koreplay,
+  gridDense;
 
   /// 这一套是否由页面自己原有代码绘制（自带结构）。
   bool get isBuiltin => this == AppSkeleton.classic;
@@ -48,6 +52,10 @@ AppSkeleton appSkeletonFromName(String? name) {
       return AppSkeleton.magazine;
     case 'listFeed':
       return AppSkeleton.listFeed;
+    case 'koreplay':
+      return AppSkeleton.koreplay;
+    case 'gridDense':
+      return AppSkeleton.gridDense;
     default:
       return AppSkeleton.classic;
   }
@@ -58,6 +66,8 @@ String appSkeletonName(AppSkeleton skeleton) => switch (skeleton) {
   AppSkeleton.railRows => 'railRows',
   AppSkeleton.magazine => 'magazine',
   AppSkeleton.listFeed => 'listFeed',
+  AppSkeleton.koreplay => 'koreplay',
+  AppSkeleton.gridDense => 'gridDense',
   AppSkeleton.classic => 'classic',
 };
 
@@ -66,6 +76,8 @@ String appSkeletonLabel(AppSkeleton skeleton) => switch (skeleton) {
   AppSkeleton.railRows => '泳道流',
   AppSkeleton.magazine => '杂志墙',
   AppSkeleton.listFeed => '竖列清单',
+  AppSkeleton.koreplay => 'Koreplay 大卡片',
+  AppSkeleton.gridDense => '密排宫格',
   AppSkeleton.classic => '自带结构',
 };
 
@@ -75,6 +87,10 @@ String appSkeletonDescription(AppSkeleton skeleton) => switch (skeleton) {
   AppSkeleton.heroWall =>
     '整幅大横幅 → 分类胶囊 → 三列海报墙，顶栏走文字分类条，底栏只留图标',
   AppSkeleton.listFeed => '一行一条：左边大封面、右边标题与标签，扫读最快',
+  AppSkeleton.koreplay =>
+    '大标题 + 分类胶囊 + 双列大卡：圆角 20、留白多、标题两行，一屏信息量最少',
+  AppSkeleton.gridDense =>
+    '顶栏 + 焦点横条 + 5 列密集海报墙：一屏二三十部，扫一眼就能挑',
   AppSkeleton.classic => '历史界面：品牌行 + 分类条 + 卡片网格（原样不动）',
 };
 

@@ -57,6 +57,7 @@ import 'services/drama_download_store.dart';
 import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
 import 'services/connectivity_status.dart';
+import 'services/builtin_site_modules.dart';
 import 'services/home_feed_cache.dart';
 import 'services/hongguo_identity.dart';
 import 'services/hongguo_route_sync.dart';
@@ -181,6 +182,12 @@ Future<void> _initializeLocalData() async {
       AppLog.w('startup', '可选本地数据初始化失败，已跳过', error: error, stack: stack);
     }
   }
+
+  // 内置站点模块清单（`assets/builtin_sites/modules.json`）：内置站表、分类、
+  // 所在区、走哪条桥全在清单里（2026-12-07 用户令：站点从核心摘出来，
+  // 可卸载 / 可安装）。必须在任何页面读 `dramaSites` 之前装好——读不到时
+  // 模块层回空表，`drama_sites.dart` 用极小兜底表顶上，不挡启动。
+  await BuiltinSiteModules.load();
 
   await Future.wait<void>([
     LibraryStore.instance.init(),
@@ -1269,9 +1276,18 @@ class _RootShellState extends State<RootShell>
 
       // 皮肤决定「深色 chrome」的色系：仙侠沿用魔蚁深紫 #1A0F3C；霓虹换成
       // 更冷的近黑紫，配玫红细线，与仙侠的紫金气质一眼区分开。
-      final neonSkin = skinNotifier.value == AppSkin.neon;
-      final chromeFill = neonSkin ? const Color(0xFF141021) : moyiSheetFill;
-      final navFill = neonSkin ? const Color(0xFF110C1D) : moyiSheetFill;
+      // 仙侠沿用魔蚁深紫；霓虹近黑紫；Koreplay 用中性近黑灰。
+      final skin = skinNotifier.value;
+      final chromeFill = switch (skin) {
+        AppSkin.neon => const Color(0xFF141021),
+        AppSkin.koreplay => const Color(0xFF17181D),
+        AppSkin.xianxia => moyiSheetFill,
+      };
+      final navFill = switch (skin) {
+        AppSkin.neon => const Color(0xFF110C1D),
+        AppSkin.koreplay => const Color(0xFF131418),
+        AppSkin.xianxia => moyiSheetFill,
+      };
 
       // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
       final navEditBar = Container(

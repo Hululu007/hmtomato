@@ -8941,6 +8941,40 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     } catch (e) { return ''; }
   }
 
+  // 官方 executeWebRule / ewr：在真 WebView 里反复执行一段规则，非空即回。
+  // 两种形态：
+  // - url 为空：规则就活在本页 WebView 里（宿主就是在 WebView 跑的），
+  //   直接就地求值，不绕一圈；
+  // - url 有值：POST /__webrule，Dart 侧开隐藏 WebView 加载该页、按 interval
+  //   反复执行规则，拿到第一个非空结果回传。与 fetchCodeByWebView 共用同一条
+  //   隐藏 WebView 车道（同一时间只跑一个）。
+  function executeWebRule(url, rule, options) {
+    var opt = options || {};
+    var expr = typeof rule === 'function' ? fnSource(rule) : String(rule == null ? '' : rule);
+    var target = String(url == null ? '' : url);
+    if (!target) {
+      try {
+        var v = evalJsValue(expr, '');
+        return v === undefined || v === null ? '' : v;
+      } catch (e) { return ''; }
+    }
+    var payload = {
+      url: target,
+      headers: opt.headers || {},
+      timeout: opt.timeout || 30000,
+      interval: opt.interval || 300,
+      rule: expr
+    };
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', window.location.origin + '/__webrule', false);
+      xhr.send(JSON.stringify(payload));
+      if (xhr.status !== 200) return '';
+      var parsed = JSON.parse(xhr.responseText || '{}');
+      return parsed && parsed.value != null ? String(parsed.value) : '';
+    } catch (e) { return ''; }
+  }
+
   // ---------- 本地代理服务（startProxyServer） ----------
   var proxyServers = {};
   var proxyServerSeq = 0;
@@ -9571,7 +9605,8 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     downloadFile: downloadFile, saveImage: saveImage, convertBase64Image: convertBase64Image,
     fixM3u8: fixM3u8, cacheM3u8: cacheM3u8, batchCacheM3u8: batchCacheM3u8, bcm: batchCacheM3u8,
     clearM3u8Ad: clearM3u8Ad, clearM3u8AdLazy: clearM3u8AdLazy,
-    fetchCodeByWebView: fetchCodeByWebView,
+    fetchCodeByWebView: fetchCodeByWebView, fcbw: fetchCodeByWebView,
+    executeWebRule: executeWebRule, ewr: executeWebRule,
     startProxyServer: startProxyServer,
     registerTask: registerTask, unRegisterTask: unRegisterTask,
     getIP: getIP, getAppVersion: getAppVersion, getRuleCount: getRuleCount,

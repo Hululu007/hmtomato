@@ -674,6 +674,9 @@ class _HomePageState extends ConsumerState<HomePage> {
       enableHikerInPluginZone: true,
       onUninstallHiker: (entry) => uninstallHikerSite(entry.id),
       onShareHiker: (entry) => hikerShareCodeForSite(entry.id),
+      onExportHiker: (entry) => exportHikerRuleFile(entry.id),
+      onExportHikerBatch: (entries) =>
+          exportHikerRulesZip([for (final entry in entries) entry.id]),
       onDeleteSite: deleteSiteGridEntry,
       onImport: _importSitesThenReopenFilmList,
       // 站点透视（C1）：片库 / 影视 / 短剧选站弹窗启用站内封面。
@@ -960,7 +963,69 @@ class _HomePageState extends ConsumerState<HomePage> {
       onOpenSearch: _openSearch,
       onOpenCategoryPage: _openCategory,
       onOpenRanks: _openRanks,
+      onOpenSourcePicker: _openCurrentZoneSourcePicker,
+      sourceLabel: _currentZoneSourceLabel,
     );
+  }
+
+  /// 骨架版首页的「站点」入口（2026-12-07 用户令）：按当前分类落到对应
+  /// 区的站点列表——影视走影视站表、短剧走短剧站表、小说/听书/漫画走
+  /// 各自阅读区源表；推荐/漫剧/网盘这些没有独立源表的档，退到影视站表
+  /// （与自带结构点头像同一把选择）。
+  Future<void> _openCurrentZoneSourcePicker() async {
+    switch (_currentZoneKind()) {
+      case _ZoneKind.shortDrama:
+        return _openSiteList();
+      case _ZoneKind.novel:
+        return _openReadingSiteList(ReadingZone.novel);
+      case _ZoneKind.audio:
+        return _openReadingSiteList(ReadingZone.audio);
+      case _ZoneKind.comic:
+        return _openReadingSiteList(ReadingZone.comic);
+      case _ZoneKind.film:
+        return _openFilmSiteList();
+    }
+  }
+
+  /// 当前分类属于哪个取数区。按 label 判、不按下标，分类增减不影响。
+  _ZoneKind _currentZoneKind() {
+    final state = ref.read(homeProvider);
+    final categories = _categoriesOf(state);
+    final index = state.tabIndex;
+    final label = index >= 0 && index < categories.length
+        ? categories[index].label
+        : '';
+    return switch (label) {
+      '短剧' => _ZoneKind.shortDrama,
+      '小说' => _ZoneKind.novel,
+      '听书' => _ZoneKind.audio,
+      '漫画' => _ZoneKind.comic,
+      _ => _ZoneKind.film,
+    };
+  }
+
+  /// 骨架「站点」条上显示的当前源名。没选过 / 多源合并时回空串（条上
+  /// 只写「站点 · 切换」，不硬编一个假名字）。
+  String get _currentZoneSourceLabel {
+    final kind = _currentZoneKind();
+    switch (kind) {
+      case _ZoneKind.shortDrama:
+        return dramaSiteById(_dramaSiteId).name;
+      case _ZoneKind.novel:
+      case _ZoneKind.audio:
+      case _ZoneKind.comic:
+        final zone = switch (kind) {
+          _ZoneKind.novel => ReadingZone.novel,
+          _ZoneKind.audio => ReadingZone.audio,
+          _ => ReadingZone.comic,
+        };
+        final id = _readingSiteIdOf(zone);
+        if (id == null) return '多源合并';
+        return SourceRegistry.instance.customById(id)?.name ??
+            dramaSiteById(id).name;
+      case _ZoneKind.film:
+        return _filmSiteName ?? '';
+    }
   }
 
   Future<void> _refresh() =>
@@ -2333,3 +2398,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     await openBookDetail(context, item, entry: BookOpenEntry.shelf);
   }
 }
+
+/// 首页各分类落到哪个取数区（只给骨架的「站点」入口判路用）。
+enum _ZoneKind { film, shortDrama, novel, audio, comic }

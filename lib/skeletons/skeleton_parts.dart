@@ -106,6 +106,7 @@ class SkeletonCover extends StatelessWidget {
     final resolved = resolveCoverUrl(
       item.cover,
       proxyBase: LocalMediaProxy.instance.baseUrl,
+      extraHeaders: item.coverHeaders,
     );
     return CachedNetworkImage(
       cacheManager: PosterCache.instance,
@@ -391,6 +392,91 @@ class SkeletonAction {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+}
+
+/// 站点条：一行小胶囊，左边是「站点」图标 + 当前这一区的站名，右边
+/// 「切换」+ 箭头；整条可点，点了弹站点列表。
+///
+/// 2026-12-07 用户令：上一版换骨架后首页彻底没有切源入口（原来的「切换」
+/// 键被拿去轮骨架了），点哪儿都弹不出站点列表。四套骨架统一挂这一条，
+/// 保证任何结构下都能切源；不自带结构的页面仍走各自原有的头像入口。
+class SkeletonZoneBar extends StatelessWidget {
+  const SkeletonZoneBar({
+    super.key,
+    required this.onTap,
+    this.siteLabel = '',
+  });
+
+  final VoidCallback onTap;
+  final String siteLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = skeletonPalette();
+    final name = siteLabel.trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('skeleton-zone-bar'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+            decoration: BoxDecoration(
+              color: palette.surfaceHigh.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: palette.ink.withValues(alpha: 0.10),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.globe, size: 15, color: palette.accent),
+                const SizedBox(width: 6),
+                Text(
+                  '站点',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: palette.muted,
+                  ),
+                ),
+                if (name.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      name,
+                      key: const ValueKey('skeleton-zone-bar-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.ink,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  '切换',
+                  style: TextStyle(fontSize: 12, color: palette.accent),
+                ),
+                Icon(
+                  LucideIcons.chevron_right,
+                  size: 15,
+                  color: palette.accent,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 整幅大横幅轮播：卡片宽度 ≈ 屏宽 84%，圆角 12，底部渐变压标题 + 分类胶囊，

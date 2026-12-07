@@ -93,6 +93,89 @@ bool _isLoopbackHost(String host) =>
     host == '::1' ||
     host == '[::1]';
 
+
+/// 海阔图片后缀标记：官方 GlideUtil 的图片地址协议（`@Referer=` /
+/// `@User-Agent=` / `@Cookie=` / `@headers={JSON}` / `@js=`），外加
+/// `#originalSize#` 这类旗标。真库里 977 条规则用这套给封面补请求头
+/// （2026-12-07 指南 3.7）。壳里以前只剥 `@headers=` 一种，其余后缀
+/// 原样进图片 URL → 图床 404 或被拒 → 封面空白。
+const _hikerPicSuffixMarkers = <String>[
+  '@headers=',
+  '@Referer=',
+  '@User-Agent=',
+  '@Cookie=',
+  '@js=',
+];
+
+/// 拆海阔图片地址：`base@Referer=…@headers={…}` → 本体 + 请求头表。
+///
+/// - `@headers={JSON}` 里的键值逐项进头表（同键以后出现的为准）；
+/// - `@Referer=` / `@User-Agent=` / `@Cookie=` 进同名头；
+/// - `@js=` 是 Glide 侧字节加工脚本，壳里不执行（如实忽略，地址仍剥干净）；
+/// - `#originalSize#` / `#ignoreImg=true#` 等 `#旗标#` 一并剥掉。
+///
+/// 没有后缀时原样返回，headers 为空表。
+({String url, Map<String, String> headers}) splitHikerPicSuffix(String raw) {
+  var text = raw.trim();
+  if (text.isEmpty) return (url: '', headers: const {});
+  // 图片旗标：只剥不影响取址的那几个。
+  for (final flag in const ['#originalSize#', '#ignoreVideo=true#']) {
+    text = text.replaceAll(flag, '');
+  }
+  if (text.contains('#ignoreImg=true#')) {
+    return (url: '', headers: const {});
+  }
+  final headers = <String, String>{};
+  var first = -1;
+  for (final marker in _hikerPicSuffixMarkers) {
+    final index = text.indexOf(marker);
+    if (index > 0 && (first < 0 || index < first)) first = index;
+  }
+  if (first <= 0) return (url: text, headers: headers);
+  final base = text.substring(0, first);
+  var rest = text.substring(first);
+  while (rest.isNotEmpty) {
+    String? matched;
+    for (final marker in _hikerPicSuffixMarkers) {
+      if (rest.startsWith(marker)) {
+        matched = marker;
+        break;
+      }
+    }
+    if (matched == null) break;
+    rest = rest.substring(matched.length);
+    // 值到下一个标记为止；@js= 吃到结尾（脚本里可能带 @）。
+    var cut = rest.length;
+    if (matched != '@js=') {
+      for (final marker in _hikerPicSuffixMarkers) {
+        final index = rest.indexOf(marker);
+        if (index >= 0 && index < cut) cut = index;
+      }
+    }
+    final value = rest.substring(0, cut).trim();
+    rest = rest.substring(cut);
+    if (value.isEmpty || matched == '@js=') continue;
+    if (matched == '@headers=') {
+      try {
+        final decoded = jsonDecode(value);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final key = '${entry.key}'.trim();
+            final headerValue = '${entry.value}'.trim();
+            if (key.isEmpty || headerValue.isEmpty) continue;
+            headers[key] = headerValue;
+          }
+        }
+      } catch (_) {
+        // 头 JSON 坏了就只剥后缀：宁可少一个头，也别把整段塞进 URL。
+      }
+      continue;
+    }
+    headers[matched.substring(1, matched.length - 1)] = value;
+  }
+  return (url: base, headers: headers);
+}
+
 /// 封面地址统一解析：把蜘蛛给的各种形态都换成图片组件能直接取的地址。
 ///
 /// 之前只有 `127.0.0.1:9978/proxy?p=` 这一种形态会被解包，其余形态
@@ -114,13 +197,25 @@ bool _isLoopbackHost(String host) =>
 ({String url, Map<String, String>? headers}) resolveCoverUrl(
   String raw, {
   String proxyBase = '',
+  Map<String, String>? extraHeaders,
 }) {
-  final trimmed = raw.trim();
+  // 先拆海阔图片后缀（@Referer= / @headers= / @js= / #旗标#）：
+  // 本体去取图，头表随返回交给图片组件；后缀原样留在地址里必 404。
+  final split = splitHikerPicSuffix(raw);
+  final trimmed = split.url;
+  final suffixHeaders = <String, String>{
+    ...?extraHeaders,
+    ...split.headers,
+  };
   if (trimmed.isEmpty) return (url: '', headers: null);
+  Map<String, String>? mergeHeaders(Map<String, String>? base) {
+    if (suffixHeaders.isEmpty) return base;
+    return {...?base, ...suffixHeaders};
+  }
   // proxy://do=py&siteKey=danai&u=...：Uri 会把整个查询串吞进
   // host，字符串处理更稳：去掉前缀后剩下的就是查询串。
   if (trimmed.startsWith('proxy://')) {
-    if (proxyBase.isEmpty) return (url: trimmed, headers: null);
+    if (proxyBase.isEmpty) return (url: trimmed, headers: mergeHeaders(null));
     final query = trimmed.substring('proxy://'.length);
     return (url: '$proxyBase/proxy?$query', headers: null);
   }
@@ -131,29 +226,33 @@ bool _isLoopbackHost(String host) =>
     if (packed != null && packed.isNotEmpty) {
       final unwrapped = unwrapShellProxyUrl(trimmed);
       if (unwrapped != null) {
+        final merged = mergeHeaders(unwrapped.headers);
         if (unwrapped.url.startsWith('http://')) {
           if (proxyBase.isEmpty) {
-            return (url: unwrapped.url, headers: unwrapped.headers);
+            return (url: unwrapped.url, headers: merged);
           }
           return (
             url:
-                '$proxyBase/proxy?p=${packShellProxyPayload(unwrapped.url, referer: unwrapped.headers['Referer'])}',
+                '$proxyBase/proxy?p=${packShellProxyPayload(unwrapped.url, referer: merged?['Referer'])}',
             headers: null,
           );
         }
-        return (url: unwrapped.url, headers: unwrapped.headers);
+        return (url: unwrapped.url, headers: merged);
       }
     }
-    if (proxyBase.isEmpty) return (url: trimmed, headers: null);
+    if (proxyBase.isEmpty) return (url: trimmed, headers: mergeHeaders(null));
     final suffix = uri.hasQuery ? '?${uri.query}' : '';
-    return (url: '$proxyBase${uri.path}$suffix', headers: null);
+    return (url: '$proxyBase${uri.path}$suffix', headers: mergeHeaders(null));
   }
   if (uri.scheme == 'http') {
-    if (proxyBase.isEmpty) return (url: trimmed, headers: null);
+    if (proxyBase.isEmpty) return (url: trimmed, headers: mergeHeaders(null));
+    // 明文图走本地代理取回：代理侧支持 Referer，规则给的头里这一条最
+    // 要紧（图床按来源校验），其它头代理不带（如实记账，不冒充）。
     return (
-      url: '$proxyBase/proxy?p=${packShellProxyPayload(trimmed)}',
+      url:
+          '$proxyBase/proxy?p=${packShellProxyPayload(trimmed, referer: suffixHeaders['Referer'])}',
       headers: null,
     );
   }
-  return (url: trimmed, headers: null);
+  return (url: trimmed, headers: mergeHeaders(null));
 }

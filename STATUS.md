@@ -1014,3 +1014,79 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 指南剩余大项仍未动：3.2 fetch 选项（inputStream 二期）、3.6 文件族、3.7 图片头
   通道（977 条）、3.8 播放器弹幕/歌词/字幕、3.9 clearM3u8Ad、3.10–3.13
   （fetchCodeByWebView / executeWebRule / batchExecute / G13a）。
+
+---
+
+# 2026.12.51：骨架页补站点切换入口（修 12.50 事故）+ Koreplay 骨架/皮肤 + 海阔 fcbw·ewr
+
+## 1. 修 bug：换骨架后弹不出站点列表、也切不了源
+
+事故：12.49/12.50 引入骨架后，骨架版首页那一排图标里的**「切换」被拿去轮骨架**
+（`_cycleSkeleton`），而自带结构点头像弹站点列表那条路在骨架版里根本不存在
+（骨架只拿到了 `items/categories/onOpenItem…` 这些数据回调，没有切源入口）。
+用户看到的就是「点哪儿都弹不出站点列表，也切不了站点」。
+
+修法（四套骨架全覆盖）：
+
+- `HomeSkeletonData` 新增 `onOpenSourcePicker` + `sourceLabel`；
+- `skeleton_parts.dart` 新增 `SkeletonZoneBar`（站点图标 + 当前源名 + 切换）；
+- 泳道流 / 杂志墙 / 竖列清单：分类条下面挂这一条；
+- 大图流：动作行拆成 6 项，新增「站点」（弹站点列表），原来的「切换」改名「换肤」（轮骨架），语义归位；
+- `home_page.dart` 新增 `_openCurrentZoneSourcePicker()` + `_currentZoneSourceLabel`：
+  按当前分类落到对应区——影视→影视站表、短剧→短剧站表、小说/听书/漫画→各自阅读区源表，
+  推荐/漫剧/网盘退到影视站表（与自带结构同一把选择，切完两边互相记得）。
+
+## 2. Koreplay 骨架 + 钻蓝皮肤（源码私有，按公开截图还原结构）
+
+见 `output/Koreplay骨架与主题-提取报告.md`。落地两件：
+
+- 新骨架 `AppSkeleton.koreplay`（`lib/skeletons/koreplay_skeleton.dart`）：
+  大标题 + 分类胶囊 + 站点条 + 双列大卡（圆角 20、3:4 海报、标题两行）；平板 3 列；
+- 新皮肤 `AppSkin.koreplay`「钻蓝 · 磨砂」：`_KoreplayPalette` 深浅两档 + tokens；
+- 顺带把 `home_design.dart` 里几处硬编码霓虹值改走调色板（否则第三套皮肤串色）；
+- **仙侠（默认）逐项等于历史值**，测试钉住。
+
+## 3. 海阔：补官方短名 fcbw / ewr
+
+- `fcbw`：原来只导出 `fetchCodeByWebView`，规则写官方短名 → ReferenceError。现在两名并存。
+- `ewr` / `executeWebRule`：新实现。有 url → POST `/__webrule`，原生开隐藏 WebView 轮询
+  执行规则（默认 300ms），首次非空即返回；无 url → 本页 WebView 就地求值；
+  与 `fcbw` 共用同一条隐藏 WebView 槽位。
+
+## 4. 验证
+
+- 新增 `test/skeleton_zone_and_koreplay_test.dart`（10）：四套骨架都能点出站点、
+  站点名显示/空名不显示空壳、Koreplay 枚举往返、三套皮肤互不相同、仙侠历史值不变。
+- 新增 `test/haikuo_webrule_api_test.dart`（5）：短名导出、长名兼容、实现存在、原生端点存在、轮询条件。
+- `flutter analyze lib`：0 error / 0 warning（395 info，基线 385 info）。
+- 回归：`drama_site_grid_mixed_test`、`app_skin_test` 全过。
+
+## 5. 未验
+
+- 真机没验（沙箱无设备）：骨架页点「站点」弹窗、切源后内容是否即时换、Koreplay 骨架观感。
+- `ewr` 只有单测，没有拿真实带盾站跑过（需要真机 WebView）。
+- 海阔差异清单见 `output/海阔小程序与官方8.83-差异对照.md`，剩余大头：`inputStream`、
+  图片 `@Referer=` 真正带头、`java.*` 可见性、反广告规则。
+
+## 6. 海阔规则的分享与导出（用户插话追加，2026-12-07）
+
+官方那套是三条路，这轮全部对上：
+
+| 能力 | 之前 | 现在 |
+|---|---|---|
+| 分享口令 | 有（`￥home_rule￥` + base64，复制 + 系统分享面板） | 不变 |
+| 单条导出 `.json` | **`HaikuoStore.exportJson` 写了但没有任何 UI 入口**（等于没有） | 站点列表长按海阔站 → 「导出规则文件」：写文件 + 调系统分享 |
+| 多条导出 | 无 | 批量模式底部新增「导出」：选中多条 → 打成一个 zip（一条一个 json + manifest） |
+
+实现：
+
+- 新增 `lib/hiker/haikuo_export.dart`：`writeRuleFile` / `writeRulesZip` / `shareFile`；
+  落在 `<docs>/haikuo_exports/`，文件名安全化 + 时间戳防覆盖；zip 内同名自动加序号；
+- `hiker_sites.dart` 新增 `exportHikerRuleFile` / `exportHikerRulesZip`，
+  返回值是**给用户看的实话**：调起分享才说「已调起系统分享」，否则只报文件路径；
+- `site_grid_dialog.dart`：长按菜单加「导出规则文件」、批量条加「导出」；
+  批量里没选海阔站时直接提示「选中的里没有海阔小程序规则」，不空转；
+- `home_page` / `video_page` 两处选站弹窗都接上。
+
+覆盖说明：导出的 JSON 用规则原始文本（原样不改），原始不是合法 JSON 时才用
+`toJson()` 重建。系统分享走 `share_plus`（pubspec 里本来就有，之前没接）。

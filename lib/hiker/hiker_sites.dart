@@ -8,6 +8,7 @@ import '../services/drama_site_content.dart';
 import '../widgets/site_grid_dialog.dart';
 import 'haikuo_clipboard.dart';
 import 'haikuo_codec.dart';
+import 'haikuo_export.dart';
 import 'haikuo_program.dart';
 import 'haikuo_runner_page.dart';
 import 'haikuo_site_client.dart';
@@ -114,6 +115,49 @@ Future<String?> hikerShareCodeForSite(
   final program = await hikerProgramForSiteId(siteId, store: store);
   if (program == null) return null;
   return HaikuoCodec.buildShareCode(program);
+}
+
+/// 导出单条海阔规则文件（2026-12-07 用户令：要官方那种分享和导出）。
+///
+/// 写 `.json` → 调系统分享面板 → 回一句给用户看的实话：
+/// 面板调起来了说「已导出并调起分享」，调不起来就只说「已导出到哪」，
+/// 绝不把「文件写好了」说成「已经发出去了」。
+Future<String?> exportHikerRuleFile(
+  String siteId, {
+  HaikuoStore? store,
+}) async {
+  final program = await hikerProgramForSiteId(siteId, store: store);
+  if (program == null) return null;
+  final service = const HaikuoExportService();
+  try {
+    final file = await service.writeRuleFile(program);
+    final shared = await service.shareFile(file, title: program.name);
+    return shared
+        ? '已导出「${program.name}」，并调起了系统分享'
+        : '已导出到：${file.path}';
+  } catch (error) {
+    return '导出失败：$error';
+  }
+}
+
+/// 批量导出海阔规则：一个 zip，里面一条一个 `.json`，另附 manifest。
+Future<String?> exportHikerRulesZip(List<String> siteIds) async {
+  final programs = <HaikuoProgram>[];
+  for (final id in siteIds) {
+    final program = await hikerProgramForSiteId(id);
+    if (program != null) programs.add(program);
+  }
+  if (programs.isEmpty) return null;
+  final service = const HaikuoExportService();
+  try {
+    final file = await service.writeRulesZip(programs);
+    final shared = await service.shareFile(file, title: '海阔规则导出');
+    return shared
+        ? '已导出 ${programs.length} 条规则，并调起了系统分享'
+        : '已导出 ${programs.length} 条规则到：${file.path}';
+  } catch (error) {
+    return '导出失败：$error';
+  }
 }
 
 

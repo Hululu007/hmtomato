@@ -96,6 +96,10 @@ class MediaItem {
   /// 见 `models/shuqi_book.dart` 的 `shuqiSourceId`。
   final String source;
 
+  /// 封面加载要带的请求头（海阔规则 `@Referer=` / `@headers=` 那套，
+  /// 977 条规则靠它才拿得到图）。空表 = 不带额外头。
+  final Map<String, String> coverHeaders;
+
   MediaItem({
     required this.id,
     required this.title,
@@ -117,6 +121,7 @@ class MediaItem {
     this.episodeListText = '',
     this.aiGenerated = false,
     this.source = 'fanqie',
+    this.coverHeaders = const {},
   });
 
   /// Copy with selected fields replaced.
@@ -148,6 +153,7 @@ class MediaItem {
     String? episodeListText,
     bool? aiGenerated,
     String? source,
+    Map<String, String>? coverHeaders,
   }) => MediaItem(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -169,6 +175,7 @@ class MediaItem {
     episodeListText: episodeListText ?? this.episodeListText,
     aiGenerated: aiGenerated ?? this.aiGenerated,
     source: source ?? this.source,
+    coverHeaders: coverHeaders ?? this.coverHeaders,
   );
 
   factory MediaItem.fromRaw(Map<String, dynamic> item) {

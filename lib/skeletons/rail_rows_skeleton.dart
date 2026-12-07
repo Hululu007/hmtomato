@@ -79,6 +79,10 @@ class RailRowsHomeSkeleton extends HomeSkeleton {
                       onSelect: data.onSelectCategory,
                       onOpenMore: data.onOpenCategoryPage,
                     ),
+                  SkeletonZoneBar(
+                    onTap: data.onOpenSourcePicker,
+                    siteLabel: data.sourceLabel,
+                  ),
                   if (bannerItems.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4, bottom: 2),

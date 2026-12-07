@@ -281,6 +281,7 @@ Future<AdultMixEntry?> _verifyItem(
         ep: '',
         kind: 'film',
         categories: [site.name],
+        coverHeaders: item.picHeaders,
       ),
       siteId: site.id,
       siteItem: item,

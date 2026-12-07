@@ -612,6 +612,9 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
       enableHikerInPluginZone: true,
       onUninstallHiker: (entry) => uninstallHikerSite(entry.id),
       onShareHiker: (entry) => hikerShareCodeForSite(entry.id),
+      onExportHiker: (entry) => exportHikerRuleFile(entry.id),
+      onExportHikerBatch: (entries) =>
+          exportHikerRulesZip([for (final entry in entries) entry.id]),
       onDeleteSite: deleteSiteGridEntry,
       onImport: _importSitesThenReopenVideoSwitcher,
       // 站点透视（C1）：片库 / 影视 / 短剧选站弹窗启用站内封面。

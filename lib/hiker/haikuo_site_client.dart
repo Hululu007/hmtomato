@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../services/shell_proxy_url.dart';
 import '../services/drama_playback.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
@@ -537,18 +538,28 @@ String haikuoItemTitle(Map item) =>
 String haikuoItemDesc(Map item) =>
     _cleanText('${item['desc'] ?? item['remarks'] ?? item['note'] ?? ''}');
 
+/// 条目封面的原始值（含 `@Referer=` / `@headers={…}` 之类的后缀）。
+String haikuoItemPicRaw(Map item) =>
+    '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
+        .trim();
+
+/// 封面本体地址：后缀（图片头 / `@js=` 加工 / `#旗标#`）一律剥干净。
+///
+/// 以前只剥 `@headers=` 一种，`@Referer=`、`@User-Agent=`、`@Cookie=`、
+/// `@js=` 全留在地址里——图片组件拿着这种地址去请求，图床必 404 或
+/// 被挡（指南 3.7：977 条规则用这套给封面补头）。
 String haikuoItemPic(Map item) {
-  var pic =
-      '${item['pic'] ?? item['img'] ?? item['cover'] ?? item['pic_url'] ?? ''}'
-          .trim();
-  if (pic.isEmpty) return '';
-  if (pic.contains('#ignoreImg=true#')) return '';
-  // 图片地址可带 @headers= 等加工后缀与 # 标记：封面只取本体段。
-  final at = pic.indexOf('@');
-  if (at > 0 && pic.substring(at).startsWith('@headers=')) {
-    pic = pic.substring(0, at);
-  }
-  return pic;
+  final raw = haikuoItemPicRaw(item);
+  if (raw.isEmpty) return '';
+  if (raw.contains('#ignoreImg=true#')) return '';
+  return splitHikerPicSuffix(raw).url;
+}
+
+/// 封面要带的请求头（与 [haikuoItemPic] 同源解析）。
+Map<String, String> haikuoItemPicHeaders(Map item) {
+  final raw = haikuoItemPicRaw(item);
+  if (raw.isEmpty) return const {};
+  return splitHikerPicSuffix(raw).headers;
 }
 
 String haikuoItemUrl(Map item) => '${item['url'] ?? item['link'] ?? ''}'.trim();
@@ -833,6 +844,7 @@ List<DramaSiteItem> haikuoMapCatalogItems(
         cover: pic,
         remark: haikuoItemDesc(raw),
         colType: col,
+        picHeaders: haikuoItemPicHeaders(raw),
       ),
     );
   }
@@ -869,6 +881,9 @@ DramaSiteDetail haikuoMapDetailItems(
   final stills = <String>[];
   final lines = <String>[];
   final episodes = <DramaSiteEpisode>[];
+  // 作品区：详情脚本里的网格卡（非播放入口）全量收下，不设上限。
+  final works = <DramaSiteItem>[];
+  final workIds = <String>{};
 
   void noteLine(String name) {
     final cleaned = name
@@ -904,6 +919,28 @@ DramaSiteDetail haikuoMapDetailItems(
     final isEpisodeCol = RegExp(r'^text_[2-9]$').hasMatch(col);
     if (col == 'text_1' && !haikuoIsPlayEntry(url)) {
       noteLine(title);
+      continue;
+    }
+    // 网格卡且不是播放入口 → 作品（点卡进它的详情页，不在这里当选集）。
+    final isGridCol =
+        col.startsWith('movie_') || col == 'card' || col == 'film';
+    if (isGridCol && url.isNotEmpty && !haikuoIsPlayEntry(url)) {
+      final pic = haikuoItemPic(item);
+      if (title.isNotEmpty || pic.isNotEmpty) {
+        final id = url;
+        if (workIds.add(id)) {
+          works.add(
+            DramaSiteItem(
+              id: id,
+              title: title.isEmpty ? '未命名' : title,
+              cover: pic,
+              remark: haikuoItemDesc(item),
+              colType: col,
+              picHeaders: haikuoItemPicHeaders(item),
+            ),
+          );
+        }
+      }
       continue;
     }
     if ((isEpisodeCol || haikuoIsPlayEntry(url)) &&
@@ -951,6 +988,7 @@ DramaSiteDetail haikuoMapDetailItems(
     extra: {if (lines.isNotEmpty) 'play_from': lines.join('\$\$\$')},
     stills: stills,
     episodes: namedEpisodes,
+    works: works,
   );
 }
 

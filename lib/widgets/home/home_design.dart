@@ -17,12 +17,8 @@ class HomePalette {
   /// 皮肤切换后这里跟着变：仙侠仍是原来的金 #9C7C1C（与历史逐值相同），
   /// 霓虹换成玫红。写成 getter 而不是 const，是为了让 49 处直接引用
   /// （`HomePalette.accent`）不必逐个改就能跟着皮肤走。
-  static Color get accent {
-    if (skinNotifier.value == AppSkin.neon) {
-      return isDarkAppearance() ? const Color(0xFFFF3D71) : const Color(0xFFD6316B);
-    }
-    return const Color(0xFF9C7C1C);
-  }
+  static Color get accent =>
+      AppSkinPalette(skinNotifier.value, dark: isDarkAppearance()).accent;
 
   /// 深金：浅色下需要比主金更深一档的文字 / 描边用它。
   static Color get accentStrong =>
@@ -87,7 +83,7 @@ class HomePalette {
   Color get soft {
     if (eink) return Colors.white;
     if (oled && dark) return const Color(0xFF141417);
-    if (skinNotifier.value == AppSkin.neon) return _skin.surfaceContainer;
+    if (skinNotifier.value != AppSkin.xianxia) return _skin.surfaceContainer;
     return dark ? const Color(0xFF232240) : const Color(0xFFEAF2F8);
   }
 
@@ -101,9 +97,7 @@ class HomePalette {
   /// （res/values/colors.xml），暗色下用 surface。
   Color get searchBar {
     if (eink) return Colors.white;
-    if (skinNotifier.value == AppSkin.neon) {
-      return dark ? const Color(0xFF1C1533) : const Color(0xFFFFFFFF);
-    }
+    if (skinNotifier.value != AppSkin.xianxia) return _skin.surface;
     return dark ? const Color(0xFF2A2950) : const Color(0xFFFFFFFF);
   }
 
