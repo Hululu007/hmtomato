@@ -727,6 +727,24 @@ bool haikuoHasFlag(String url, String name) {
   return (url: url.trim(), flags: flags);
 }
 
+/// 原版 lazy 归一表的「媒体对象」形 → 播放 JSON 形：含 `url`
+/// 字符串（可再带 header/headers/names/subtitle）时整包交播放
+/// 层，此前我方只认 `urls` 数组形、这种回包在取址判定里直接
+/// 落空。不是媒体对象（无 url 或 url 空）回 null。audioUrls/
+/// danmu 在 DramaPlaySource 里没有对应字段，与播放 JSON 形
+/// 同限制、先不承接（载荷承接在运行页 play 桥那边）。
+Map<String, dynamic>? haikuoNormalizePlayObject(Map<String, dynamic> map) {
+  final url = '${map['url'] ?? ''}'.trim();
+  if (url.isEmpty) return null;
+  final headers = map['headers'] ?? map['header'];
+  return {
+    'urls': [url],
+    'headers': ?headers,
+    'names': ?map['names'],
+    'subtitle': ?map['subtitle'],
+  };
+}
+
 /// 播放 JSON（{urls:[...]} 形态）解析；不是该形态回 null。
 Map<String, dynamic>? haikuoParsePlayJson(String text) {
   final t = text.trim();
@@ -734,10 +752,15 @@ Map<String, dynamic>? haikuoParsePlayJson(String text) {
   try {
     final decoded = jsonDecode(t);
     if (decoded is! Map) return null;
-    final urls = decoded['urls'];
-    if (urls is! List || urls.isEmpty) return null;
-    if ('${urls.first}'.isEmpty) return null;
-    return {for (final e in decoded.entries) '${e.key}': e.value};
+    final map = {for (final e in decoded.entries) '${e.key}': e.value};
+    final urls = map['urls'];
+    if (urls is List && urls.isNotEmpty && '${urls.first}'.isNotEmpty) {
+      return map;
+    }
+    // 媒体对象形（原版 lazy 归一表）：只有 url 一个键、或 url 再
+    // 带 header/headers/names/subtitle 等键时，整包按播放对象
+    // 承接（见 haikuoNormalizePlayObject）。
+    return haikuoNormalizePlayObject(map);
   } catch (_) {
     return null;
   }
@@ -2362,12 +2385,17 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       _applyEnvelopeProxies(envelope);
       final lazy = envelope['lazy'];
       if (lazy is Map) {
-        final urls = lazy['urls'];
+        final lazyMap = {for (final e in lazy.entries) '${e.key}': e.value};
+        final urls = lazyMap['urls'];
         if (urls is List && urls.isNotEmpty) {
-          return _playSourceFromJson(
-            {for (final e in lazy.entries) '${e.key}': e.value},
-            headers,
-          );
+          return _playSourceFromJson(lazyMap, headers);
+        }
+        // 媒体对象形（原版 lazy 归一表）：只有 url（可再带头/
+        // 字幕等键）时整包交播放层，此前只认 urls 形、这种
+        // 回包直接报没地址。
+        final normalized = haikuoNormalizePlayObject(lazyMap);
+        if (normalized != null) {
+          return _playSourceFromJson(normalized, headers);
         }
         throw StateError('播放解析没有返回地址');
       }
@@ -2401,9 +2429,8 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       // 返回值按他家口径即响应：清单正文（#EXTM3U）落内存
       // 文件经本地代理出址（行 2 文件族已落，可直用）、地址/
       // 播放 JSON 递归走普通解析。没登记到代码时中文点名，
-      // 不静默假播。Map 形回值按他树 lazy 分支同口径只认
-      // urls 数组形（haikuoNormalizePlayObject 不在他树，
-      // 不另引）。
+      // 不静默假播。Map 形回值与 lazy 分支同口径：urls 数组形
+      // 优先，媒体对象形（行 10 R2）归一化后承接。
       if (depth >= 2) throw StateError('解析跳转太深，放弃');
       var rest = raw.substring('hiker://proxy/'.length);
       final hashAt = rest.indexOf('#');
@@ -2466,12 +2493,19 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       _applyEnvelopeProxies(proxyEnvelope);
       final proxyLazy = proxyEnvelope['lazy'];
       if (proxyLazy is Map) {
-        final urls = proxyLazy['urls'];
+        final proxyLazyMap = {
+          for (final e in proxyLazy.entries) '${e.key}': e.value,
+        };
+        final urls = proxyLazyMap['urls'];
         if (urls is List && urls.isNotEmpty) {
-          return _playSourceFromJson(
-            {for (final e in proxyLazy.entries) '${e.key}': e.value},
-            headers,
-          );
+          return _playSourceFromJson(proxyLazyMap, headers);
+        }
+        // 媒体对象形与 lazy 分支同口径（行 10 R2）：只有 url 时
+        // 归一化后承接。合并树代理分支只走归一化；此处保留
+        // urls 优先是他树既有行为，不丢、不改。
+        final normalized = haikuoNormalizePlayObject(proxyLazyMap);
+        if (normalized != null) {
+          return _playSourceFromJson(normalized, headers);
         }
         throw StateError('播放解析没有返回地址');
       }

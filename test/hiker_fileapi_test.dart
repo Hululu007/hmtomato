@@ -1,7 +1,6 @@
-// 注意（P-CORE 移植，2026-12-07）：本文件在合并树原版基础上去掉
-// 3 个行 10 R2（媒体对象形归一）用例——两则 lazy 媒体对象形＋
-// haikuoParsePlayJson 媒体对象形分工——因 haikuoNormalizePlayObject
-// 与 lazy Map 媒体对象分支属行 10，行 10 批落入后恢复这 3 则。
+// 注意（P-10 行 10 R2，2026-12-07）：本文件 P-CORE 移植时去掉的
+// 3 个行 10 R2（媒体对象形归一）用例已随 R2 落入恢复——两则 lazy
+// 媒体对象形＋haikuoParsePlayJson 媒体对象形分工（见「lazy 归一」组）。
 // 文件批（2026-12-06）新增断言：原生路 saveFile 家族的 Dart 侧
 // 落点——信封文件操作收走与落盘、注入快照、hiker://files/ 取址
 // 解析成本地代理地址、lazy 媒体对象归一与 toast 归一、组装脚本
@@ -240,6 +239,46 @@ void main() {
   });
 
   group('lazy 归一（原版表对齐）', () {
+    test('媒体对象形 {url, headers} 整包承接', () async {
+      final eval = _Eval((script) async {
+        if (script.contains('__HK_LAZY_SET')) {
+          return _envelope(
+            lazy: {
+              'url': 'https://cdn.example.com/v.m3u8',
+              'headers': {'Referer': 'https://example.com/'},
+            },
+          );
+        }
+        return _envelope();
+      });
+      final client = _client(eval, id: 'fileapi-t6');
+      final source = await client.playSource(
+        const DramaSiteEpisode(videoId: _lazyEpA, title: '第1集'),
+      );
+      expect(source.url, 'https://cdn.example.com/v.m3u8');
+      expect(source.headers['Referer'], 'https://example.com/');
+    });
+
+    test('媒体对象形单数 header 键同样承接', () async {
+      final eval = _Eval((script) async {
+        if (script.contains('__HK_LAZY_SET')) {
+          return _envelope(
+            lazy: {
+              'url': 'https://cdn.example.com/v2.m3u8',
+              'header': {'User-Agent': 'UA-X'},
+            },
+          );
+        }
+        return _envelope();
+      });
+      final client = _client(eval, id: 'fileapi-t7');
+      final source = await client.playSource(
+        const DramaSiteEpisode(videoId: _lazyEpA, title: '第1集'),
+      );
+      expect(source.url, 'https://cdn.example.com/v2.m3u8');
+      expect(source.headers['User-Agent'], 'UA-X');
+    });
+
     test('无返回值但 toast：文案作失败原因抛出', () async {
       final eval = _Eval((script) async {
         if (script.contains('__HK_LAZY_SET')) {
@@ -275,6 +314,21 @@ void main() {
       );
       expect(assembled, contains('__HK_INPUT0'));
       expect(assembled, contains('__HK_LAZY_VALUE = input'));
+    });
+
+    test('haikuoParsePlayJson 媒体对象形与 urls 形分工', () {
+      final obj = haikuoParsePlayJson(
+        '{"url":"https://a.example.com/b.m3u8","header":{"X":"1"}}',
+      );
+      expect(obj, isNotNull);
+      expect(obj!['urls'], ['https://a.example.com/b.m3u8']);
+      expect(obj['headers'], {'X': '1'});
+      final arr = haikuoParsePlayJson(
+        '{"urls":["https://a.example.com/c.m3u8"],"names":["线路1"]}',
+      );
+      expect(arr!['urls'], ['https://a.example.com/c.m3u8']);
+      expect(haikuoParsePlayJson('{"foo":1}'), isNull);
+      expect(haikuoNormalizePlayObject({'url': '  '}), isNull);
     });
 
   });
