@@ -9,6 +9,7 @@ import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
 import '../services/js_bridge.dart';
 import '../services/local_media_proxy.dart';
+import '../services/player_tracks.dart';
 import '../services/xbpq_content.dart';
 import 'haikuo_js_prelude.dart';
 import 'haikuo_program.dart';
@@ -2636,7 +2637,14 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
           for (final e in rawHeaders.entries) '${e.key}': '${e.value}',
         };
       }
-      // 数组形（按下标与 urls 对齐）是行 10 R3 的活，此处先回空表。
+      if (rawHeaders is List && i < rawHeaders.length) {
+        final entry = rawHeaders[i];
+        if (entry is Map) {
+          return {
+            for (final e in entry.entries) '${e.key}': '${e.value}',
+          };
+        }
+      }
       return const {};
     }
 
@@ -2656,9 +2664,24 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         headers.putIfAbsent(e.key, () => e.value);
       }
     }
+    final subtitle = '${json['subtitle'] ?? ''}'.trim();
+    var subtitleFormat = '';
+    if (subtitle.isNotEmpty) {
+      final path = subtitle.split('?').first.toLowerCase();
+      for (final ext in const ['srt', 'vtt', 'ass', 'ttml']) {
+        if (path.endsWith('.$ext')) {
+          subtitleFormat = ext;
+          break;
+        }
+      }
+    }
     return DramaPlaySource(
       url: urls.first,
       headers: headers,
+      subs: [
+        if (subtitle.isNotEmpty)
+          ExternalSubtitle(url: subtitle, format: subtitleFormat),
+      ],
       variants: [
         for (var i = 1; i < urls.length; i++)
           DramaPlayVariant(
