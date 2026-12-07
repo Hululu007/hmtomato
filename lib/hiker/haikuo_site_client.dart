@@ -2617,16 +2617,43 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     Map<String, dynamic> json,
     Map<String, String> fallbackHeaders,
   ) {
-    final urls = [
-      for (final u in (json['urls'] as List)) '$u',
-    ].where((u) => u.isNotEmpty).toList();
-    if (urls.isEmpty) throw StateError('播放数据里没有地址');
+    // 每条地址先经统一解析器拆头段后缀：播放 JSON/媒体对象的
+    // url 字段同样可以内嵌 `;{头@值}`（社区规则的常见写法），
+    // 此前整段原样进 DramaPlaySource.url——后缀既让地址本身
+    // 失效、头也永不下发（行 10 R1）。解析器用他树既有的
+    // splitHaikuoPlayHeaderSuffix（R5 已统一转义口径），不另引。
+    final entries = <({String url, Map<String, String> headers})>[
+      for (final u in (json['urls'] as List))
+        if ('$u'.isNotEmpty) splitHaikuoPlayHeaderSuffix('$u'),
+    ];
+    if (entries.isEmpty) throw StateError('播放数据里没有地址');
+    final urls = [for (final e in entries) e.url];
     final names = json['names'];
-    final headers = <String, String>{...fallbackHeaders};
     final rawHeaders = json['headers'];
-    if (rawHeaders is Map) {
-      for (final e in rawHeaders.entries) {
-        headers['${e.key}'] = '${e.value}';
+    Map<String, String> jsonHeadersAt(int i) {
+      if (rawHeaders is Map) {
+        return {
+          for (final e in rawHeaders.entries) '${e.key}': '${e.value}',
+        };
+      }
+      // 数组形（按下标与 urls 对齐）是行 10 R3 的活，此处先回空表。
+      return const {};
+    }
+
+    // 主源头口径：兜底头 < 地址头段 < JSON 结构化头（结构化是
+    // 规则明确给的，优先于内嵌头段）；变体线路的头因
+    // DramaPlayVariant 没有头字段无法随行，其头段/结构化头并入
+    // 主源头表里尚缺的键（播放漏斗本来就以主源头给每条线路
+    // 注册代理，同 Referer 多线路共用是常态；与 play_bridge
+    // 同口径的已知限制）。
+    final headers = <String, String>{
+      ...fallbackHeaders,
+      ...entries.first.headers,
+      ...jsonHeadersAt(0),
+    };
+    for (var i = 1; i < entries.length; i++) {
+      for (final e in {...entries[i].headers, ...jsonHeadersAt(i)}.entries) {
+        headers.putIfAbsent(e.key, () => e.value);
       }
     }
     return DramaPlaySource(
