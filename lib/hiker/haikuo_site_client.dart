@@ -1947,6 +1947,13 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     var raw = payload.trim();
     if (raw.isEmpty) throw StateError('该集没有播放地址');
 
+    // #isVideo=true# 的语义先记下（P8 补）：旗标本体由后段
+    // haikuoSplitPageFlags 剥离，检查点已看不到它；无等号的
+    // #isVideo# 裸形在原版同为视频信号，一并认。
+    final forceVideo =
+        haikuoHasFlag(raw, 'isVideo') || raw.contains('#isVideo#');
+    final ignoreVideo = haikuoHasFlag(raw, 'ignoreVideo');
+
     // 海阔官方链接尾部头语法：`地址;{Referer@页面地址}`（多对用 && 连）。
     // 官方 App 播放器按这段带头取流；壳里以前把整串当地址，播放器拿着
     // 带花括号的「地址」必然取不到——MissAV v2 这类规则正是靠它带
@@ -2130,7 +2137,10 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       return _resolvePlayPayload(inner, depth: depth + 1);
     }
 
-    if (haikuoIsMediaUrl(raw)) {
+    if (haikuoIsMediaUrl(raw) ||
+        (forceVideo &&
+            !ignoreVideo &&
+            (raw.startsWith('http://') || raw.startsWith('https://')))) {
       return DramaPlaySource(url: raw, headers: headers);
     }
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
