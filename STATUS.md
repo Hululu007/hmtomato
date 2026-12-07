@@ -1307,3 +1307,52 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
   显示的是「Contact @hmsjjq / Send Message」个人联系页，**不是公开频道预览页**，
   预览页 0 条消息。App 目前拉不到鉴权帖 → 会停在「鉴权异常」整页。
   需要：频道设为公开（有 username）并发一条 `🔐鉴权` 帖。
+
+# 2026.12.54 出包（2026-12-08 用户令：包名定「鸿蒙视界」）
+
+## 1. 包名与应用名
+- `applicationId`：`com.hongmeng.fanqie` → **`com.hongmeng.shijie`**
+- `android:label`：鸿蒙番茄 → **鸿蒙视界**
+- `namespace` **保持** `com.hongmeng.fanqie`：Kotlin/Java 包路径、JNI 符号
+  （`native/quickjs`、`tempo_jni_bridge.c`）、proguard 规则、`androidTest` 全不动，
+  只换安装包身份，不重排源码树。
+- 后果（已告知用户）：新包是**新应用**，与旧的 fanqie 并存，应用私有目录
+  （收藏 / 站点库 / 演员库 / 导入规则）不继承，要重新导入。
+
+## 2. 鉴权门：从「只认云端钥」改成「两把钥都认」
+用户 12-08 口径：「自己读自己识别签名，两个都识别不出来就闪退」。
+- `kAuthOfficialPackage = 'com.hongmeng.shijie'`
+- `AuthFeed.signatures`：帖里可写 `签名：` / `签名2：` … （上限
+  `kAuthMaxSignatures = 4`），自身签名命中**任意一把**即放行；
+  两把都不命中 → `tampered` → 闪退。
+- 核心双份：`assets/auth/core.bin`（云端钥派生）+ `assets/auth/core_local.bin`
+  （本地钥派生，`tools/gen_auth_core.py <local> <local> assets/auth/core_local.bin`
+  生成）。`_unlockCore` 按 `kAuthCoreAssets` 逐个尝试，全解不开才算篡改。
+- 交叉验证：云端钥解不开 core_local.bin，本地钥解不开 core.bin（单测钉住）。
+
+## 3. 频道鉴权帖
+- `hmsjjq/3` 用 bot 编辑成两行签名（云端 + 本地），`状态：正常`。
+- 实测预览页解析出 **2 把签名**，与壳内正则 `签名\s*\d?\s*[:：]\s*([0-9a-f]{64})` 对齐。
+
+## 4. 顺手清理
+- `lib/main.dart`：`killProcess()`（`Future<Never>`）之后的 `return;` 死代码。
+- `lib/hiker/haikuo_site_client.dart`：未使用的 `haikuo_entities.dart` import。
+
+## 5. 验证
+- `test/auth_gate_test.dart` **19/19**（新增：双钥放行 / 两把都不中闪退 /
+  `签名2：` 解析 / core_local.bin 可解且交叉失败）
+- `haikuo_directive_test` 8 + `haikuo_text_clean_test` 11 = **19/19**
+- `flutter analyze lib`：**0 error / 0 warning**（390 info，全是
+  `material.dart` deprecated 基线）
+- APK：`output/鸿蒙视界-2026.12.54-鉴权双钥-arm64.apk`
+  82,898,548 B（82.9MB）/ `com.hongmeng.shijie` / 2026.12.54 / 20261254 /
+  arm64-v8a / 签名 CN=Hmtomato `b32c4f7a…a290`（与 12.39–12.53 同一把）
+  / SHA256 `db6e50ca…b0875`
+- 包内核过：`assets/auth/core.bin` 与 `core_local.bin` 各 180B 都在包；
+  `libapp.so` 里 `com.hongmeng.shijie`、`core_local.bin`、`auth_feed_cache_v1` 命中；
+  旧包名 `com.hongmeng.fanqie` **0 命中**。
+
+## 6. 未验 / 风险
+- 真机未验。**首次启动必须能访问 `t.me/s/hmsjjq`**：无缓存 + 拉不到 = 停在
+  「鉴权异常」整页（不是闪退）。有 VPN 就没问题。
+- 换包名后旧包数据不继承（见 1）。

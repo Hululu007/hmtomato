@@ -103,8 +103,8 @@ Future<void> main() async {
     // 拉闸、鉴权源拉不到、断网无缓存 = 整页提示，不进主界面。
     final auth = await AuthGate.instance.enforce();
     if (auth.verdict == AuthVerdict.tampered) {
+      // killProcess 的返回类型是 Future<Never>：进程在这里就没了。
       await AuthGate.instance.killProcess();
-      return;
     }
     if (!auth.allowed) {
       runApp(AuthBlockApp(message: auth.message ?? '鉴权异常'));

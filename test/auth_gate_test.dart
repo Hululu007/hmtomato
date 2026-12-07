@@ -9,7 +9,7 @@ import 'package:fqapp/auth/auth_gate.dart';
 const cloudSig =
     '0e8a277963a0f4955b630c0949dff0bb84c15c9cb55b265331b9eae1e631415b';
 
-/// 本地构建钥（CN=Hmtomato）：按指南 v2，本地签名的包必须拒绝。
+/// 本地构建钥（CN=Hmtomato）：帖里写了它，本地签名包就放行（两把钥各解各的核心）。
 const localSig =
     'b32c4f7af924c3c974fdaa109d7b5b8796907313f0b2c7a0f8f731c10743a290';
 
@@ -99,7 +99,7 @@ void main() {
 
     test('包名不符（共存版）→ 闪退', () async {
       final decision = await run(
-        packageName: 'com.hongmeng.fanqie.g',
+        packageName: 'com.hongmeng.shijie.g',
         feed: AuthFeed(
           status: AuthStatus.ok,
           signature: cloudSig,
@@ -121,6 +121,40 @@ void main() {
         ),
       );
       expect(decision.verdict, AuthVerdict.tampered);
+    });
+
+    test('本地签名 + 帖里两把钥 → 放行（解 core_local.bin）', () async {
+      final both = AuthFeed(
+        status: AuthStatus.ok,
+        signature: cloudSig,
+        signatures: {cloudSig, localSig},
+        raw: 'x',
+        fetchedAt: DateTime(2026, 12, 8),
+      );
+      final decision = await run(selfSig: localSig, feed: both);
+      expect(decision.verdict, AuthVerdict.allowed);
+      expect(decision.boot, isNotNull);
+    });
+
+    test('两把钥都对不上 → 闪退', () async {
+      final both = AuthFeed(
+        status: AuthStatus.ok,
+        signature: cloudSig,
+        signatures: {cloudSig, localSig},
+        raw: 'x',
+        fetchedAt: DateTime(2026, 12, 8),
+      );
+      final decision = await run(selfSig: 'f' * 64, feed: both);
+      expect(decision.verdict, AuthVerdict.tampered);
+    });
+
+    test('帖里写「签名2：」也能解析出来', () {
+      final html = '<div class="tgme_widget_message_text" dir="auto">'
+          '🔐鉴权<br/>状态：正常<br/>签名：$cloudSig<br/>签名2：$localSig</div>';
+      final feed = AuthFeed.parse(html);
+      expect(feed, isNotNull);
+      expect(feed!.signature, cloudSig);
+      expect(feed.signatures.contains(localSig), isTrue);
     });
 
     test('拉闸 → 拦住提示，不闪退', () async {
@@ -194,6 +228,24 @@ void main() {
         localSig,
       );
       expect(bad, isNull);
+    });
+
+    test('本地钥核心能解开（core_local.bin）', () async {
+      final blob = await File('assets/auth/core_local.bin').readAsBytes();
+      final ok = AuthGate.decryptCore(
+        Uint8List.fromList(blob),
+        localSig,
+        localSig,
+      );
+      expect(ok, isNotNull);
+      final boot = AuthBoot.parse(utf8.decode(ok!));
+      expect(boot, isNotNull);
+      expect(boot!.seed.length, 64);
+      // 交叉：云端钥解不开本地核心
+      expect(
+        AuthGate.decryptCore(Uint8List.fromList(blob), cloudSig, cloudSig),
+        isNull,
+      );
     });
 
     test('改一位密文 → MAC 校验失败', () async {

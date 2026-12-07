@@ -17,7 +17,18 @@ import 'auth_seed.dart';
 const String kAuthFeedUrl = 'https://t.me/s/hmsjjq';
 
 /// 官方包名。四壳同步时只改这一行。
-const String kAuthOfficialPackage = 'com.hongmeng.fanqie';
+const String kAuthOfficialPackage = 'com.hongmeng.shijie';
+
+/// 允许的发布钥数量上限（帖里可以写「签名：」「签名2：」… 多把，
+/// 本地构建钥与云端构建钥各自对号，两把都对不上才闪退）。
+const int kAuthMaxSignatures = 4;
+
+/// 鉴权核心候选文件：按自身签名命中哪把钥各自解密。
+/// core.bin = 云端发布钥；core_local.bin = 本地构建钥。
+const List<String> kAuthCoreAssets = <String>[
+  'assets/auth/core.bin',
+  'assets/auth/core_local.bin',
+];
 
 /// 鉴权帖第一行的固定标记。频道里找「最新一条以它开头的帖子」。
 const String kAuthMark = '🔐';
@@ -38,12 +49,23 @@ class AuthFeed {
     required this.signature,
     required this.raw,
     required this.fetchedAt,
-  });
+    Set<String>? signatures,
+  }) : _signatures = signatures;
 
   final AuthStatus status;
 
-  /// 发布钥证书 SHA-256（64 位小写 hex）。
+  /// 发布钥证书 SHA-256（64 位小写 hex）。帖里写多把时取第一把。
   final String signature;
+
+  /// 帖里声明的全部发布钥（含 [signature]）。自身签名命中任意一把即放行。
+  final Set<String>? _signatures;
+
+  Set<String> get signatures {
+    final set = _signatures;
+    if (set == null || set.isEmpty) return <String>{signature};
+    return <String>{signature, ...set};
+  }
+
   final String raw;
   final DateTime fetchedAt;
 
@@ -52,6 +74,7 @@ class AuthFeed {
         signature: signature,
         raw: raw,
         fetchedAt: fetchedAt ?? this.fetchedAt,
+        signatures: _signatures,
       );
 
   /// 从 `t.me/s/<channel>` 预览页 HTML 里取最新一条鉴权帖。
@@ -70,12 +93,16 @@ class AuthFeed {
       final text = _htmlToText(block.group(1) ?? '');
       if (!text.trimLeft().startsWith(kAuthMark)) continue;
       final statusMatch = RegExp(r'状态\s*[:：]\s*(正常|拉闸)').firstMatch(text);
-      final sigMatch =
-          RegExp(r'签名\s*[:：]\s*([0-9a-fA-F]{64})').firstMatch(text);
-      if (statusMatch == null || sigMatch == null) return null;
+      final sigRe = RegExp(r'签名\s*\d?\s*[:：]\s*([0-9a-fA-F]{64})');
+      final sigs = sigRe
+          .allMatches(text)
+          .map((m) => m.group(1)!.toLowerCase())
+          .toList(growable: false);
+      if (statusMatch == null || sigs.isEmpty) return null;
       return AuthFeed(
         status: statusMatch.group(1) == '拉闸' ? AuthStatus.revoked : AuthStatus.ok,
-        signature: sigMatch.group(1)!.toLowerCase(),
+        signature: sigs.first,
+        signatures: sigs.take(kAuthMaxSignatures).toSet(),
         raw: text,
         fetchedAt: now ?? DateTime.now(),
       );
@@ -246,14 +273,14 @@ class AuthGate {
     if (feed == null) {
       return AuthDecision.block('鉴权异常');
     }
-    if (feed.signature != selfSig) {
+    if (!feed.signatures.contains(selfSig)) {
       return AuthDecision.tamper('signature-mismatch');
     }
     if (feed.status == AuthStatus.revoked) {
       return AuthDecision.block('服务已暂停');
     }
 
-    final boot = await _unlockCore(feed.signature, selfSig);
+    final boot = await _unlockCore(selfSig, selfSig);
     if (boot == null) {
       return AuthDecision.tamper('core-unlock-failed');
     }
@@ -344,15 +371,23 @@ class AuthGate {
   }
 
   Future<AuthBoot?> _unlockCore(String postSig, String selfSig) async {
-    try {
-      final data = await rootBundle.load('assets/auth/core.bin');
-      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-      final plain = decryptCore(bytes, postSig, selfSig);
-      if (plain == null) return null;
-      return AuthBoot.parse(utf8.decode(plain));
-    } catch (_) {
-      return null;
+    // 按自身签名命中哪把发布钥，去解对应的那份核心文件：
+    // core.bin（云端钥）/ core_local.bin（本地钥）。解不开就试下一份，
+    // 全部解不开才算篡改——所以本地包和云端包各走各的那份。
+    for (final path in kAuthCoreAssets) {
+      try {
+        final data = await rootBundle.load(path);
+        final bytes =
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        final plain = decryptCore(bytes, postSig, selfSig);
+        if (plain == null) continue;
+        final boot = AuthBoot.parse(utf8.decode(plain));
+        if (boot != null) return boot;
+      } catch (_) {
+        continue;
+      }
     }
+    return null;
   }
 
   /// 解密核心二进制。格式：`ZKA1` + iv(16) + mac(32) + 密文。
