@@ -495,6 +495,40 @@ String haikuoItemUrl(Map item) => '${item['url'] ?? item['link'] ?? ''}'.trim();
 String haikuoItemColType(Map item) =>
     '${item['col_type'] ?? item['colType'] ?? ''}'.trim();
 
+/// 条目地址里的 lazyRule 代码（`@lazyRule=.js:<代码>` 形态）；
+/// 没有回 null。前缀剥离口径与播放解析的 lazy 分支一致
+/// （`.js:`/`js:` 前缀、全角 ＆ 还原）。
+String? haikuoLazyCodeOf(String url) {
+  final idx = url.indexOf('@lazyRule=');
+  if (idx < 0) return null;
+  var code = url.substring(idx + '@lazyRule='.length).replaceAll('＆', '&');
+  if (code.startsWith('.js:')) code = code.substring(4);
+  if (code.startsWith('js:')) code = code.substring(3);
+  code = code.trim();
+  return code.isEmpty ? null : code;
+}
+
+/// lazy 代码里以字面量写死的 putMyVar 赋值（变量名 → 值集合）。
+/// 变量驱动型规则的分类/页码状态全靠它落变量：分类变量靠入参
+/// 写（非字面量），页码变量在切分类时以字面量复位——壳靠这张
+/// 表认出规则的页码状态所在（见 _harvestCats 的页码变量学习）。
+Map<String, Set<String>> haikuoLazyLiteralWrites(String code) {
+  final out = <String, Set<String>>{};
+  final re = RegExp(
+    r'''putMyVar\(\s*['"]([^'"]+)['"]\s*,\s*(?:['"]([^'"]*)['"]|(-?\d+))\s*\)''',
+  );
+  for (final m in re.allMatches(code)) {
+    out
+        .putIfAbsent(m.group(1)!, () => <String>{})
+        .add(m.group(2) ?? m.group(3) ?? '');
+  }
+  return out;
+}
+
+/// 翻页 lazy 的「变量名|当前页」实参形态（渲染层通用约定）：
+/// lazy 代码里带这个实参的是翻页钮，不是分类导航。
+final RegExp haikuoPagerArgRe = RegExp(r'''['"]([A-Za-z_][\w]*)\|(\d+)['"]''');
+
 String _cleanText(String raw) {
   var text = raw.replaceAll(RegExp(r'</?[a-zA-Z][^>]*>'), '');
   return decodeHaikuoEntities(text).trim();
@@ -1059,6 +1093,21 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 模块内分类的收割缓存(顶层未声明分类时才用,见 categories)。
   List<DramaSiteCategory>? _harvestedCategories;
 
+  /// 页码变量名（程序级静态）：从 nav lazy 的字面量复位与翻页
+  /// lazy 的实参里学到的规则页码状态变量名。页码所有权归壳
+  /// （地址 fypage 占位＋MY_PAGE 逐次注入是正路），变量桥是把
+  /// 壳的页码送达「只读自家页码变量」规则的回灌通道（C2）。
+  static final Map<String, Set<String>> _pageVarsByProgram = {};
+
+  /// 同页守卫状态：上一轮 catalog 的（分类＋筛选）键与条目
+  /// id 序——翻页后与上一页逐字相同说明页码没送达规则，关掉
+  /// hasMore 防无限同页预取（C2）。
+  String _lastCatalogKey = '';
+  List<String> _lastCatalogIds = const [];
+
+  Set<String> get _pageVars =>
+      _pageVarsByProgram.putIfAbsent(program.id, () => {});
+
   /// 首页信封跨实例缓存（分类解析提速，文档对齐批补）：客户端
   /// 每次打开都新建，实例级收割缓存活不过一次打开——同一规则、
   /// 同一份变量状态下，首页脚本（cls 空、第一页、无筛选）只跑
@@ -1091,12 +1140,69 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   List<DramaSiteCategory> _harvestCats(Map<String, dynamic> envelope) {
     final cats = <DramaSiteCategory>[];
     final seen = <String>{};
+    final literalWrites = <String, Set<String>>{};
     for (final raw in _itemsOf(envelope)) {
       if (raw is! Map) continue;
       final cat = _navCategoryOf(raw);
       if (cat != null && seen.add(cat.id)) cats.add(cat);
+      // C2 页码变量学习：每条 lazy 导航的字面量写表先攒起来
+      // （翻页钮不在收割循环里——收割只跑首页信封；且字面量
+      // 写表里翻页 lazy 的动态 putMyVar 不落字面量，不污染）。
+      final url = haikuoItemUrl(raw);
+      if (!url.contains('@rule=')) {
+        final tap = _lazyTapOf(url);
+        if (tap != null &&
+            !_navCardCols.contains(haikuoItemColType(raw).trim())) {
+          for (final e in haikuoLazyLiteralWrites(tap.code).entries) {
+            literalWrites
+                .putIfAbsent(e.key, () => <String>{})
+                .addAll(e.value);
+          }
+        }
+      }
+    }
+    // 页码变量学习：每个 nav lazy 都以字面量 '1' 复位的变量，
+    // 就是规则的页码状态——切分类即回到第一页是它的语义本身。
+    // 分类变量靠入参写、不走字面量，天然不在此列。
+    for (final e in literalWrites.entries) {
+      if (e.value.length == 1 && e.value.single == '1') {
+        _pageVars.add(e.key);
+      }
     }
     return cats;
+  }
+
+  /// 从一轮输出的翻页 lazy 里学页码变量名（实参「变量名|页」）。
+  void _learnPagerVars(Map<String, dynamic> envelope) {
+    if (rule.classes.isNotEmpty) return;
+    for (final raw in _itemsOf(envelope)) {
+      if (raw is! Map) continue;
+      final code = haikuoLazyCodeOf(haikuoItemUrl(raw));
+      if (code == null) continue;
+      for (final m in haikuoPagerArgRe.allMatches(code)) {
+        _pageVars.add(m.group(1)!);
+      }
+    }
+  }
+
+  /// 页码回灌（C2）：把壳的当前页写进规则的页码变量。只在无
+  /// 声明分类的收割 regime 下启用——声明分类走分段/MY_PAGE
+  /// 回灌，两路不叠加；变量驱动型规则只读自家页码变量，正路注入
+  /// 送不到，必须经这道桥把壳的页码显式回灌进求值上下文。
+  Future<void> _feedPageVars(int page) async {
+    if (rule.classes.isNotEmpty || rule.isHghubx) return;
+    final names = _pageVars;
+    if (names.isEmpty) return;
+    final current = await _varsStore.read();
+    var changed = false;
+    final next = Map<String, dynamic>.of(current);
+    for (final name in names) {
+      if ('${next[name] ?? ''}' != '$page') {
+        next[name] = '$page';
+        changed = true;
+      }
+    }
+    if (changed) await _varsStore.write(next);
   }
 
   void _rememberItemIndexes(List<DramaSiteItem> items) {
@@ -1488,6 +1594,21 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     ];
   }
 
+  /// find_rule 是模块入口形态（`$.require("模块").home()`）时，
+  /// 把入口方法换成 search 的脚本；不是这形态回 null。海阔小
+  /// 程序模块的各面同表（home/search/detail…），搜索面就挂在
+  /// 同一个模块上（C3）。
+  String? _moduleSearchScript() {
+    final src = stripHaikuoJsPrefix(rule.findRule);
+    final m = RegExp(
+      r'''\$\.require\(\s*['"][^'"]+['"]\s*\)\s*\.\s*home\s*\(''',
+    ).firstMatch(src);
+    if (m == null) return null;
+    final head = m.group(0)!;
+    final swapped = head.replaceAll(RegExp(r'\.\s*home\s*\($'), '.search(');
+    return src.substring(0, m.start) + swapped + src.substring(m.end);
+  }
+
   /// pages 小程序型的入口页脚本：入口页是模块（写了 $.exports）
   /// 时经 $.require 取对应面方法跑；是纯脚本页时整页直跑。
   String _entryScript(String method) {
@@ -1587,6 +1708,22 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
     final cachedHome = reusableHome
         ? _homeEnvelopeCache[cacheKey]?.envelope
         : null;
+    if (cachedHome == null) {
+      // C2 回灌：页码归壳——MY_PAGE/fypage 是组装脚本每次注入
+      // 的正路；变量驱动型规则只读自家页码变量，再经变量桥把
+      // 壳的当前页写进它的页码状态（见 _feedPageVars）。必须在
+      // _runCategoryTap（tap 把页码变量复位回 '1'）之后、列表
+      // 求值之前，顺序不能反。调用点先按 _feedPageVars 自身
+      // 的三道早退（声明分类 / HGhubX / 未学到变量名）过滤：
+      // 早退时不发一次空 await——空 await 会多占一个微任务，
+      // 把列表求值推出当前泵（网格的筛选断言按泵内脚本序取
+      // last，晚一拍就撞上随后发出的第 2 页预取）。
+      if (rule.classes.isEmpty &&
+          !rule.isHghubx &&
+          _pageVars.isNotEmpty) {
+        await _feedPageVars(page);
+      }
+    }
     final Map<String, dynamic> envelope;
     if (cachedHome != null) {
       envelope = cachedHome;
@@ -1649,7 +1786,40 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
       defaultColType: rule.colType,
     );
     _rememberItemIndexes(items);
-    return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
+    _learnPagerVars(envelope);
+    // hasMore 收口（C2）：信封里带了 pager 总页数（「共 N 页」
+    // 文本条是渲染层的总页数出口）就按总页数判；有「下一页」
+    // lazy 钮算还有下一页；都没有才回落「本页非空」启发式。
+    // 同页守卫：翻页后条目与上一页逐字相同（页码没送达规则）
+    // 一律关掉——否则网格会无限预取同一页、白烧求值预算。
+    int? totalPages;
+    var hasNextLazy = false;
+    for (final raw in _itemsOf(envelope)) {
+      if (raw is! Map) continue;
+      final title = haikuoItemTitle(raw);
+      final m = RegExp(r'共\s*(\d+)\s*[页頁]').firstMatch(title);
+      if (m != null) totalPages = int.tryParse(m.group(1)!);
+      if (!hasNextLazy &&
+          (title.contains('下一页') || title.contains('下一頁')) &&
+          haikuoLazyCodeOf(haikuoItemUrl(raw)) != null) {
+        hasNextLazy = true;
+      }
+    }
+    var hasMore = totalPages != null
+        ? page < totalPages
+        : (hasNextLazy || items.isNotEmpty);
+    final sig = [for (final e in items) e.id];
+    final catalogKey = '$categoryId|$area|$year|$sort';
+    if (page > 1 &&
+        catalogKey == _lastCatalogKey &&
+        sig.isNotEmpty &&
+        sig.length == _lastCatalogIds.length &&
+        sig.asMap().entries.every((e) => e.value == _lastCatalogIds[e.key])) {
+      hasMore = false;
+    }
+    _lastCatalogKey = catalogKey;
+    _lastCatalogIds = sig;
+    return DramaSiteCatalogPage(items: items, hasMore: hasMore);
   }
 
   @override
@@ -1699,14 +1869,39 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
         type: 'search',
       );
     } else {
-      envelope = await _runScript(
-        script: rule.findRule,
-        myUrl: myUrl,
-        page: 1,
-        cls: '',
-        keyword: query,
-        type: 'search',
-      );
+      // C3：search_url/searchFind 是一等字段（searchFind 的
+      // JS/声明式/'*' 各路已在上面接完）；find_rule 是模块
+      // home() 形态、规则又没声明 searchFind 时，搜索入口就是
+      // 模块自家 search()——MY_URL 已按 search_url 模板组好
+      // （kw 在内）、MY_KEYWORD 也已注入，改调它；模块没这面
+      // 或跑挂才回落 find_rule＋keyword 旧路（最后手段）。
+      final moduleSearch = rule.searchFind.isEmpty
+          ? _moduleSearchScript()
+          : null;
+      Map<String, dynamic>? searched;
+      if (moduleSearch != null) {
+        try {
+          searched = await _runScript(
+            script: moduleSearch,
+            myUrl: myUrl,
+            page: 1,
+            cls: '',
+            keyword: query,
+            type: 'search',
+          );
+        } catch (_) {
+          searched = null;
+        }
+      }
+      envelope = searched ??
+          await _runScript(
+            script: rule.findRule,
+            myUrl: myUrl,
+            page: 1,
+            cls: '',
+            keyword: query,
+            type: 'search',
+          );
     }
     final items = haikuoMapCatalogItems(
       _itemsOf(envelope),
