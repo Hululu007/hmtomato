@@ -582,12 +582,96 @@ class HaikuoStore {
     Future<HaikuoDuplicateDecision> Function(List<HaikuoDuplicate> duplicates)?
     onDuplicates,
   }) async {
+    final origin = '文件：${p.basename(file.path)}';
+    // 整库直迁降峰值（适配批 G9）：.db 备份库走按路径分页读
+    // 行，不再整份读字节＋全表一次入内存（5,183 条真库旧路
+    // 峰值约 1.81GB）。只嗅文件头判定；打开失败（路径是内容
+    // URI 伪路径等）回落字节路。测试注入了 _dbReader 时也走
+    // 字节路，钩子口径不变。
+    if (_dbReader == null && await _isSqliteFile(file)) {
+      try {
+        return await _importDbFilePaged(
+          file,
+          origin: origin,
+          onDuplicates: onDuplicates,
+        );
+      } on DatabaseException {
+        // 按路径打不开就回落整份字节路，不让用户吃失败。
+      }
+    }
     final bytes = await file.readAsBytes();
-    return importBytes(
-      bytes,
-      origin: '文件：${p.basename(file.path)}',
-      onDuplicates: onDuplicates,
-    );
+    return importBytes(bytes, origin: origin, onDuplicates: onDuplicates);
+  }
+
+  /// 只读文件头判 SQLite 魔数（"SQLite format 3\0"）。
+  Future<bool> _isSqliteFile(File file) async {
+    RandomAccessFile? raf;
+    try {
+      raf = await file.open();
+      final head = await raf.read(16);
+      return isSqliteBytes(head);
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        await raf?.close();
+      } catch (_) {}
+    }
+  }
+
+  /// 按路径分页直迁 .db 备份库：源文件只读打开（不复制临时
+  /// 文件），articlelistrule 按 rowid 每 200 行一页读出、转
+  /// 规则、解析、攒进同一份待入库列表，最后仍走 addAll 一
+  /// 次合并——重复决定与结果口径与整份字节路逐字一致，峰值
+  /// 只剩「入库列表＋一页行」，不再同时持有文件字节＋全表
+  /// 行＋全量规则映射三份大拷贝。
+  Future<HaikuoImportResult> _importDbFilePaged(
+    File file, {
+    required String origin,
+    Future<HaikuoDuplicateDecision> Function(List<HaikuoDuplicate> duplicates)?
+    onDuplicates,
+  }) async {
+    final db = await openDatabase(file.path, readOnly: true);
+    try {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='articlelistrule'",
+      );
+      if (tables.isEmpty) {
+        throw const HaikuoFormatException('数据库里没有找到规则表 articlelistrule');
+      }
+      const pageSize = 200;
+      final programs = <HaikuoProgram>[];
+      var sawRule = false;
+      var offset = 0;
+      while (true) {
+        final rows = await db.query(
+          'articlelistrule',
+          limit: pageSize,
+          offset: offset,
+          orderBy: 'rowid',
+        );
+        if (rows.isEmpty) break;
+        final rules = _rulesFromDbRows([
+          for (final row in rows)
+            {for (final entry in row.entries) entry.key: entry.value},
+        ]);
+        if (rules.isNotEmpty) {
+          sawRule = true;
+          programs.addAll(HaikuoCodec.parseDecoded(rules, origin: origin));
+        }
+        offset += rows.length;
+        if (rows.length < pageSize) break;
+      }
+      if (!sawRule) {
+        throw const HaikuoFormatException('数据库里没有找到可导入的规则');
+      }
+      if (programs.isEmpty) {
+        throw const HaikuoFormatException('数据库里没有识别到海阔小程序条目');
+      }
+      return await addAll(programs, origin: origin, onDuplicates: onDuplicates);
+    } finally {
+      await db.close();
+    }
   }
 
   /// 从内存字节导入：文件选择器在部分机型上拿不到路径时，
