@@ -2029,6 +2029,76 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
   function stripTags(raw) {
     return String(raw || '').replace(/<\/?[a-zA-Z][^>]*>/g, '');
   }
+  // 简介/标题「乱码代码」还原（2026-12-08 用户令：部分海阔站点规则的详情
+  // 简介显示成乱码代码）。规则把页面文本原样塞进 title/desc 时会带出：
+  // 字面量转义（\u5267、\xE5）、URL 编码（%E5%89%A7）、整段 base64、
+  // 两层 HTML 实体、没剥的 <script>/标签、以及 GBK 被当 latin1 解出来的
+  // 「¾çÇé」。逐种按形态判，正常中文一个字不动。
+  function fixGarbledText(value) {
+    var text = String(value == null ? '' : value);
+    if (!text) return '';
+    if (text.indexOf('\\') >= 0) {
+      if (/\\u[0-9a-fA-F]{4}/.test(text)) {
+        text = text.replace(/\\u([0-9a-fA-F]{4})/g, function (m, hex) {
+          try { return String.fromCharCode(parseInt(hex, 16)); } catch (e) { return m; }
+        });
+      }
+      text = text.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
+        .replace(/\\t/g, ' ').replace(/\\\//g, '/');
+    }
+    if (text.indexOf('%') >= 0) {
+      var pm = text.match(/(?:%[0-9a-fA-F]{2})+/g) || [];
+      var encLen = 0;
+      for (var pi = 0; pi < pm.length; pi++) encLen += pm[pi].length;
+      if (encLen >= 6 && encLen * 2 >= text.length) {
+        try { text = decodeURIComponent(text); } catch (e) {}
+      }
+    }
+    var trimmed = text.replace(/^\s+|\s+$/g, '');
+    if (trimmed.length >= 16 && trimmed.length % 4 === 0 &&
+        /^[A-Za-z0-9+\/=\-_]+$/.test(trimmed) && /[0-9+\/=]/.test(trimmed)) {
+      try {
+        var bin = atob(trimmed.replace(/-/g, '+').replace(/_/g, '/'));
+        var bytes = new Uint8Array(bin.length);
+        for (var bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
+        var decodedText = new TextDecoder('utf-8').decode(bytes);
+        if (/[\u4e00-\u9fff]/.test(decodedText)) text = decodedText;
+      } catch (e) {}
+    }
+    text = decodeEntities(decodeEntities(text));
+    text = text.replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '');
+    text = text.replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|tr|h[1-6])\s*>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+    var cjkCount = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+    var highCount = (text.match(/[\u0080-\u00ff]/g) || []).length;
+    if (cjkCount === 0 && highCount >= 4) {
+      try {
+        var raw = new Uint8Array(text.length);
+        for (var ri = 0; ri < text.length; ri++) raw[ri] = text.charCodeAt(ri) & 0xff;
+        var fixed = new TextDecoder('gbk').decode(raw);
+        var fixedCjk = (fixed.match(/[\u4e00-\u9fff]/g) || []).length;
+        if (fixedCjk >= 2 && fixedCjk * 4 >= fixed.length) text = fixed;
+      } catch (e) {}
+    }
+    return text;
+  }
+  // 整段是 JS 片段时不显示（规则选错字段时，详情页原本会把脚本正文
+  // 当简介铺出来）。判据苛刻：没有中文 + 命中两处以上代码特征 + 够长。
+  function looksLikeCode(text) {
+    var t = String(text || '');
+    if (t.length < 40) return false;
+    if (/[\u4e00-\u9fff]/.test(t)) return false;
+    var markers = [/function\s*\(/, /\bvar\s+\w+\s*=/, /\blet\s+\w+\s*=/, /=>/,
+      /document\./, /window\./, /\$\(/, /\}\)?;/, /\breturn\s+/, /===|!==/];
+    var hits = 0;
+    for (var i = 0; i < markers.length; i++) {
+      if (markers[i].test(t)) hits++;
+      if (hits >= 2) return true;
+    }
+    return false;
+  }
   function itemPic(it) {
     var pic = (it && (it.pic || it.img || it.cover || it.pic_url)) || '';
     if (!pic) return '';
@@ -2036,8 +2106,13 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
     if (hasFlag(pic, 'ignoreImg=true')) return '';
     return imageSrc(pic);
   }
-  function itemTitle(it) { return decodeEntities(stripTags((it && (it.title || it.name)) || '')); }
-  function itemDesc(it) { return decodeEntities(stripTags((it && (it.desc || it.remarks || it.note)) || '')); }
+  function itemTitle(it) {
+    return fixGarbledText((it && (it.title || it.name)) || '')
+      .replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+  }
+  function itemDesc(it) {
+    return fixGarbledText((it && (it.desc || it.remarks || it.note)) || '');
+  }
   // 平铺色块：与海阔 tab 网格同一套色板，字形取标题首个字母/数字
   // （跳过开头的表情与符号，避免代理对截半个显示成“?”）。
   var TILE_COLORS = ['#FF8A3D', '#3B82F6', '#A855F7', '#22C55E', '#EF4444', '#14B8A6', '#F59E0B', '#6366F1'];
@@ -4398,9 +4473,10 @@ const String haikuoRuntimeHtml = r'''<!doctype html>
         closeEpGrid();
         // 简介正文在 title 里，带 &nbsp; 缩进与 <br/> 换行：先换行、
         // 去标签，再还原实体，最后转义后按 pre-wrap 显示。
-        var body = String((it && (it.title || it.desc)) || '');
+        var body = fixGarbledText((it && (it.title || it.desc)) || '');
         body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
         body = decodeEntities(body);
+        if (looksLikeCode(body)) body = '';
         var dDescStyle = textStyleExtra(it);
         html += '<div class="d-desc" data-index="' + index + '"' + (dDescStyle ? ' style="' + dDescStyle + '"' : '') + '>' + escapeHtml(body) + '</div>';
         return;

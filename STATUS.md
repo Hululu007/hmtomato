@@ -1189,3 +1189,74 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 ## 8. 未推远端
 
 源码本地已提交（419f0b4），没推 GitHub——推会触发一轮云构建，用户说推再推。
+
+# 2026.12.53（2026-12-08 用户令：删骨架 / 内置站真删 / 简介乱码）
+
+## 1. 新增骨架整套删除，只留自带结构
+
+用户令：「删除所有新增骨架」。做法是**连体系一起拆**，不是关开关：
+
+- 删除 `lib/skeletons/`（9 个文件：大图流 / 泳道流 / 杂志墙 / 竖列清单 /
+  Koreplay 大卡片 / 密排宫格 / 部件 / 注册表 / 数据槽）与
+  `lib/services/app_skeleton.dart`。
+- `home_page.dart`：去掉骨架分支与 `_skeletonData`、分区判路辅助
+  （`_ZoneKind` / `_openCurrentZoneSourcePicker` / `_currentZoneSourceLabel`）。
+- `settings_page.dart`：去掉「设置 → 外观 → 界面骨架」入口、选择弹窗与落盘。
+- `main.dart`：去掉骨架偏好读取、监听与底栏图标模式（`showLabels` 恒真）。
+- `site_browse_page.dart`：去掉自定义骨架的顶栏/胶囊条分支。
+- 保留**规则自带版式**（`col_type` 的列数与条目级混排）：那属于海阔规则声明
+  的 UI，不是 App 骨架，用户之前点名要过。
+- 测试：删 `test/skeleton_zone_and_koreplay_test.dart`；`haikuo_detail_works_*`
+  只留作品区那组。
+
+## 2. 内置站模块：真删 + 外部安装 / 更新 / 替换
+
+`lib/services/builtin_site_modules.dart` 改写为**文件化存储**：
+
+- 落点：`<应用支持目录>/site_modules/`
+  - `bundled.json`：随包清单快照（首启从 `assets/builtin_sites/modules.json`
+    复制，之后只读，用于恢复 / 导出）
+  - `sites/<id>.json`：一个站一个模块文件
+- 装载：首启把快照铺成一个个模块文件（老版本的「已卸载 id」偏好只在这一步
+  用一次，用户原来卸掉的站不铺回来）；之后扫目录建表，**坏文件只跳过**。
+  用户把 json 丢进 `sites/` 也算外部安装。
+- 卸载 = **删文件**（真删、重启不复活）；装回 = 按快照写回文件。
+- `installFromText()`：吃单站对象 / `{sites:[…]}` 包 / 数组，同 id 已存在
+  = 替换更新（桥、分类、版本以新文件为准）。
+- `SourceRegistry.isBuiltinEnabled` 改成只看「模块装没装」，不再另记一份
+  关掉名单——装回来立刻可用，不会残留旧标记。
+- 新页 `lib/pages/builtin_site_modules_page.dart`：站源管理 → 内置站点模块。
+  搜索 + 逐站 安装 / 删除 / 导出 + 「从文件安装」（json/zip）+「全部恢复」。
+- `lib/services/builtin_site_module_import.dart`：文件选择、zip 解包、导出
+  （单站 .json / 多站 .zip）与系统分享。
+- 站点列表长按/批量删除内置站 → 真删模块文件；文案改成「模块文件一并删除，
+  可在内置站点模块里装回或从外部导入」。
+
+## 3. 海阔详情简介乱码
+
+`lib/hiker/haikuo_text_clean.dart`（新）+ `haikuo_entities.dart`（实体解码抽出）：
+
+- 还原六种形态：字面量 `\uXXXX` / `\xXX`、整段 URL 编码、整段 base64、
+  两层 HTML 实体、HTML/script 标签、GBK 被当 latin1 解的 `¾çÇé`。
+- 每一步都先判形态（编码片段要占一半以上、base64 要全是 base64 字符等），
+  正常中文简介零改动。
+- 整段是 JS 片段（无中文 + 两处以上代码特征 + 长度门槛）→ 简介留空，
+  不把脚本当简介铺出来。
+- 接入点：`haikuo_site_client._cleanText`（标题/备注/线路）、详情 `rich_text`
+  正文走 `cleanHaikuoRichText`；运行页 `haikuo_runtime_html.dart` 同步加
+  `fixGarbledText()` / `looksLikeCode()`，`itemTitle`/`itemDesc`/简介正文都过它。
+
+## 4. 验证
+
+- 新增测试：`test/builtin_site_module_store_test.dart`（9 条：铺盘、真删、
+  重启不复活、装回、外部安装、同 id 覆盖更新、数组形态、导出、全部恢复、
+  外部站单删）、`test/haikuo_text_clean_test.dart`（11 条：六种乱码 + 正常文本
+  不误伤 + 代码片段）。
+- `flutter analyze lib`：0 error / 0 warning（顺手清掉 `haikuo_export.dart`
+  里一条历史 warning）。
+- 全量 `flutter test`：见构建记录（基线存量失败项与本轮无关）。
+
+## 5. 未验
+
+- 真机未验：真删后站表刷新、外部 json/zip 安装、简介乱码在具体站点的实际效果。
+- 章节「模块文件被外部改坏」只有单测的坏文件跳过逻辑，没有真机文件破坏复现。

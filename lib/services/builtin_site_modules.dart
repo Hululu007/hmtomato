@@ -1,30 +1,36 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_log.dart';
 
-/// 内置站点模块层（2026-12-07 用户令）：
+/// 内置站点模块层（2026-12-07 用户令，2026-12-08 改「真删」）：
 ///
-/// 「影视/短剧的内置站点从核心摘出来，通过桥嫁接播放，仍打包在 APK 里，
-///  但能卸载、能安装，方便维护站点。」
+/// ```text
+/// 「影视/短剧的内置站点从核心摘出来，通过桥嫁接播放；卸载要真从里面删掉，
+///  也能从外部安装、更新、替换。」
+/// ```
 ///
-/// 分三层：
-/// - **清单层（本文件）**：`assets/builtin_sites/modules.json` 是内置站点
-///   的唯一真源——站 id / 显示名 / 分类 / 所在区（短剧或影视）/ 走哪条
-///   「桥」全在那里维护。改站点不用动 Dart 代码。
+/// 分四层：
+/// - **清单层**：`assets/builtin_sites/modules.json` 是随包快照——第一次
+///   启动时整份复制到应用目录下的 `site_modules/bundled.json`，之后**只读**，
+///   用来「恢复内置站」「导出模板」。
+/// - **存储层**：一个站模块 = 应用目录 `site_modules/sites/<id>.json`
+///   一个文件。装 = 写文件，卸载 = **删文件**（真删，重启不复活）；
+///   用户把模块 json 丢进这个目录，下次启动也算装上（外部安装的口子）。
 /// - **桥层**（`drama_site_content.dart` 的 `builtinSiteBridgeClient`）：
-///   按模块声明的 `bridge` 造内容客户端——`core`（核心按 id 分派）、
-///   `maccms`（苹果 CMS 接口站，参数只给基址）、`coreOnly`、
-///   `coreFallback`。新增一个苹果 CMS 站只要在 JSON 里加一条。
-/// - **装卸层（本文件）**：卸载 = 记进本地卸载表 + 从站表消失 + 不可播；
-///   安装 = 清掉记录、从随包清单里重新注册。清单本身仍在 APK 内，所以
-///   「删除」不会把安装包拆了，随时能装回来。
+///   按模块声明的 `bridge` 造内容客户端——`core` / `maccms` / `coreOnly` /
+///   `coreFallback`。新增一个苹果 CMS 站只要写一份 json。
+/// - **装卸层（本文件）**：`installFromText()` 接外部文件（单站对象、
+///   `{sites:[…]}` 包、数组都能吃），同 id 已存在即**替换更新**。
 ///
-/// 失败姿态：清单读不到或解析不了时返回空表，`drama_sites.dart` 用极小
-/// 兜底表顶上（不让短剧区整块空掉），并在日志里留一句。
+/// 失败姿态：随包快照读不到时 `_bundled` 为空，恢复/导出功能不可用但已装
+/// 的模块照常跑；单个模块文件坏了只跳过那一个并留日志，不掀整张表。
 
 /// 一条内置站点模块。
 class BuiltinSiteModule {
@@ -58,6 +64,33 @@ class BuiltinSiteModule {
   final String description;
 
   bool get isShortZone => zone == 'short';
+
+  /// 落盘 / 导出用的 JSON（与随包清单同形，装回去能原样认）。
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'zone': zone,
+    if (version.isNotEmpty) 'version': version,
+    if (description.isNotEmpty) 'description': description,
+    if (bridge != 'core') 'bridge': bridge,
+    if (params.isNotEmpty) 'params': params,
+    'categories': [
+      for (final category in categories)
+        {'id': category.id, 'name': category.name, if (category.path.isNotEmpty) 'path': category.path},
+    ],
+  };
+
+  BuiltinSiteModule copyWith({String? version, String? description}) =>
+      BuiltinSiteModule(
+        id: id,
+        name: name,
+        zone: zone,
+        categories: categories,
+        bridge: bridge,
+        params: params,
+        version: version ?? this.version,
+        description: description ?? this.description,
+      );
 }
 
 class BuiltinSiteCategory {
@@ -68,19 +101,57 @@ class BuiltinSiteCategory {
   final String path;
 }
 
+/// 一次外部安装 / 更新的结果（界面按它报账，不吹成功）。
+class BuiltinSiteImportResult {
+  const BuiltinSiteImportResult({
+    required this.installed,
+    required this.replaced,
+    required this.failed,
+    this.messages = const [],
+  });
+
+  /// 新装上的站数。
+  final int installed;
+
+  /// 覆盖更新的站数（同 id 已存在）。
+  final int replaced;
+
+  /// 没吃下的条目数。
+  final int failed;
+
+  /// 每条失败 / 提示一行（截断给界面看）。
+  final List<String> messages;
+
+  int get total => installed + replaced;
+
+  String get summary {
+    final parts = <String>[];
+    if (installed > 0) parts.add('新装 $installed 个');
+    if (replaced > 0) parts.add('更新 $replaced 个');
+    if (failed > 0) parts.add('失败 $failed 条');
+    if (parts.isEmpty) parts.add('没有可用的站点模块');
+    return parts.join('，');
+  }
+}
+
 /// 内置站点模块注册处。
 class BuiltinSiteModules {
   BuiltinSiteModules._();
 
   static const assetPath = 'assets/builtin_sites/modules.json';
 
-  /// 卸载记录（模块 id 列表）的偏好键。
+  /// 老版本的「已卸载 id 列表」偏好键：只用于升级迁移——首次把随包清单
+  /// 铺到磁盘时，这些站按用户原来的选择不装。真删之后不再写它。
   static const uninstalledKey = 'builtin_site_modules_uninstalled';
 
   /// 清单变更计数：装卸 / 重载后自增，页面可监听它重建站表。
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
+  /// 已安装（= 磁盘上有模块文件）的模块。
   static final Map<String, BuiltinSiteModule> _byId = {};
+
+  /// 随包快照（bundled.json）里的模块：用来恢复 / 导出 / 列「可安装」。
+  static final Map<String, BuiltinSiteModule> _bundled = {};
 
   /// 清单里的桥名 → 一句说明（给维护者看，也用于校验拼写）。
   static const Map<String, String> bridgeNames = {
@@ -94,8 +165,13 @@ class BuiltinSiteModules {
   static String _formatVersion = '';
   static String _updated = '';
 
+  /// 内存模式（测试 / loadFromJson）：不做文件读写，装卸只改内存。
+  static bool _memoryMode = false;
+
+  /// 测试注入的存储根目录。
+  static Directory? _rootOverride;
+
   static Set<String> _uninstalled = <String>{};
-  static bool _uninstalledLoaded = false;
 
   /// 清单是否已成功装载。false 时调用方用兜底表。
   static bool get isLoaded => _loaded;
@@ -103,12 +179,39 @@ class BuiltinSiteModules {
   static String get formatVersion => _formatVersion;
   static String get updated => _updated;
 
-  /// 全部模块（清单顺序，稳定）。
+  /// 已安装模块（清单顺序，稳定）。
   static List<BuiltinSiteModule> get all => List.unmodifiable(_byId.values);
+
+  /// 随包快照里的全部模块（含已卸载的）——站源管理用它列「可安装」。
+  static List<BuiltinSiteModule> get bundled =>
+      List.unmodifiable(_bundled.values);
 
   static BuiltinSiteModule? byId(String id) => _byId[id];
 
+  static BuiltinSiteModule? bundledById(String id) => _bundled[id];
+
   static bool contains(String id) => _byId.containsKey(id);
+
+  /// 这个 id 是不是「认识的内置模块」（随包快照里有，或现在还装着）。
+  static bool isKnownModule(String id) =>
+      _bundled.containsKey(id) || _byId.containsKey(id);
+
+  /// 这个 id 是不是随包自带的模块（用于区分「外部导入的站」）。
+  static bool isInstalledBundled(String id) => _bundled.containsKey(id);
+
+  /// 已卸载 = 随包快照里有、磁盘上却没有。真删后是这份语义。
+  static bool isUninstalled(String id) =>
+      _bundled.containsKey(id) && !_byId.containsKey(id);
+
+  /// 已卸载的模块 id。
+  static Set<String> get uninstalledIds => {
+    for (final id in _bundled.keys)
+      if (!_byId.containsKey(id)) id,
+  };
+
+  // ---------------------------------------------------------------------
+  // 装载
+  // ---------------------------------------------------------------------
 
   static bool _loading = false;
 
@@ -119,45 +222,157 @@ class BuiltinSiteModules {
     load().whenComplete(() => _loading = false);
   }
 
-  /// 装载随包清单。可重复调用（重载会替换整表）。
+  /// 装载：铺随包快照 → 扫磁盘模块文件 → 建表。可重复调用。
   static Future<void> load() async {
+    _memoryMode = false;
     try {
-      final text = await rootBundle.loadString(assetPath);
-      loadFromJson(text);
+      final dir = await storeDir();
+      final bundledFile = File(p.join(dir.path, 'bundled.json'));
+      if (!await bundledFile.exists()) {
+        final text = await rootBundle.loadString(assetPath);
+        await bundledFile.writeAsString(text, flush: true);
+      }
+      _loadBundled(await bundledFile.readAsString());
+
+      // 首次（含从老版本升级过来）：把随包清单铺成一个个模块文件。
+      //
+      // 判据是「sites 目录还不存在」，**不是**「目录里没有文件」——用户把
+      // 233 个站全删光（真删）之后，目录还在、只是空的，下次启动不能又
+      // 把整张表铺回来，否则「删了就没了」这条就是假的。
+      final sitesDir = Directory(p.join(dir.path, 'sites'));
+      final firstRun = !await sitesDir.exists();
+      if (firstRun) {
+        await sitesDir.create(recursive: true);
+        // 老版本的卸载记录只在这里用一次：用户之前卸掉的站不铺回来。
+        await _loadLegacyUninstalled();
+        final skip = _uninstalled;
+        for (final module in _bundled.values) {
+          if (skip.contains(module.id)) continue;
+          await _writeModuleFile(module);
+        }
+      }
+      await _reloadFromDisk();
+      _loaded = true;
     } catch (error) {
-      AppLog.w('builtin-sites', '内置站点模块清单装载失败，走兜底表', error: error);
-      _loaded = false;
+      // 拿不到可写的应用目录（单元测试、没有存储插件的运行环境）：
+      // 退回内存模式——清单照常从随包资源读，装卸只在本次运行内生效，
+      // 不写盘也不报错。这样站表不会因为存储不可用整块空掉。
+      AppLog.w('builtin-sites', '内置站点模块存储不可用，改用内存模式', error: error);
+      await _loadFromAssetMemory(error);
     }
-    await _loadUninstalled();
     revision.value++;
   }
 
-  /// 直接从 JSON 文本装载（测试与热更新共用）。
+  /// 纯内存装载（存储不可用时的降级）：随包清单进表，不写盘。
+  static Future<void> _loadFromAssetMemory(Object error) async {
+    _memoryMode = true;
+    try {
+      _loadBundled(await rootBundle.loadString(assetPath));
+    } catch (assetError) {
+      AppLog.w('builtin-sites', '内置站点模块清单读取失败，走兜底表', error: assetError);
+      _loaded = false;
+      return;
+    }
+    _byId
+      ..clear()
+      ..addAll(_bundled);
+    _uninstalled = <String>{};
+    _loaded = true;
+  }
+
+  /// 直接从 JSON 文本装载（测试与热更新共用）：只进内存，不落盘。
   static void loadFromJson(String text) {
+    _memoryMode = true;
+    final modules = _parseModules(text);
+    _byId
+      ..clear()
+      ..addAll(modules);
+    _bundled
+      ..clear()
+      ..addAll(modules);
+    _loaded = true;
+  }
+
+  static void _loadBundled(String text) {
     final parsed = jsonDecode(text);
     if (parsed is! Map) {
       throw const FormatException('内置站点模块清单不是对象');
     }
     _formatVersion = '${parsed['formatVersion'] ?? ''}';
     _updated = '${parsed['updated'] ?? ''}';
-    final sites = parsed['sites'];
-    if (sites is! List) {
-      throw const FormatException('内置站点模块清单缺 sites');
-    }
+    _bundled
+      ..clear()
+      ..addAll(_parseModules(text));
+  }
+
+  /// 扫 `sites/` 下的模块文件建表。单个坏文件只跳过。
+  static Future<void> _reloadFromDisk() async {
+    final sitesDir = await modulesDir();
     final next = <String, BuiltinSiteModule>{};
-    for (final raw in sites) {
-      if (raw is! Map) continue;
-      final id = '${raw['id'] ?? ''}'.trim();
-      if (id.isEmpty) continue;
-      final name = '${raw['name'] ?? ''}'.trim();
-      final zone = '${raw['zone'] ?? 'drama'}'.trim() == 'short'
-          ? 'short'
-          : 'drama';
-      final categories = <BuiltinSiteCategory>[];
-      final rawCats = raw['categories'];
-      if (rawCats is List) {
-        for (final cat in rawCats) {
-          if (cat is! Map) continue;
+    await for (final entity in sitesDir.list()) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+      try {
+        final text = await entity.readAsString();
+        final modules = _parseModules(text);
+        for (final module in modules.values) {
+          next[module.id] = module;
+        }
+      } catch (error) {
+        AppLog.w(
+          'builtin-sites',
+          '站点模块文件读取失败，已跳过：${p.basename(entity.path)}',
+          error: error,
+        );
+      }
+    }
+    _byId
+      ..clear()
+      ..addAll(next);
+    _uninstalled = {
+      for (final id in _bundled.keys)
+        if (!_byId.containsKey(id)) id,
+    };
+  }
+
+  /// 解析一段 JSON 成模块表：支持单站对象、`{sites:[…]}` 包、以及数组。
+  static Map<String, BuiltinSiteModule> _parseModules(String text) {
+    final parsed = jsonDecode(text);
+    final rawList = <dynamic>[];
+    if (parsed is List) {
+      rawList.addAll(parsed);
+    } else if (parsed is Map) {
+      if (parsed['sites'] is List) {
+        rawList.addAll(parsed['sites'] as List);
+      } else if (parsed['id'] != null || parsed['name'] != null) {
+        rawList.add(parsed);
+      } else if (parsed['data'] is List) {
+        rawList.addAll(parsed['data'] as List);
+      }
+    }
+    final out = <String, BuiltinSiteModule>{};
+    for (final raw in rawList) {
+      final module = _moduleFromRaw(raw);
+      if (module != null) out[module.id] = module;
+    }
+    if (out.isEmpty) {
+      throw const FormatException('没有找到站点模块（缺 id / name）');
+    }
+    return out;
+  }
+
+  static BuiltinSiteModule? _moduleFromRaw(dynamic raw) {
+    if (raw is! Map) return null;
+    final id = '${raw['id'] ?? ''}'.trim();
+    if (id.isEmpty) return null;
+    final name = '${raw['name'] ?? raw['title'] ?? ''}'.trim();
+    final zone = '${raw['zone'] ?? 'drama'}'.trim() == 'short'
+        ? 'short'
+        : 'drama';
+    final categories = <BuiltinSiteCategory>[];
+    final rawCats = raw['categories'] ?? raw['category'];
+    if (rawCats is List) {
+      for (final cat in rawCats) {
+        if (cat is Map) {
           final cid = '${cat['id'] ?? ''}'.trim();
           final cname = '${cat['name'] ?? ''}'.trim();
           if (cid.isEmpty && cname.isEmpty) continue;
@@ -168,81 +383,240 @@ class BuiltinSiteModules {
               path: '${cat['path'] ?? ''}',
             ),
           );
+        } else if (cat != null && '$cat'.trim().isNotEmpty) {
+          categories.add(BuiltinSiteCategory('$cat'.trim(), '$cat'.trim()));
         }
       }
-      if (categories.isEmpty) {
-        categories.add(const BuiltinSiteCategory('all', '全部'));
-      }
-      var bridge = '${raw['bridge'] ?? 'core'}'.trim();
-      if (bridge.isEmpty || !bridgeNames.containsKey(bridge)) bridge = 'core';
-      final params = <String, String>{};
-      final rawParams = raw['params'];
-      if (rawParams is Map) {
-        for (final entry in rawParams.entries) {
-          params['${entry.key}'] = '${entry.value}';
-        }
-      }
-      next[id] = BuiltinSiteModule(
-        id: id,
-        name: name.isEmpty ? id : name,
-        zone: zone,
-        categories: List.unmodifiable(categories),
-        bridge: bridge,
-        params: Map.unmodifiable(params),
-        version: '${raw['version'] ?? ''}',
-        description: '${raw['description'] ?? ''}',
-      );
     }
-    _byId
-      ..clear()
-      ..addAll(next);
-    _loaded = true;
+    if (categories.isEmpty) {
+      categories.add(const BuiltinSiteCategory('all', '全部'));
+    }
+    var bridge = '${raw['bridge'] ?? 'core'}'.trim();
+    if (bridge.isEmpty || !bridgeNames.containsKey(bridge)) bridge = 'core';
+    final params = <String, String>{};
+    final rawParams = raw['params'];
+    if (rawParams is Map) {
+      for (final entry in rawParams.entries) {
+        params['${entry.key}'] = '${entry.value}';
+      }
+    }
+    return BuiltinSiteModule(
+      id: id,
+      name: name.isEmpty ? id : name,
+      zone: zone,
+      categories: List.unmodifiable(categories),
+      bridge: bridge,
+      params: Map.unmodifiable(params),
+      version: '${raw['version'] ?? ''}',
+      description: '${raw['description'] ?? raw['desc'] ?? ''}',
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // 存储位置
+  // ---------------------------------------------------------------------
+
+  /// 测试注入：换存储根目录（不传就用应用支持目录）。
+  @visibleForTesting
+  static set rootOverride(Directory? dir) => _rootOverride = dir;
+
+  /// 模块存储根目录：`<应用支持目录>/site_modules`。
+  static Future<Directory> storeDir() async {
+    final root = _rootOverride ?? await getApplicationSupportDirectory();
+    final dir = Directory(p.join(root.path, 'site_modules'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// 模块文件目录：`<存储根>/sites`——一个站一个 json，卸载就是删文件。
+  static Future<Directory> modulesDir() async {
+    final dir = Directory(p.join((await storeDir()).path, 'sites'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  static Future<File> _moduleFile(String id) async {
+    final dir = await modulesDir();
+    return File(p.join(dir.path, '${_safeFileName(id)}.json'));
+  }
+
+  static String _safeFileName(String id) =>
+      id.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+
+  static Future<void> _writeModuleFile(BuiltinSiteModule module) async {
+    final file = await _moduleFile(module.id);
+    await file.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(module.toJson()),
+      flush: true,
+    );
   }
 
   // ---------------------------------------------------------------------
   // 装卸
   // ---------------------------------------------------------------------
 
-  static bool isUninstalled(String id) => _uninstalled.contains(id);
-
-  /// 已卸载的模块 id（只含清单里还认得的，防脏数据无限长）。
-  static Set<String> get uninstalledIds =>
-      {for (final id in _uninstalled) if (_byId.containsKey(id)) id};
-
-  /// 卸载：从站表消失、不可播；安装包不动，随时可装回。
+  /// 卸载：**删掉模块文件**（真删，重启不复活），站表随即消失。
   static Future<void> uninstall(String id) async {
     if (!_byId.containsKey(id)) return;
-    await _loadUninstalled();
-    if (_uninstalled.add(id)) {
-      await _persistUninstalled();
-      revision.value++;
+    if (!_memoryMode) {
+      try {
+        final file = await _moduleFile(id);
+        if (await file.exists()) await file.delete();
+      } catch (error) {
+        AppLog.w('builtin-sites', '站点模块 $id 删除失败', error: error);
+        rethrow;
+      }
     }
-  }
-
-  /// 安装：清掉卸载记录，模块按清单原样回来。
-  static Future<void> install(String id) async {
-    await _loadUninstalled();
-    if (_uninstalled.remove(id)) {
-      await _persistUninstalled();
-      revision.value++;
+    _byId.remove(id);
+    if (_bundled.containsKey(id)) {
+      _uninstalled.add(id);
     }
-  }
-
-  /// 批量安装 / 卸载（站源管理「全部恢复」用）。
-  static Future<void> setAllInstalled(bool installed) async {
-    await _loadUninstalled();
-    if (installed) {
-      if (_uninstalled.isEmpty) return;
-      _uninstalled.clear();
-    } else {
-      _uninstalled = _byId.keys.toSet();
-    }
-    await _persistUninstalled();
     revision.value++;
   }
 
-  static Future<void> _loadUninstalled() async {
-    if (_uninstalledLoaded) return;
+  /// 安装单个站：从随包快照里把这一份重新写回磁盘。
+  ///
+  /// 快照里没有这个 id（纯外部站的旧记录）时什么也不做，返回 false。
+  static Future<bool> install(String id) async {
+    final module = _bundled[id];
+    if (module == null) return false;
+    if (_byId.containsKey(id)) return true;
+    if (!_memoryMode) {
+      await _writeModuleFile(module);
+    }
+    _byId[id] = module;
+    _uninstalled.remove(id);
+    revision.value++;
+    return true;
+  }
+
+  /// 批量安装 / 卸载（「全部恢复」/「全部删除」用）。
+  static Future<void> setAllInstalled(bool installed) async {
+    if (installed) {
+      for (final module in _bundled.values) {
+        if (_byId.containsKey(module.id)) continue;
+        if (!_memoryMode) await _writeModuleFile(module);
+        _byId[module.id] = module;
+      }
+      _uninstalled.clear();
+    } else {
+      final ids = _byId.keys.toList();
+      for (final id in ids) {
+        if (!_memoryMode) {
+          try {
+            final file = await _moduleFile(id);
+            if (await file.exists()) await file.delete();
+          } catch (error) {
+            AppLog.w('builtin-sites', '站点模块 $id 删除失败，跳过', error: error);
+          }
+        }
+        _byId.remove(id);
+      }
+      _uninstalled = _bundled.keys.toSet();
+    }
+    revision.value++;
+  }
+
+  /// 删掉所有「外部装进来」的站（随包快照里没有的那些）。
+  static Future<int> removeExternalModules() async {
+    final ids = [
+      for (final id in _byId.keys)
+        if (!_bundled.containsKey(id)) id,
+    ];
+    for (final id in ids) {
+      await uninstallExternal(id);
+    }
+    return ids.length;
+  }
+
+  /// 删掉一个外部模块（不在随包快照里的）。
+  static Future<void> uninstallExternal(String id) async {
+    if (!_memoryMode) {
+      try {
+        final file = await _moduleFile(id);
+        if (await file.exists()) await file.delete();
+      } catch (error) {
+        AppLog.w('builtin-sites', '外部站点模块 $id 删除失败', error: error);
+        rethrow;
+      }
+    }
+    _byId.remove(id);
+    revision.value++;
+  }
+
+  /// 外部安装 / 更新：吃一段 JSON 文本（单站 / `{sites:[…]}` / 数组）。
+  ///
+  /// 同 id 已存在 = 替换更新（用新文件的桥、分类、版本覆盖），返回的
+  /// [BuiltinSiteImportResult.replaced] 会把它算进去。
+  static Future<BuiltinSiteImportResult> installFromText(String text) async {
+    final Map<String, BuiltinSiteModule> parsed;
+    try {
+      parsed = _parseModules(text);
+    } on FormatException catch (error) {
+      return BuiltinSiteImportResult(
+        installed: 0,
+        replaced: 0,
+        failed: 1,
+        messages: [error.message],
+      );
+    }
+    var installed = 0;
+    var replaced = 0;
+    var failed = 0;
+    final messages = <String>[];
+    for (final module in parsed.values) {
+      try {
+        final exists = _byId.containsKey(module.id);
+        if (!_memoryMode) await _writeModuleFile(module);
+        _byId[module.id] = module;
+        _uninstalled.remove(module.id);
+        if (exists) {
+          replaced++;
+        } else {
+          installed++;
+        }
+      } catch (error) {
+        failed++;
+        messages.add('${module.name}：写入失败');
+        AppLog.w('builtin-sites', '站点模块 ${module.id} 写入失败', error: error);
+      }
+    }
+    revision.value++;
+    return BuiltinSiteImportResult(
+      installed: installed,
+      replaced: replaced,
+      failed: failed,
+      messages: messages,
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // 导出
+  // ---------------------------------------------------------------------
+
+  /// 单个模块的 JSON 原文（已安装的优先，其次随包快照）。
+  static String? moduleJson(String id) {
+    final module = _byId[id] ?? _bundled[id];
+    if (module == null) return null;
+    return const JsonEncoder.withIndent('  ').convert(module.toJson());
+  }
+
+  /// 全部已安装模块打成一个 `{formatVersion, sites:[…]}` 包。
+  static String exportBundleJson({bool installedOnly = true}) {
+    final modules = installedOnly ? _byId.values : _bundled.values;
+    return const JsonEncoder.withIndent('  ').convert({
+      'formatVersion': 1,
+      'updated': DateTime.now().toIso8601String().split('T').first,
+      'note': '内置站点模块备份（导入时同 id 会覆盖更新）',
+      'sites': [for (final module in modules) module.toJson()],
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // 旧版本迁移
+  // ---------------------------------------------------------------------
+
+  static Future<void> _loadLegacyUninstalled() async {
     try {
       final preferences = await SharedPreferences.getInstance();
       final raw = preferences.getString(uninstalledKey);
@@ -256,37 +630,31 @@ class BuiltinSiteModules {
         }
       }
     } catch (error) {
-      AppLog.w('builtin-sites', '内置站点卸载表读取失败，按全部已安装处理', error: error);
+      AppLog.w('builtin-sites', '老卸载记录读取失败，按全部安装处理', error: error);
     }
-    _uninstalledLoaded = true;
   }
 
-  static Future<void> _persistUninstalled() async {
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(
-        uninstalledKey,
-        jsonEncode(_uninstalled.toList()..sort()),
-      );
-    } catch (error) {
-      AppLog.w('builtin-sites', '内置站点卸载表写入失败', error: error);
-    }
-  }
+  // ---------------------------------------------------------------------
+  // 测试
+  // ---------------------------------------------------------------------
 
   @visibleForTesting
   static void resetForTest() {
     _byId.clear();
+    _bundled.clear();
     _loaded = false;
     _formatVersion = '';
     _updated = '';
     _uninstalled = <String>{};
-    _uninstalledLoaded = true;
+    _memoryMode = true;
     revision.value++;
   }
 
   @visibleForTesting
   static void seedUninstalledForTest(Iterable<String> ids) {
     _uninstalled = ids.toSet();
-    _uninstalledLoaded = true;
+    for (final id in _uninstalled) {
+      _byId.remove(id);
+    }
   }
 }

@@ -3,14 +3,11 @@ import 'package:flutter/material.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
 import '../hiker/haikuo_site_client.dart';
-import '../services/app_skeleton.dart';
 import '../services/rule_skeleton_spec.dart';
 import '../services/m3u_export_db.dart';
 import '../services/source_registry.dart';
 import '../widgets/home/drama_site_grid.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
-import '../skeletons/skeleton_parts.dart';
-import 'package:flutter_lucide/flutter_lucide.dart';
 
 /// 分类回退：没分类就只留“全部”。
 List<DramaSiteCategory> browseCategories(List<DramaSiteCategory> raw) {
@@ -182,49 +179,15 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
 
   @override
   Widget build(BuildContext context) {
-    // 骨架切换：新骨架下这一页也换结构——顶栏压成一行文字条、分类改成
-    // 胶囊条、右下加浮动胶囊；自带结构完全走原来的分支。
-    final custom = skeletonUsesCustomLayout;
     return MoyiPageBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: custom
-            ? AppBar(
-                backgroundColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                titleSpacing: 4,
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.siteName,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () {},
-                      icon: const Icon(LucideIcons.heart, size: 19),
-                      tooltip: '收藏',
-                    ),
-                    IconButton(
-                      onPressed: () {},
-                      icon: const Icon(LucideIcons.ellipsis, size: 19),
-                      tooltip: '更多',
-                    ),
-                  ],
-                ),
-              )
-            : AppBar(
-                backgroundColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                title: Text(widget.siteName),
-                actions: [],
-              ),
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          title: Text(widget.siteName),
+          actions: [],
+        ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _client == null
@@ -248,9 +211,8 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                             // 规则自带的多页（pages）：模块化的首页/分类/
                             // 排行各成一页，顶部一排 tab 直接切，别让
                             // 用户去分类里瞎找（2026-12-07 补）。
-                            if (custom && _uiPages.isNotEmpty) _pageTabBar(),
-                            if (_activePagePath == null)
-                              custom ? _skeletonChips() : _categoryChips(),
+                            if (_uiPages.isNotEmpty) _pageTabBar(),
+                            if (_activePagePath == null) _categoryChips(),
                           ],
                         ),
                       ),
@@ -271,13 +233,11 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                         siteId: widget.siteId,
                         categoryId: _selectedId,
                         gridWidth: constraints.maxWidth,
-                        // 新骨架 + 规则声明了版式：列数按规则走。
-                        columns: custom && _ruleSpec != null
-                            ? _ruleSpec!.columns
-                            : 3,
-                        // 条目级 col_type 混排（banner/网格/横条/文字行）
-                        // 只在规则自带 UI 的浏览页打开。
-                        mixedLayout: custom && _ruleSpec != null,
+                        // 规则自带版式（col_type 声明的列数）优先，
+                        // 没声明就是原来的三列。
+                        columns: _ruleSpec?.columns ?? 3,
+                        // 条目级 col_type 混排（banner/网格/横条/文字行）。
+                        mixedLayout: _ruleSpec != null,
                         ruleColType: _ruleColType,
                         client: _client,
                         autoSaveToDb: true,
@@ -361,29 +321,6 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
       _activePagePath = page.path;
       _selectedId = "$haikuoPageTabPrefix${page.path}";
     });
-  }
-
-  /// 新骨架下的分类条：胶囊形态（选中带色点）。多级分类仍按层级下钻，
-  /// 只是每一行换成同款胶囊。
-  Widget _skeletonChips() {
-    final cats = _categories;
-    if (!browseHasHierarchy(cats)) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: SkeletonChipBar(
-          labels: [for (final c in cats) c.name],
-          index: cats
-              .indexWhere((c) => c.id == _selectedId)
-              .clamp(0, cats.length - 1),
-          onSelect: (i) => setState(() {
-            _lastCategoryId = cats[i].id;
-            _activePagePath = null;
-            _selectedId = cats[i].id;
-          }),
-        ),
-      );
-    }
-    return _categoryChips();
   }
 
   Widget _chipRow(

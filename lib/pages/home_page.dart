@@ -62,10 +62,6 @@ import 'video_page.dart';
 import '../widgets/site_import_flow.dart';
 import 'package:fqapp/widgets/xp/xp_dialog_shell.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
-import '../services/app_skeleton.dart';
-import '../skeletons/hero_wall_skeleton.dart';
-import '../skeletons/home_skeleton.dart' as skel;
-import '../skeletons/skeleton_registry.dart';
 
 /// 书城首页：以书为主的书架。
 ///
@@ -943,90 +939,6 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   /// 下拉与冷启动错误里的「重试」都走手动刷新：手动刷新会跳过续接快照，
   /// 用服务端的第一页整体替换列表（官方 `SaasClientReqType.Refresh`）。
-  /// 交给骨架的全部输入：只给数据与回调，页面结构由骨架自己决定。
-  skel.HomeSkeletonData _skeletonData(HomeState state) {
-    final categories = _categoriesOf(state);
-    return skel.HomeSkeletonData(
-      items: _visibleItems(state),
-      categories: [for (final category in categories) category.label],
-      categoryIndex: state.tabIndex,
-      loading: state.isLoading,
-      loadingMore: state.isLoadMore,
-      hasMore: state.hasMore,
-      error: state.error,
-      onRefresh: _refresh,
-      onLoadMore: () {
-        ref.read(homeProvider.notifier).loadMore();
-      },
-      onSelectCategory: _homeTabs.select,
-      onOpenItem: _openItem,
-      onOpenSearch: _openSearch,
-      onOpenCategoryPage: _openCategory,
-      onOpenRanks: _openRanks,
-      onOpenSourcePicker: _openCurrentZoneSourcePicker,
-      sourceLabel: _currentZoneSourceLabel,
-    );
-  }
-
-  /// 骨架版首页的「站点」入口（2026-12-07 用户令）：按当前分类落到对应
-  /// 区的站点列表——影视走影视站表、短剧走短剧站表、小说/听书/漫画走
-  /// 各自阅读区源表；推荐/漫剧/网盘这些没有独立源表的档，退到影视站表
-  /// （与自带结构点头像同一把选择）。
-  Future<void> _openCurrentZoneSourcePicker() async {
-    switch (_currentZoneKind()) {
-      case _ZoneKind.shortDrama:
-        return _openSiteList();
-      case _ZoneKind.novel:
-        return _openReadingSiteList(ReadingZone.novel);
-      case _ZoneKind.audio:
-        return _openReadingSiteList(ReadingZone.audio);
-      case _ZoneKind.comic:
-        return _openReadingSiteList(ReadingZone.comic);
-      case _ZoneKind.film:
-        return _openFilmSiteList();
-    }
-  }
-
-  /// 当前分类属于哪个取数区。按 label 判、不按下标，分类增减不影响。
-  _ZoneKind _currentZoneKind() {
-    final state = ref.read(homeProvider);
-    final categories = _categoriesOf(state);
-    final index = state.tabIndex;
-    final label = index >= 0 && index < categories.length
-        ? categories[index].label
-        : '';
-    return switch (label) {
-      '短剧' => _ZoneKind.shortDrama,
-      '小说' => _ZoneKind.novel,
-      '听书' => _ZoneKind.audio,
-      '漫画' => _ZoneKind.comic,
-      _ => _ZoneKind.film,
-    };
-  }
-
-  /// 骨架「站点」条上显示的当前源名。没选过 / 多源合并时回空串（条上
-  /// 只写「站点 · 切换」，不硬编一个假名字）。
-  String get _currentZoneSourceLabel {
-    final kind = _currentZoneKind();
-    switch (kind) {
-      case _ZoneKind.shortDrama:
-        return dramaSiteById(_dramaSiteId).name;
-      case _ZoneKind.novel:
-      case _ZoneKind.audio:
-      case _ZoneKind.comic:
-        final zone = switch (kind) {
-          _ZoneKind.novel => ReadingZone.novel,
-          _ZoneKind.audio => ReadingZone.audio,
-          _ => ReadingZone.comic,
-        };
-        final id = _readingSiteIdOf(zone);
-        if (id == null) return '多源合并';
-        return SourceRegistry.instance.customById(id)?.name ??
-            dramaSiteById(id).name;
-      case _ZoneKind.film:
-        return _filmSiteName ?? '';
-    }
-  }
 
   Future<void> _refresh() =>
       ref.read(homeProvider.notifier).load(manualRefresh: true);
@@ -1072,12 +984,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(homeProvider);
-    // 界面骨架：注册表里没登记自带结构，所以查不到 = 走下面原有的历史
-    // 结构（一个像素都不动）；查到就把同一份数据交给那套骨架自己画。
-    final skeleton = homeSkeletonFor(skeletonNotifier.value);
-    if (skeleton != null) {
-      return buildSkeletonPage(context, skeleton, _skeletonData(state));
-    }
     final palette = HomePalette.of(context);
     final categories = _categoriesOf(state);
     final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
@@ -2398,6 +2304,3 @@ class _HomePageState extends ConsumerState<HomePage> {
     await openBookDetail(context, item, entry: BookOpenEntry.shelf);
   }
 }
-
-/// 首页各分类落到哪个取数区（只给骨架的「站点」入口判路用）。
-enum _ZoneKind { film, shortDrama, novel, audio, comic }

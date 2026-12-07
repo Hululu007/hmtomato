@@ -102,15 +102,16 @@ String? resolveCurrentSiteId(String? currentId, List<String> visibleIds) {
 
 /// 长按删/藏的执行入口（三个调用点共用）：导入站走修仙版自己的
 /// [SourceRegistry.removeCustom] 真删除（删登记；Python 导入站同时
-/// 删除本地文件副本；jar 站只释放、不删文件）；内置站只隐藏不删除，
-/// 走已有的 [SourceRegistry.setBuiltinEnabled]（开关在「站源管理」
-/// 里可再打开恢复）。行 id 先归一化成核心站 id 再记隐藏：种子行
+/// 删除本地文件副本；jar 站只释放、不删文件）；内置站走
+/// [SourceRegistry.uninstallBuiltinSite] **真删模块文件**（站表消失、
+/// 不可播、重启不复活），要装回来去「站源管理 → 内置站点模块」按随包
+/// 快照装回，或从外部 json/zip 导入。行 id 先归一化成核心站 id：种子行
 /// `seed_x` / jar 行 `jar:zakatv:ZakaXxx` 与裸站行 `x` 是同一站，
 /// 站源管理里的开关管的也是裸 id，归一化后两边才对得上。
 ///
-/// 2026-12-07 起内置站升级成「随包模块」：这里走
-/// [SourceRegistry.uninstallBuiltinSite] 真卸载（站表消失、不可播），
-/// 模块清单仍在安装包里，站源管理里一行开关即装回。
+/// 2026-12-08 起内置站是「可装卸模块」：这里走
+/// [SourceRegistry.uninstallBuiltinSite] 真删文件，「内置站点模块」页里
+/// 可一键装回或从外部安装、更新、替换。
 /// 返回 true 表示删/卸载成了，弹窗把该行摘掉；false 则行留着。
 Future<bool> deleteSiteGridEntry(SiteGridEntry entry) async {
   if (entry.zone == SiteGridZone.plugin) {
@@ -466,7 +467,8 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
         content: Text(
           isImport
               ? '确定删除「${entry.name}」吗？删除后从站点列表移除；Python 导入站同时删除本地文件副本。操作不可恢复。'
-              : '「${entry.name}」会从站点列表卸载（模块仍随安装包内置，随时可在「站源管理」里装回）。',
+              : '「${entry.name}」会从站点列表卸载，模块文件一并删除（真删）。'
+                    '随时可在「站源管理 → 内置站点模块」里装回，或从外部导入。',
           style: const TextStyle(fontSize: 14),
         ),
         actions: [

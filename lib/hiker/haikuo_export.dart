@@ -77,9 +77,6 @@ class HaikuoExportService {
       ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
     );
     final bytes = ZipEncoder().encode(archive);
-    if (bytes == null) {
-      throw const FormatException('打包失败');
-    }
     await file.writeAsBytes(bytes, flush: true);
     return file;
   }

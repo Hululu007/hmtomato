@@ -1,16 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/hiker/haikuo_site_client.dart';
-import 'package:fqapp/skeletons/grid_dense_skeleton.dart';
-import 'package:fqapp/skeletons/skeleton_registry.dart';
-import 'package:fqapp/services/app_skeleton.dart';
 import 'package:fqapp/services/drama_site_content.dart';
 
 /// 2026-12-07（REPORT_V4 方案 A）：海阔女优页那类「一次给几十张作品卡」的
 /// 详情脚本，以前 `movie_*` 普通地址卡被整条静默丢弃，规则侧只能把作品
 /// 硬塞成 1–24 数字选集按钮。壳侧改成：作品卡全量收进 `detail.works`，
 /// 详情页按海报网格画，点卡进作品详情页再播。
-///
-/// 同时钉住新骨架「密排宫格」的枚举与注册（第 7 套）。
 void main() {
   group('海阔详情作品区', () {
     test('movie_3 普通地址卡全量进 works，播放入口仍进 episodes', () {
@@ -73,24 +68,4 @@ void main() {
     });
   });
 
-  group('密排宫格骨架', () {
-    test('枚举往返与注册表', () {
-      expect(appSkeletonName(AppSkeleton.gridDense), 'gridDense');
-      expect(appSkeletonFromName('gridDense'), AppSkeleton.gridDense);
-      expect(appSkeletonLabel(AppSkeleton.gridDense), '密排宫格');
-      expect(appSkeletonDescription(AppSkeleton.gridDense), isNotEmpty);
-      expect(homeSkeletonFor(AppSkeleton.gridDense), isA<GridDenseHomeSkeleton>());
-      expect(homeSkeletonRegistry[AppSkeleton.gridDense]!.id, AppSkeleton.gridDense);
-    });
-
-    test('七套骨架都在：自带结构不进注册表，其余六套有实现', () {
-      expect(AppSkeleton.values.length, 7);
-      expect(AppSkeleton.classic.isBuiltin, isTrue);
-      expect(homeSkeletonFor(AppSkeleton.classic), isNull);
-      for (final skeleton in AppSkeleton.values) {
-        if (skeleton.isBuiltin) continue;
-        expect(homeSkeletonFor(skeleton), isNotNull, reason: '${skeleton.name}');
-      }
-    });
-  });
 }

@@ -19,6 +19,7 @@ import '../services/site_library.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
+import 'builtin_site_modules_page.dart';
 import 'local_html_viewer_page.dart';
 import 'site_browse_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
@@ -820,6 +821,41 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   ..._section('builtin-drama', '内置短剧', [
                     for (final entry in builtin) _builtinTile(entry),
                   ]),
+                  ..._section('builtin-modules', '内置站点模块', [
+                    _rowCard(
+                      ListTile(
+                        key: const ValueKey(
+                          'source-management-builtin-modules',
+                        ),
+                        leading: const Icon(
+                          Icons.extension_outlined,
+                          color: moyiGold,
+                        ),
+                        title: const Text(
+                          '管理内置站点模块',
+                          style: TextStyle(color: moyiBodyOnDark),
+                        ),
+                        subtitle: Text(
+                          '已装 ${BuiltinSiteModules.all.length} / 共 '
+                          '${BuiltinSiteModules.bundled.length} 个 · 删除是真删文件，'
+                          '可从 json / zip 外部安装、更新、替换',
+                          style: const TextStyle(color: moyiMutedOnDark),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                          color: moyiMutedOnDark,
+                        ),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const BuiltinSiteModulesPage(),
+                            ),
+                          );
+                          await _refresh();
+                        },
+                      ),
+                    ),
+                  ]),
                   for (final group in techGroups)
                     ..._section('tech:${group.title}', group.title, [
                       if (group.entries.isEmpty)
@@ -1071,7 +1107,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         subtitle: Text(
           checkError == null
               ? (uninstalled
-                    ? '已卸载：模块仍在安装包内，打开开关即装回'
+                    ? '已卸载：模块文件已删除，到「内置站点模块」装回或从文件导入'
                     : (entry.enabled ? '已启用' : '已关闭，不出现在站点列表与全局搜索'))
               : '检测失败：$checkError',
           style: const TextStyle(color: moyiMutedOnDark),

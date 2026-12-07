@@ -10,10 +10,14 @@ import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
 import '../services/js_bridge.dart';
 import '../services/xbpq_content.dart';
+import 'haikuo_entities.dart';
 import 'haikuo_js_prelude.dart';
 import 'haikuo_program.dart';
 import 'haikuo_store.dart';
+import 'haikuo_text_clean.dart';
 import 'hghubx_site_client.dart';
+
+export 'haikuo_entities.dart' show decodeHaikuoEntities;
 
 /// 海阔规则 → 壳站点数据接口（三期：零回落）。
 ///
@@ -567,32 +571,8 @@ String haikuoItemUrl(Map item) => '${item['url'] ?? item['link'] ?? ''}'.trim();
 String haikuoItemColType(Map item) =>
     '${item['col_type'] ?? item['colType'] ?? ''}'.trim();
 
-String _cleanText(String raw) {
-  var text = raw.replaceAll(RegExp(r'</?[a-zA-Z][^>]*>'), '');
-  return decodeHaikuoEntities(text).trim();
-}
+String _cleanText(String raw) => cleanHaikuoText(raw);
 
-/// HTML 实体解码（一期 decodeEntities 的常用子集）。
-String decodeHaikuoEntities(String raw) {
-  var out = raw
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&apos;', "'");
-  out = out.replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
-    final code = int.tryParse(m.group(1)!);
-    if (code == null || code < 0 || code > 0x10FFFF) return m.group(0)!;
-    return String.fromCharCode(code);
-  });
-  out = out.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
-    final code = int.tryParse(m.group(1)!, radix: 16);
-    if (code == null || code < 0 || code > 0x10FFFF) return m.group(0)!;
-    return String.fromCharCode(code);
-  });
-  return out.replaceAll('&amp;', '&');
-}
 
 /// 海阔取流兜底 UA：规则没声明 UA、也没给 `@headers` 时用它去要分片。
 const defaultHaikuoPlayUa =
@@ -901,7 +881,9 @@ DramaSiteDetail haikuoMapDetailItems(
     final url = haikuoItemUrl(item);
     final title = haikuoItemTitle(item);
     if (col == 'rich_text') {
-      final body = _cleanText('${item['title'] ?? item['desc'] ?? ''}');
+      final body = cleanHaikuoRichText(
+        '${item['title'] ?? item['desc'] ?? ''}',
+      );
       if (body.isNotEmpty) synopsisParts.add(body);
       continue;
     }

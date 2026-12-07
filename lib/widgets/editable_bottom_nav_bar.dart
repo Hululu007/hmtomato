@@ -117,7 +117,7 @@ class EditableBottomNavBar extends StatelessWidget {
   /// 未选标签色（缺省同 [unselectedColor]）。
   final Color? unselectedLabelColor;
 
-  /// 是否显示页签文字。新骨架（大图流 / 竖列清单）走图标底栏，关掉它。
+  /// 是否显示页签文字（底栏始终带文字，保留参数给桌面/紧凑场景）。
   final bool showLabels;
 
   final void Function(String id) onSelect;

@@ -792,36 +792,40 @@ class SourceRegistry {
     } catch (_) {}
   }
 
-  /// 内置站是否可用：既没被关掉，也没被「卸载模块」。
+  /// 内置站是否可用。
   ///
-  /// 2026-12-07 用户令后，内置站是随包模块（清单见
-  /// `assets/builtin_sites/modules.json`）：关开关 = 卸载，站表里消失、
-  /// 不可播；装回来 = 清卸载记录、按清单原样恢复。
-  bool isBuiltinEnabled(String siteId) =>
-      !_disabledBuiltin.contains(siteId) &&
-      !BuiltinSiteModules.isUninstalled(siteId);
+  /// 2026-12-08 用户令后，内置站是**可装卸模块**（一个站一个模块文件，见
+  /// `builtin_site_modules.dart`）：卸载 = 删文件（真删），装回 = 按随包
+  /// 快照或外部导入写回文件。所以「装没装」只看磁盘上有没有这份模块——
+  /// 不再另外记一份「关掉」名单，装回来就立刻可用，不会残留旧标记。
+  bool isBuiltinEnabled(String siteId) {
+    if (BuiltinSiteModules.isKnownModule(siteId)) {
+      return BuiltinSiteModules.contains(siteId);
+    }
+    // 不在模块体系里的老 id（种子 py / jar 内置条目）：照旧看开关。
+    return !_disabledBuiltin.contains(siteId);
+  }
 
   Future<void> setBuiltinEnabled(String siteId, bool enabled) async {
     await load();
+    _disabledBuiltin.remove(siteId);
     if (enabled) {
-      _disabledBuiltin.remove(siteId);
       await BuiltinSiteModules.install(siteId);
     } else {
-      _disabledBuiltin.add(siteId);
       await BuiltinSiteModules.uninstall(siteId);
     }
     await _persist();
   }
 
-  /// 只卸载模块、不动「关掉」标志（站点列表长按卸载走这里，语义更直）。
+  /// 卸载内置站：删掉它的模块文件（真删，重启不复活）。
   Future<void> uninstallBuiltinSite(String siteId) async {
     await load();
-    _disabledBuiltin.add(siteId);
+    _disabledBuiltin.remove(siteId);
     await BuiltinSiteModules.uninstall(siteId);
     await _persist();
   }
 
-  /// 装回一个已卸载的内置站模块。
+  /// 装回一个已卸载的内置站模块（按随包快照写回文件）。
   Future<void> installBuiltinSite(String siteId) async {
     await load();
     _disabledBuiltin.remove(siteId);
