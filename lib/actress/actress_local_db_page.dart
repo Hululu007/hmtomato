@@ -9,6 +9,7 @@ import '../services/sql_text_stream.dart' show importFailureZh;
 import 'actress_adapter_neon.dart';
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
+import 'actress_db_link_rewrite.dart';
 import 'actress_db_manage_page.dart';
 import 'actress_db_source.dart';
 import 'actress_mytv_bind.dart';
@@ -210,7 +211,29 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     } catch (_) {
       // 自动检测起不来不挡挂载。
     }
+    // 挂进来的还是老域名就自动补换（2026-12-07 用户令：重新挂载
+    // 不该再让用户手换一遍）。跑后台，换完再刷一下条目。
+    unawaited(_autoReapplyLinks(picked));
     _toast('已挂载，点开就能按分类看');
+  }
+
+  /// 自动补换老域名（与管理页同口径）：记忆里上次换成的域名，
+  /// 这份库还在用老域名就照它自动换一次。失败静默。
+  Future<void> _autoReapplyLinks(String dbPath) async {
+    try {
+      final outcome = await const ActressDbLinkRewriter()
+          .autoReapplyIfNeeded(dbPath: dbPath);
+      if (!mounted) return;
+      if (outcome != null) {
+        _toast(
+          '已自动把 ${outcome.oldHost} 换成 ${outcome.newHost}'
+          '（共 ${outcome.totalChanged} 行）',
+        );
+        await _refresh();
+      }
+    } catch (_) {
+      // 自动补换失败不打扰，手动换域名入口还在。
+    }
   }
 
   Future<void> _unmount(MountedLibraryEntry entry) async {

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
+import 'actress_db_link_rewrite.dart';
 import 'mounted_library.dart';
 import 'mounted_library_detail_page.dart';
 
@@ -173,11 +174,43 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
   /// 抛错都落中文原因＋重试，不许无限转圈。
   static const _openTimeout = Duration(seconds: 30);
 
+  /// 打开前先核一眼这份库还带不带老域名（2026-12-07 用户令：
+  /// 重新挂载/覆盖安装后又变回老域名，还得手换）。上次手动换过
+  /// 哪个新域名就照它自动补一次，换完把列表重开一遍拿新链接。
+  /// 后台跑、失败静默——手动换域名入口照旧在数据库管理页。
+  var _healAttempted = false;
+
+  Future<void> _healLegacyLinks() async {
+    if (_healAttempted) return;
+    _healAttempted = true;
+    try {
+      final outcome = await const ActressDbLinkRewriter()
+          .autoReapplyIfNeeded(dbPath: widget.entry.path);
+      if (outcome == null || !mounted) return;
+      await _reader?.close();
+      _reader = null;
+      await _open();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '这份库还带着 ${outcome.oldHost} 的老链接，'
+            '已自动换成 ${outcome.newHost}（${outcome.totalChanged} 行）',
+          ),
+        ),
+      );
+    } catch (_) {
+      // 自动补换失败不打扰用户。
+    }
+  }
+
   Future<void> _open() async {
     setState(() {
       _loading = true;
       _error = null;
     });
+    // 与首屏加载并行：库大时这一趟要走满整个文件，不能挡列表。
+    if (!_healAttempted) unawaited(_healLegacyLinks());
     try {
       final opener = widget.readerOpener ?? MountedLibraryReader.open;
       final result = await opener(widget.entry.path).timeout(_openTimeout);

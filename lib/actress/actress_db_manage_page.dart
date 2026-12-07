@@ -15,6 +15,7 @@ import 'actress_db_import.dart';
 import 'actress_db_link_rewrite.dart';
 import 'actress_db_market.dart';
 import 'actress_deadlink_purge.dart';
+import 'link_swap_memory.dart';
 import 'actress_db_source.dart';
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
@@ -429,6 +430,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     }
     await _refreshMounts();
     _autoStartDeadlink(picked);
+    // 挂进来的这份库如果还是老域名（比如从 MYTV/db 重新拷了一份），
+    // 就照上次用过的域名自动补换，别让用户再手点一遍。
+    unawaited(_autoReapplyLinks(picked));
   }
 
   /// 更换播放源码链接（一键换域名，2026-12-05 用户令）：
@@ -483,6 +487,34 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
         _localMessage = '「$name」的链接更换在后台继续跑，跑完这里出结果';
         _localError = null;
       });
+    }
+  }
+
+  /// 自动补换老域名（2026-12-07 用户令「重新挂载又要换」）：
+  /// 挂载完 / 打开挂载库前调一次。用户上次手动换过哪个新域名，
+  /// 这里就照它自动再换一次——覆盖安装、卸载重装、从 MYTV/db
+  /// 重新挂一份老库，都不用再进弹窗点一遍。
+  ///
+  /// 跑在后台：库大时这一趟要走满整个文件，不挡挂载/进页面。
+  /// 用户还没手动换过（记忆里没新域名）就什么都不做，绝不猜域名。
+  Future<LinkHostSwapOutcome?> _autoReapplyLinks(String dbPath) async {
+    try {
+      final outcome = await const ActressDbLinkRewriter()
+          .autoReapplyIfNeeded(dbPath: dbPath);
+      if (outcome != null && mounted) {
+        setState(() {
+          _localMessage =
+              '「${path.basename(dbPath)}」已自动把 ${outcome.oldHost} '
+              '换成 ${outcome.newHost}：共改 ${outcome.totalChanged} 行，'
+              '复核残留 ${outcome.residualRows} 条';
+          _localError = null;
+        });
+        await _refreshMounts();
+      }
+      return outcome;
+    } catch (_) {
+      // 自动补换失败不打扰：手动入口还在，库里什么也没被改坏。
+      return null;
     }
   }
 
@@ -1048,7 +1080,18 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     }
     await _refreshMounts();
     if (!mounted) return;
-
+    // ③' 挂上来的 .db 如果还是老域名，照上次用过的域名自动补换
+    //    （2026-12-07 用户令：重新挂载不该再让用户手换一遍）。
+    var autoHealed = 0;
+    var autoHealedRows = 0;
+    for (final f in dbFiles) {
+      if (!mounted) return;
+      final outcome = await _autoReapplyLinks(f.path);
+      if (outcome != null) {
+        autoHealed++;
+        autoHealedRows += outcome.totalChanged;
+      }
+    }
     // ④ 再导 .sql：逐份认库导入，合并库 / 女优库 / 磁力库按内容
     //    自动分路，站点库按原口径跳过（已内置）。
     var ok = 0;
@@ -1106,6 +1149,9 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       head.write('挂载库 $mountedCount 个（直读原库，没搬数据）');
     }
     if (alreadyMounted > 0) head.write('，$alreadyMounted 个库本来就在挂载里');
+    if (autoHealed > 0) {
+      head.write('，$autoHealed 个库自动换了老域名（共 $autoHealedRows 行）');
+    }
     if (skipped > 0) head.write('，跳过 $skipped 个（站点库已内置）');
     final problems = <String>[...failed, ...mountFailed];
     if (cancelled) {
@@ -1991,7 +2037,22 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
       _lastOutcome = hub.outcome;
       _runError = hub.error;
     }
+    // 默认新域名取「上次换成功那一个」（2026-12-07 用户令：
+    // 别每次手打），没有记忆才用在线库现用域名。
+    unawaited(_loadRememberedHost());
     unawaited(_rescan());
+  }
+
+  Future<void> _loadRememberedHost() async {
+    try {
+      final remembered = await LinkSwapMemory.instance.defaultNewHost();
+      if (!mounted || remembered == null || remembered.isEmpty) return;
+      // 用户已经在框里打过字就不覆盖。
+      if (_controller.text.trim() != kWhosCurrentLinkHost) return;
+      setState(() => _controller.text = remembered);
+    } catch (_) {
+      // 读不到记忆就用默认值，不打扰。
+    }
   }
 
   void _onHub() {
@@ -2246,6 +2307,30 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     key: const ValueKey('link-rewrite-result'),
                     style: const TextStyle(color: Neon.cyan, fontSize: 13),
                   ),
+                  // 复核结果（2026-12-07 用户令「界面说换好了、文件里
+                  // 还是老域名」）：只有关库重数过才敢说写进文件了。
+                  if (_lastOutcome!.residualRows > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '⚠ 复核没通过：库里还有 '
+                        '${_lastOutcome!.residualRows} 行老域名没换掉，'
+                        '这份文件可能被占用或只读。换个时间再点一次更换，'
+                        '或把库复制到手机存储再挂载。',
+                        key: const ValueKey('link-rewrite-residual'),
+                        style: const TextStyle(color: Neon.pink, fontSize: 12),
+                      ),
+                    )
+                  else if (_lastOutcome!.residualRows == 0)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        '已复核：关掉库重新打开数过，老域名残留 0 条，'
+                        '新域名写进文件了。',
+                        key: ValueKey('link-rewrite-saved'),
+                        style: TextStyle(color: Neon.textDim, fontSize: 12),
+                      ),
+                    ),
                 ],
                 if (_running) ...[
                   const SizedBox(height: 8),

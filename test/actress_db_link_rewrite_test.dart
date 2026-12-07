@@ -20,6 +20,7 @@ import 'package:fqapp/actress/actress_db_import.dart';
 import 'package:fqapp/actress/actress_db_link_rewrite.dart';
 import 'package:fqapp/actress/actress_db_manage_page.dart';
 import 'package:fqapp/actress/actress_db_source.dart';
+import 'package:fqapp/actress/link_swap_memory.dart';
 import 'package:fqapp/actress/actress_library_version.dart';
 import 'package:fqapp/actress/mounted_library.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -224,6 +225,9 @@ void main() {
 
     tearDown(() {
       databaseFactory = null;
+      // 换域名的记忆是单例：这一组跑完把它清干净，别把域名带到
+      // 后面的弹窗测试（默认新域名会被记忆覆盖）。
+      LinkSwapMemory.instance = LinkSwapMemory();
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     });
 
@@ -581,6 +585,111 @@ void main() {
       expect(find.byKey(const ValueKey('link-rewrite-input')), findsOneWidget);
     });
   });
+
+  // 2026-12-07 用户令「替换成功、db 文件没保存新域名；版本更新/卸载
+  // 重做重新挂载又要换」的验收：换完要留下戳记，重挂一份老库时要
+  // 照记忆的域名自动补换，不用用户再点一次。
+  group('换完不白换：戳记 + 重新挂载自动补换', () {
+    late _SwapFakeBackend backend;
+    late Directory tempDir;
+    late File dbFile;
+    late Directory memoryDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('host_swap_auto_');
+      memoryDir = Directory.systemTemp.createTempSync('host_swap_mem_');
+      dbFile = File('${tempDir.path}/lib.db')
+        ..writeAsBytesSync(List.filled(64, 7));
+      backend = _SwapFakeBackend();
+      databaseFactory = buildDatabaseFactory(invokeMethod: backend.invoke);
+      LinkSwapMemory.instance = LinkSwapMemory(
+        directoryResolver: () async => memoryDir,
+      );
+    });
+
+    tearDown(() {
+      databaseFactory = null;
+      LinkSwapMemory.instance = LinkSwapMemory();
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      if (memoryDir.existsSync()) memoryDir.deleteSync(recursive: true);
+    });
+
+    test('换完记戳记：同一份、没改动的文件不再重复扫/重复换', () async {
+      const rewriter = ActressDbLinkRewriter();
+      final first = await rewriter.swapWhosLegacyHost(
+        dbPath: dbFile.path,
+        newHostInput: 'v.hersav.me',
+      );
+      expect(first.residualRows, 0);
+      final remembered = await LinkSwapMemory.instance.defaultNewHost();
+      expect(remembered, 'v.hersav.me');
+      // 文件没变：自动补换直接跳过（返回 null＝不用动）。
+      expect(
+        await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path),
+        isNull,
+      );
+    });
+
+    test('文件被换回老库（重新挂载/覆盖安装）：按记忆的域名自动再换一次', () async {
+      const rewriter = ActressDbLinkRewriter();
+      await rewriter.swapWhosLegacyHost(
+        dbPath: dbFile.path,
+        newHostInput: 'v.hersav.me',
+      );
+      // 模拟「用户重装后又把 MYTV/db 里那份老库拷回来」：库内容回到
+      // 老域名、文件戳记也变了。
+      backend = _SwapFakeBackend();
+      databaseFactory = buildDatabaseFactory(invokeMethod: backend.invoke);
+      dbFile.writeAsStringSync(
+        'x https://v-proxy.imgcaches.cc/v/1.m3u8 y',
+        mode: FileMode.append,
+      );
+      expect(backend.value('results', 1, 'url'),
+          'https://v-proxy.imgcaches.cc/detail/1');
+
+      final healed = await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path);
+      expect(healed, isNotNull);
+      expect(healed!.oldHost, kWhosLegacyLinkHost);
+      expect(healed.newHost, 'v.hersav.me');
+      expect(healed.residualRows, 0);
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v.hersav.me/detail/1',
+      );
+    });
+
+    test('没有记忆的新域名：自动补换什么都不动', () async {
+      const rewriter = ActressDbLinkRewriter();
+      dbFile.writeAsStringSync(
+        'x https://v-proxy.imgcaches.cc/v/1.m3u8 y',
+        mode: FileMode.append,
+      );
+      expect(
+        await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path),
+        isNull,
+      );
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v-proxy.imgcaches.cc/detail/1',
+      );
+    });
+
+    test('文件里没有老域名：记一笔戳记后直接返回，不开写连接', () async {
+      final file = File('${tempDir.path}/clean.db')
+        ..writeAsBytesSync(List.filled(32, 1));
+      await LinkSwapMemory.instance.rememberDefaultHost('v.hersav.me');
+      expect(
+        await const ActressDbLinkRewriter().autoReapplyIfNeeded(
+          dbPath: file.path,
+        ),
+        isNull,
+      );
+      expect(
+        await const ActressDbLinkRewriter().fileHasLegacyHost(file.path),
+        isFalse,
+      );
+    });
+  });
 }
 
 /// 假 sqflite 后端：在内存行集上执行引擎发出的 SQL 形状
@@ -684,6 +793,36 @@ class _SwapFakeBackend {
       case 'update':
         final sql = (args['sql'] as String?) ?? '';
         final sqlArgs = (args['arguments'] as List?)?.cast<Object?>() ?? [];
+        // 快路径（set-based）：整列 REPLACE，只数真改了字面的行
+        // （大小写变体留给慢路径，与引擎「按列报数」口径一致）。
+        final bulk = RegExp(
+          r'UPDATE "([^"]+)" SET "([^"]+)" = REPLACE',
+        ).firstMatch(sql);
+        if (bulk != null && sqlArgs.length >= 3) {
+          final table = tables[bulk.group(1)!];
+          if (table == null) return 0;
+          final column = bulk.group(2)!;
+          final from = sqlArgs[0] as String;
+          final to = sqlArgs[1] as String;
+          var changed = 0;
+          for (final row in table.rows) {
+            final value = row[column]?.toString();
+            if (value == null ||
+                !value.toLowerCase().contains(from.toLowerCase())) {
+              continue;
+            }
+            // 带老端口的行由引擎的慢路径整段换（定版：老端口不保留），
+            // 快路径的 SQL 里有 NOT LIKE，这里跟着模拟。
+            if (value.toLowerCase().contains('${from.toLowerCase()}:')) {
+              continue;
+            }
+            final next = value.replaceAll(from, to);
+            if (next == value) continue;
+            row[column] = next;
+            changed++;
+          }
+          return changed;
+        }
         final match = RegExp(
           r'UPDATE "([^"]+)" SET "([^"]+)" = \? WHERE rowid = \?',
         ).firstMatch(sql);
@@ -732,6 +871,25 @@ class _SwapFakeBackend {
           {'name': col, 'pk': 0, 'type': 'TEXT'},
       ];
     }
+    // 复核计数：SELECT COUNT(*) AS __n FROM "t" WHERE "col" LIKE ?
+    final count = RegExp(
+      r'SELECT COUNT\(\*\) AS __n FROM "([^"]+)" WHERE "([^"]+)" LIKE',
+    ).firstMatch(sql);
+    if (count != null) {
+      final table = tables[count.group(1)!];
+      if (table == null) return [{'__n': 0}];
+      final column = count.group(2)!;
+      final needle = (args.isEmpty ? '' : args[0].toString())
+          .replaceAll('%', '')
+          .toLowerCase();
+      final n = table.rows
+          .where(
+            (row) =>
+                (row[column]?.toString() ?? '').toLowerCase().contains(needle),
+          )
+          .length;
+      return [{'__n': n}];
+    }
     // 引擎分批扫/改：SELECT rowid AS __rid, "col" AS __v FROM "t" …
     final select = RegExp(
       r'SELECT rowid AS __rid, "([^"]+)" AS __v FROM "([^"]+)"',
@@ -740,12 +898,22 @@ class _SwapFakeBackend {
       final column = select.group(1)!;
       final table = tables[select.group(2)!];
       if (table == null) return const [];
-      final lastRowId = args.isNotEmpty ? (args[0] as num).toInt() : 0;
-      final limit = args.length > 1 ? (args[1] as num).toInt() : 2000;
+      // 参数形态有两种：盘点（[lastRowId, limit]，字面量 LIKE
+      // '%://%'）与收尾（[pattern, lastRowId, limit]）。
+      final parameterized = sql.contains('LIKE ?');
+      final pattern = parameterized
+          ? args[0].toString().replaceAll('%', '').toLowerCase()
+          : '://';
+      final cursorArg = parameterized ? args[1] : args[0];
+      final limitArg = parameterized ? args[2] : args[1];
+      final lastRowId = (cursorArg as num?)?.toInt() ?? 0;
+      final limit = (limitArg as num?)?.toInt() ?? 2000;
       final matched = [
         for (final row in table.rows)
           if ((row['__rid'] as int) > lastRowId &&
-              (row[column]?.toString() ?? '').contains('://'))
+              (row[column]?.toString() ?? '')
+                  .toLowerCase()
+                  .contains(pattern))
             {'__rid': row['__rid'], '__v': row[column]},
       ]..sort((a, b) => (a['__rid'] as int).compareTo(b['__rid'] as int));
       return matched.take(limit).toList();
