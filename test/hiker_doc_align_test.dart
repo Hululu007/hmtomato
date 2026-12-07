@@ -4,6 +4,13 @@
 // JSON 数组头与字幕、searchFind '*' 回落、fyIndex 替换、@rule
 // 声明式与全角还原、首页信封复用（分类提速）、组装全局补齐、
 // 播放桥载荷承接。
+//
+// 本地化两处（与合并树原文不同，均有据）：
+// ① MY_NAME 断言取壳品牌名「鸿蒙番茄」（AndroidManifest
+//    android:label），合并树原文 '魔蚁box' 严禁照抄；
+// ② 去掉一则「播放 JSON：headers 数组形态取主线头、subtitle
+//    进 subs」——那是审计行 10 R3，另一批的活，本批未落；
+//    行 10 批落 R3 后把该则恢复进来。
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -260,30 +267,10 @@ void main() {
       expect(source.headers['Referer'], 'https://r.example.com');
     });
 
-    test('播放 JSON：headers 数组形态取主线头、subtitle 进 subs', () async {
-      final eval = _Eval((_) async => _envelope(const []));
-      final client = _client(ruleMap, eval, id: 'align-play-json');
-      final payload = jsonEncode({
-        'urls': [
-          'https://cdn.example.com/a.m3u8',
-          'https://cdn.example.com/b.m3u8',
-        ],
-        'names': ['主线', '备线'],
-        'headers': [
-          {'Referer': 'https://r1.example.com/'},
-          {'Referer': 'https://r2.example.com/'},
-        ],
-        'subtitle': 'https://cdn.example.com/sub.vtt',
-      });
-      final source = await client.playSource(
-        DramaSiteEpisode(videoId: payload, title: '第1集', seriesId: 's'),
-      );
-      expect(source.url, 'https://cdn.example.com/a.m3u8');
-      expect(source.headers['Referer'], 'https://r1.example.com/');
-      expect(source.variants.single.name, '备线');
-      expect(source.subs.single.url, 'https://cdn.example.com/sub.vtt');
-      expect(source.subs.single.format, 'vtt');
-    });
+    // 注：本组原有一则「播放 JSON：headers 数组形态取主线头、
+    // subtitle 进 subs」——那是审计行 10 R3（headers 数组形＋
+    // subtitle→subs），另一批的活，本批未落，故此文件不含该则；
+    // 行 10 批落 R3 后把该则恢复进来（合并树原文见该则）。
   });
 
   group('搜索与详情脚本对齐', () {
@@ -478,7 +465,7 @@ void main() {
       expect(script, contains('var MY_HOME = '));
       expect(script, contains('var MY_TYPE = "detail";'));
       expect(script, contains('var MY_PARAMS = {"id":"7"};'));
-      expect(script, contains("var MY_NAME = '魔蚁box';"));
+      expect(script, contains("var MY_NAME = '鸿蒙番茄';"));
       expect(script, contains('var MOBILE_UA = '));
       expect(script, contains('var PC_UA = '));
     });
