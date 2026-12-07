@@ -264,6 +264,8 @@ String _hgtvDeviceId(Random random) {
 }
 
 class HgtvContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   final http.Client _client;
 
   /// 本客户端定格的匿名身份：构造时定格，整个生命周期不变——

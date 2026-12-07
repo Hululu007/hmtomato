@@ -130,6 +130,15 @@ abstract class DramaSiteContentClient {
   Future<DramaSiteDetail> detail(String seriesId);
   Future<DramaPlaySource> playSource(DramaSiteEpisode episode);
 
+  /// 播放解析是否必须点播当场动态解（适配批 G11）：为 true 时
+  /// 上层不得把 [playSource] 的结果放进 DramaPlaySourceCache
+  /// 跨集/跨次复用、也不得在起播后预取后续集——地址由规则在
+  /// 点播瞬间按当前集/当前页算出（海阔官方动态解析口径），
+  /// 缓存或预解都会播到过期、串集或被风控的旧地址。默认
+  /// false（其余站源的静态地址缓存口径不变），海阔客户端
+  /// 覆写为 true。
+  bool get dynamicPlayResolution => false;
+
   /// 全局搜索：各站按自家搜索接口实现，未实现的站返回空，
   /// 搜索页只展示有结果的站，不把未实现当成失败。
   Future<List<DramaSiteItem>> search(String query) async => const [];
@@ -398,6 +407,8 @@ List<DramaSiteItem> parseHongguoSearchApi(String body) {
 /// 分类页，详情取自详情页的 router 数据，播放走备用接口加 360p 直链，
 /// 再以原始播放流程的播放源形状交回播放页，不另起播放器。
 class HgtvMirrorContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://hongguoduanju.com';
 
   final http.Client _client;
@@ -792,6 +803,8 @@ class HongguoRankPageData {
 /// recommendList，不取卡片 HTML；播放取播放页 video_player_info 的
 /// 地址列表，取不到才退 360p 直链。App 签名线不在此，网页线能播就进。
 class HongguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = HgtvMirrorContentClient.baseUrl;
 
   final http.Client _client;
@@ -1368,6 +1381,8 @@ int _firstInt(Map<String, dynamic> node, List<String> keys) {
 /// 饭果：西饭接口站，分类即搜索关键词，详情直接给每集播放直链，
 /// 取流就是详情里那条直链，不另调播放接口。
 class FanguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://xifan-api-cn.youlishipin.com';
 
   final http.Client _client;
@@ -1548,6 +1563,8 @@ class FanguoContentClient implements DramaSiteContentClient {
 /// 观果：围观接口站，分类只有全部，列表用 POST 搜索接口，
 /// 详情给每集直链或清晰度列表里最高清晰度那条。
 class GuanguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://api.drama.9ddm.com';
 
   final http.Client _client;
@@ -1781,6 +1798,8 @@ class GuanguoContentClient implements DramaSiteContentClient {
 /// 河果：Next.js 网页站，无登录，列表与详情都取 __NEXT_DATA__ 的
 /// pageProps，分集播放取分集页里出现的 mp4/m3u8 直链。
 class HeguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://www.kuaikaw.cn';
 
   final http.Client _client;
@@ -2038,6 +2057,8 @@ class HeguoContentClient implements DramaSiteContentClient {
 
 /// 星果：多多接口站，分类是资源编号，详情直接给每集播放直链。
 class XingguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://read.api.duodutek.com';
   static const _productId = '2a8c14d1-72e7-498b-af23-381028eb47c0';
   static const _vestId = '2be070e0-c824-4d0e-a67a-8f688890cadb';
@@ -2228,6 +2249,8 @@ class XingguoContentClient implements DramaSiteContentClient {
 /// 猫果：七猫接口站，请求头要带 qm-params（JSON 经字符映射的
 /// Base64）与签名字段，分类从标签接口取、取不到时只留推荐。
 class MaoguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://api-store.qmplaylet.com';
   static const readUrl = 'https://api-read.qmplaylet.com';
   static const _key = 'd3dGiJc651gSQ8w1';
@@ -2508,6 +2531,8 @@ class MaoguoContentClient implements DramaSiteContentClient {
 /// 芽果：先以固定设备号登录拿令牌（6 小时内复用），再带令牌调接口；
 /// 分类从分类接口取、取不到时用剧场与榜单兜底。
 class YaguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://app.whjzjx.cn';
   static const loginUrl = 'https://u.shytkjgs.com/user/v1/account/login';
   static const _device = '24250683a3bdb3f118dff25ba4b1cba1a';
@@ -2768,6 +2793,8 @@ class YaguoContentClient implements DramaSiteContentClient {
 /// 每站只差基址、目录地址与详情候选地址；播放取播放页的
 /// player_aaaa / player_data，按 encrypt 0/1/2 还原直链。
 class MaccmsContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   final String siteId;
   final String baseUrl;
 
@@ -3406,6 +3433,8 @@ class MaccmsContentClient implements DramaSiteContentClient {
 /// 牛果：响应是 Base64 + AES-ECB，密钥取请求地址前 16 字节；
 /// 分集播放走解析服务，详情里的链接只是待解析地址。
 class NiuguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://ccc.chaojichaojichanga.com:35620';
   static const _parseBases = [
     'http://ccs.jshh.gzbaoxian.com',
@@ -3644,6 +3673,8 @@ class _HuangdouApiError implements Exception {
 }
 
 class HuangdouContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   static const baseUrl = 'https://tideember.cc';
   static const fallbackUrl = 'https://xqjurgek.top';
   static const _platformKey = '7961beb44246e3012ce228d6b5ced05a';
@@ -3983,6 +4014,8 @@ const coreVideoSiteIds = <String>{
 /// CoreReadingContentClient 同款：核心未起、站未进核心、返回格式
 /// 不对时都不静默回空）。
 class _CoreOnlyFallback implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   const _CoreOnlyFallback();
 
   @override
@@ -4090,6 +4123,8 @@ DramaSiteContentClient? dramaSiteContentClient(String siteId) {
 /// 本站的原 Dart 版客户端——原始实现不动、仍在树里兜底，核心侧手机
 /// 验通后再摘掉回退。
 class CoreDramaContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   /// 核心侧站点 id（与 Rust 影视区路由的 site_id 一一对应）。
   final String siteId;
 
@@ -4294,6 +4329,8 @@ class CoreDramaContentClient implements DramaSiteContentClient {
 /// 注意：红果听书（hongguo）签名内核与 CENC 解密尚未移植，核心侧全
 /// 动作都报错，不是这个客户端的问题，等签名补齐后不用改这里。
 class CoreReadingContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   /// 核心侧站点 id（与 Rust 阅读区路由的 site_id 一一对应）。
   final String siteId;
 

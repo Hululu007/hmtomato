@@ -64,6 +64,8 @@ Map<String, String> huangjuSignedCookies(String setCookieHeader) {
 }
 
 class HuangjuContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   HuangjuContentClient({http.Client? client})
       : _client = client ?? http.Client();
 

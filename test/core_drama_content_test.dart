@@ -397,6 +397,8 @@ class _MalformedApiClient extends FakeApiClient {
 /// 桩回退客户端：只验核心失败时是否走到“本站的回退”，不走任何真实站流。
 class _StubFallbackClient implements DramaSiteContentClient {
   @override
+  bool get dynamicPlayResolution => false;
+  @override
   Future<List<DramaSiteCategory>> categories() async =>
       [const DramaSiteCategory('stub1', '桩分类')];
 

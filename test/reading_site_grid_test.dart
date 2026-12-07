@@ -13,6 +13,8 @@ import 'package:fqapp/widgets/home/reading_site_grid.dart';
 /// （siteId / categoryId 变）重新从第一页取。不点卡（点卡走站内
 /// 详情链路，归详情页测试管），本文件只验取数与渲染。
 class _FakeReadingClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   _FakeReadingClient(this.pages);
 
   /// (分类, 页) → 该页条目（标题即 id，方便断言）。

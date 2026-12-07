@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeBrowseClient implements DramaSiteContentClient {
   @override
+  bool get dynamicPlayResolution => false;
+  @override
   Future<List<DramaSiteCategory>> categories() async {
     return const [DramaSiteCategory('1', '电影')];
   }

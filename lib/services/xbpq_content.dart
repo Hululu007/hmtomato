@@ -360,6 +360,8 @@ class XbpqRule {
 }
 
 class XbpqContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   XbpqContentClient(this.siteId, Map<String, dynamic> rule, {http.Client? client})
       : _rule = XbpqRule(rule),
         _client = client ?? http.Client();

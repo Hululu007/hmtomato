@@ -7,6 +7,8 @@ import 'package:fqapp/services/drama_sites.dart';
 /// loadSiteRelatedItems 的桩客户端：分类与目录按构造参数回，
 /// catalogCalls 记下每次拉目录用的分类 id（'all' = 本站首页）。
 class _StubClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   _StubClient({
     this.categoriesResult = const [],
     this.catalogByCategory = const {},

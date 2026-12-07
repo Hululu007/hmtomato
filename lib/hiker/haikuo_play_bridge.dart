@@ -263,8 +263,11 @@ Future<DramaPlaySource> haikuoMapPlaySource(DramaPlaySource source) async {
 /// 打开影视区播放器播一次海阔取流。
 ///
 /// 分集表 = [request.episodes]（空时单集）；每集取流走
-/// [resolveEpisode]（运行页经 JS 重走该集 lazy 解析后回的新载荷），
-/// 起始集直接用 [request] 本身、不再重解析。切集解析失败/超时时
+/// [resolveEpisode]（运行页经 JS 重走该集 lazy 解析后回的新载荷）。
+/// 起始集直接用 [request] 本身——它是点播当场解出的，只供
+/// 第一次交付、交付后即弃（适配批 G11，官方动态解析口径）：
+/// 之后切回起始集、以及任何其他集，每次都经 [resolveEpisode]
+/// 当场重解，不留会话内解析缓存。切集解析失败/超时时
 /// [resolveEpisode] 回 null，contentLoader 抛中文错误让播放页出
 /// 失败卡（不静默、不假播）。
 Future<void> openHaikuoPlayback(
@@ -285,17 +288,22 @@ Future<void> openHaikuoPlayback(
         volumeName: request.series,
       ),
   ];
-  final resolvedCache = <int, HaikuoPlayRequest>{startIndex: request};
+  // 起始集的一次性交付（G11）：点播当场解出的 request 只用
+  // 一次，取用即清空；不再有按集缓存的解析结果表。
+  HaikuoPlayRequest? startRequest = request;
 
   Future<Map<String, dynamic>> contentLoader(Chapter chapter) async {
     final index = chapters.indexOf(chapter);
-    var req = resolvedCache[index];
-    if (req == null) {
-      req = await resolveEpisode(index);
-      if (req == null) {
+    final HaikuoPlayRequest req;
+    if (index == startIndex && startRequest != null) {
+      req = startRequest!;
+      startRequest = null;
+    } else {
+      final resolved = await resolveEpisode(index);
+      if (resolved == null) {
         throw StateError('这一集的播放地址没解析出来，请回详情页重选一次');
       }
-      resolvedCache[index] = req;
+      req = resolved;
     }
     final line = req.lines.isEmpty
         ? HaikuoPlayLine(name: '', url: req.url, headers: req.headers)

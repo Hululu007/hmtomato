@@ -416,6 +416,8 @@ bool isChallengePage(String body) {
 }
 
 class LegadoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   LegadoContentClient(
     this.siteId,
     this.source, {

@@ -130,6 +130,8 @@ class _GuardFetcher implements WhosSourceFetcher {
 /// 桩蜘蛛客户端：目录＝分类一（2 页：2 条＋1 条）＋分类二
 /// （1 页 1 条），共 4 条；详情给一集、取流给固定地址。
 class _FakeSpiderClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   final List<String> calls = [];
 
   static const _pages = <String, List<DramaSiteItem>>{

@@ -9,6 +9,8 @@ import 'midnight_gate.dart';
 /// 站号用 `localdb:<归一键>`，经 SourceRegistry.clientFor 解析；
 /// 同一站点的多入口（内置、采集、书源）读同一批记录。
 class LocalDbContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   LocalDbContentClient({
     required this.dbSiteId,
     required this.dbSink,

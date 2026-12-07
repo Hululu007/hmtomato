@@ -1096,6 +1096,12 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 点播在同一进程生命周期内，跨实例查得到。
   static final Map<String, Map<String, String>> _proxyServersByProgram = {};
 
+  /// 播放解析按次动态解（G11）：海阔官方口径是点播时按当前
+  /// 集当场解，本客户端的 playSource 本就如此；此覆写让上层
+  /// 不得把结果放进跨集缓存、不得预取下一集（见基类注）。
+  @override
+  bool get dynamicPlayResolution => true;
+
   /// saveFile 家族的落盘根（海阔存储根，与运行页 HaikuoSavedFiles
   /// 同一个落点）；为空时只走本实例内存表（测试/无存储环境），
   /// 同一客户端内的存→播链照样成立，跨实例不持久。

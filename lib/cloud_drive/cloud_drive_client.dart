@@ -110,6 +110,8 @@ class EngineCloudCatalogGateway implements CloudCatalogGateway {
 }
 
 class CloudDriveContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   CloudDriveContentClient({
     required this.providerId,
     CloudCatalogGateway? gateway,

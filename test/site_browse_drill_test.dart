@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _HierarchicalClient implements DramaSiteContentClient {
   @override
+  bool get dynamicPlayResolution => false;
+  @override
   Future<List<DramaSiteCategory>> categories() async {
     return const [
       DramaSiteCategory('m', '电影'),

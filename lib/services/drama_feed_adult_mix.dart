@@ -243,18 +243,22 @@ Future<AdultMixEntry?> _verifyItem(
       final detail = await client.detail(item.id);
       if (detail.episodes.isEmpty) return null;
       final episode = detail.episodes.first;
-      final raw = await DramaPlaySourceCache.instance.resolve(
-        siteId: site.id,
-        seriesId: item.id,
+      final playEpisode = DramaSiteEpisode(
         videoId: episode.videoId,
-        loader: () => client.playSource(
-          DramaSiteEpisode(
-            videoId: episode.videoId,
-            title: episode.title,
-            seriesId: item.id,
-          ),
-        ),
+        title: episode.title,
+        seriesId: item.id,
       );
+      // 动态解析站（海阔，G11）：验活的这次解析不进取流缓存
+      // ——缓存会把验活时解出的地址喂给后续真点播，与点播
+      // 当场逐集重解的口径冲突。
+      final raw = client.dynamicPlayResolution
+          ? await client.playSource(playEpisode)
+          : await DramaPlaySourceCache.instance.resolve(
+              siteId: site.id,
+              seriesId: item.id,
+              videoId: episode.videoId,
+              loader: () => client.playSource(playEpisode),
+            );
       if (classifyPlayUrl(raw.url) != PlayUrlKind.video) return null;
       final uri = Uri.tryParse(raw.url.trim());
       if (uri == null ||

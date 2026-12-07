@@ -676,6 +676,8 @@ void main() {
 /// （与 IdjSiteContentClient 现在的实际产物一致）。
 class _FailingSiteClient implements DramaSiteContentClient {
   @override
+  bool get dynamicPlayResolution => false;
+  @override
   Future<List<DramaSiteCategory>> categories() async =>
       throw StateError('首页加载失败，请稍后重试');
 

@@ -165,25 +165,27 @@ String? engineReadingKindOf(String siteId) {
 
 /// 内置听书源的一集 → 可播地址：走站自己的 playSource，再过头信息代理
 /// （直链需要 Referer/UA 的站靠这层），取流结果仍由 DramaPlaySourceCache
-/// 统一缓存 10 分钟。
+/// 统一缓存 10 分钟——动态解析站（海阔，G11）除外：点播当场直调
+/// playSource、不进缓存。
 Future<DramaPlaySource> engineAudioSourceOf(
   DramaSiteContentClient client,
   String siteId,
   String seriesId,
   Chapter chapter,
 ) async {
-  final raw = await DramaPlaySourceCache.instance.resolve(
-    siteId: siteId,
-    seriesId: seriesId,
+  final episode = DramaSiteEpisode(
     videoId: chapter.itemId,
-    loader: () => client.playSource(
-      DramaSiteEpisode(
-        videoId: chapter.itemId,
-        title: chapter.title,
-        seriesId: seriesId,
-      ),
-    ),
+    title: chapter.title,
+    seriesId: seriesId,
   );
+  final raw = client.dynamicPlayResolution
+      ? await client.playSource(episode)
+      : await DramaPlaySourceCache.instance.resolve(
+          siteId: siteId,
+          seriesId: seriesId,
+          videoId: chapter.itemId,
+          loader: () => client.playSource(episode),
+        );
   return _proxyIfNeeded(client, raw);
 }
 
@@ -638,19 +640,24 @@ Future<void> _openDramaSitePlayback(
     // openDramaSitePlayback 会重建、但缓存是进程内全局的，命中就不
     // 再跑 client.playSource；只缓存解析成功的原始地址，代理映射与
     // 头信息每次都重走 _proxyIfNeeded，不会丢。
-    final raw = await DramaPlaySourceCache.instance.resolve(
-      siteId: siteId,
-      seriesId: seriesId,
-      videoId: episode.videoId,
-      loader: () => client.playSource(episode),
-    );
+    // 动态解析站（海阔，G11）不走这条：地址点播当场解、逐集
+    // 重解，缓存与下面的预取一律跳过。
+    final dynamicPlay = client.dynamicPlayResolution;
+    final raw = dynamicPlay
+        ? await client.playSource(episode)
+        : await DramaPlaySourceCache.instance.resolve(
+            siteId: siteId,
+            seriesId: seriesId,
+            videoId: episode.videoId,
+            loader: () => client.playSource(episode),
+          );
     final source = await _proxyIfNeeded(client, raw);
     // 下 2 集预取的下标直接用已拿到的目录（chapters）：之前这里
     // 又调了一次 loadSiteDetail()，详情页进来时目录明明已经传进
     // 来了（episodes 参数），等于每打开一本书就把目录（小说站是整
     // 本书的章节表）白抓一遍。loadSiteDetail 只在没传目录时才走。
     final found = chapters.indexWhere((c) => c.itemId == episode.videoId);
-    if (found >= 0) {
+    if (found >= 0 && !dynamicPlay) {
       for (var i = 1; i <= 2; i++) {
         final next = found + i;
         if (next >= chapters.length) break;

@@ -14,6 +14,8 @@ import 'package:fqapp/services/source_registry.dart';
 /// （searchAllSites）以登记表为准全量查：站表行 + 登记条目（含午夜 jar
 /// 内置站）+ 核心阅读站 38 个，门禁沿用影视区境界分档口径。
 class _FakeClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   _FakeClient({this.items = const [], this.error, this.delay = Duration.zero});
 
   final List<DramaSiteItem> items;

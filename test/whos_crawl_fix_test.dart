@@ -342,6 +342,8 @@ class _GuardFetcher implements WhosSourceFetcher {
 /// 桩蜘蛛客户端：分类一 2 页、分类二 1 页，共 4 条。
 /// [gateOf] 给出闸门时 categories() 等闸门放行（状态机测试用）。
 class _FakeSpiderClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   _FakeSpiderClient(this.gateOf);
 
   final Completer<void>? Function() gateOf;

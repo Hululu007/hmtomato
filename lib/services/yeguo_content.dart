@@ -161,6 +161,8 @@ Map<String, dynamic> _decodeYeguoResponse(
 }
 
 class YeguoContentClient implements DramaSiteContentClient {
+  @override
+  bool get dynamicPlayResolution => false;
   YeguoContentClient({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
