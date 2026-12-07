@@ -1356,3 +1356,58 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 真机未验。**首次启动必须能访问 `t.me/s/hmsjjq`**：无缓存 + 拉不到 = 停在
   「鉴权异常」整页（不是闪退）。有 VPN 就没问题。
 - 换包名后旧包数据不继承（见 1）。
+
+# 2026.12.55 出包（2026-12-08 用户令：快进别跳太多＋预览帧、书架三分类能打开、影视区站点剥离到插件市场）
+
+## 1. 定步快进 10 s → 5 s，拖动/跳转贴「预览帧」
+- `PlayerMenuPreferences.seekStep`（新，默认 5，可选 3/5/10/15/30，落 prefs
+  `player_seek_step_seconds`）。播放器控件、听书页、桌面控件、演员库内嵌
+  播放器都读这一份；菜单「更多 → 快进步长」可改。
+- `video_player_chrome`：`_seekBy(direction)` 按偏好算步长；进度条拖动改成
+  `_onSeekBarDragged`，节流 200 ms 实时 seek（画面当场换到目标帧＝预览帧），
+  浮层 `seek-preview` 显示「预览 00:00:35 / +5s / 42%」，定步跳转后 900 ms
+  自动收起，拖动松手立刻收起。
+- 测试：`seek_step_and_preview_test`（4 条）；老用例 `video_player_chrome_test`
+  把 prefs 钉回 10 s 保持原断言（并放宽「拖动只有一次 seek」，现在预览+收尾各一次）。
+
+## 2. 书架上小说 / 漫画 / 听书点开能看能听
+- 根因：打开形态只按站方第一条集数的地址形态猜，站点把正文/图集藏在 HTML
+  页后面时判成 video → 拿视频内核播网页 → 黑屏/打不开。
+- 改法：`shelfOpenKindOf(ShelfSection)`（novel→novel、comic→pics、
+  audio/music→audio、film→null）→ `openEngineShelfItem(preferKind:)` →
+  `openDramaSitePlayback(preferKind:)` → `resolveShelfOpenKind()` 裁决
+  （真视频流 m3u8/mp4 仍按视频走，不硬塞阅读器）。
+- 正文/图集解析容错：`novelTextOfPlayUrl()`（novel:// 解包 / 裸文本剥标签 /
+  裸章节页回空串不再抛异常）、`comicImageUrlsOfPlayUrl()`（pics://、裸图址串、
+  章节页回空列表）。目录为空时给一句「这本从站点拉回来是空目录，换一个源再试」。
+- 测试：`shelf_open_kind_test`（12 条）。
+
+## 3. 影视区站点剥离到插件市场
+- 随包 `assets/builtin_sites/modules.json`：233 → **68 站**。剥离判据与 App
+  一致（`shortDramaSiteIds` / zone=short / 名字含短剧·漫剧 → 留；其余归影视区）。
+  165 个影视站的模块定义移到 `film_sites_moved.json`（同时作为升级清理名单）。
+- 一次性迁移 `_stripFilmSitesOnce`：从老版本升上来时重铺 bundled.json，并删掉
+  之前铺出来的影视站模块文件（prefs `builtin_sites_film_strip_v1` 只做一次）。
+- 站点库里 `type=video` 的影视站：对账时跳过，直到 `film_sites_unlocked_v1`
+  置真（`SourceRegistry.setFilmSitesUnlocked`）。短剧 drama / 小说 / 漫画 /
+  听书四区不受影响。影视区空态直接指路插件市场。
+- 市场端新增 `sitemod` 格式：`MarketPluginEntry.isSiteModule` + `installable`，
+  `_installSiteModuleBytes()` 解 zip（sites.json→`BuiltinSiteModules.installFromText`，
+  可选 site_library.sql.gz→应用目录），装完自动解锁并立刻对账。
+- 插件包已上传：`fanren-apk-plugins` 仓库 `packages/film-sites-sitemod-1.0.2.zip`
+  （165 站，2.7KB，sha256 `1711b72b…c616`），index.json 新增
+  `com.fanren.plugin.sitemod.filmsites`（类别影视、可安装）。
+- 测试：`film_sites_strip_test`（2 条）、`market_sitemod_test`（3 条）；
+  `builtin_sites_and_cover_headers_test` 断言改 68/165；依赖随包真库资产的
+  设备态/性能用例在资产不在时整组 skip（`test/support/stripped_site_library.dart`）。
+
+## 4. 出包
+- 本地：`com.hongmeng.shijie` / 2026.12.55 / 20261255 / arm64 / 82.9MB /
+  签名 CN=Hmtomato `b32c4f7a…a290` / SHA256 `407fc9b7…b540`
+- 云端（tag `v2026.12.55` → Release）：同版本 / 83.0MB / 签名 CN=Hongmeng Tomato
+  `0e8a2779…415b` / SHA256 `0372b5ee…44ed9`；包内核过 sitemod、
+  film_sites_unlocked_v1、seek-preview、shelfOpenKindOf、新包名。
+
+## 5. 未验
+- 真机未验：拖动预览帧在手感上是否够跟手（200 ms 节流）、影视区空态提示、
+  市场装「影视站点合集」后站点是否立刻回来（只有单测覆盖对账口径）。
