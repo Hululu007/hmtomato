@@ -402,6 +402,27 @@ clearVar = function (key) {
 };
 getMyVar = getVar;
 putMyVar = putVar;
+// 官方 8.83 的 myVar 族（指南 3.17）：清 / 列键。原生路的 __HK_VARS 本来就
+// 按 program 隔离，myVar 与 var 共用同一仓（与 putMyVar 同口径），所以
+// clearMyVar 等价于清本规则的仓；列键时把内部旁路键（`__hk_` 前缀）滤掉，
+// 免得规则把壳自己的记账当成自己的变量。
+clearMyVar = function (key) {
+  if (key === undefined || key === null || key === '') {
+    __HK_VARS = {};
+    storage0 = {};
+    return;
+  }
+  delete __HK_VARS[String(key)];
+};
+listMyVarKeys = function () {
+  var out = [];
+  for (var k in __HK_VARS) {
+    if (!Object.prototype.hasOwnProperty.call(__HK_VARS, k)) continue;
+    if (k.indexOf('__hk_') === 0) continue;
+    out.push(k);
+  }
+  return out;
+};
 var storage0 = {};
 try {
   var __hkStored0 = __HK_VARS['__hk_storage0__'];
@@ -409,6 +430,58 @@ try {
 } catch (e) { storage0 = {}; }
 
 // ---------- 杂项 ----------
+// 纯函数补齐（指南 3.17/3.18，运行页已有、原生路缺）：
+//   joinUrl        拼相对地址（10 条规则）
+//   hexToBytes     16 进制串→字节数组（配 toHex 管线）
+//   hexToBase64    16 进制串→base64（17 条）
+//   toCorrectJSONString  纠正 JSON 串（4 条）
+joinUrl = function (base, rel) {
+  var b = String(base == null ? '' : base);
+  var r = String(rel == null ? '' : rel);
+  if (!r) return b;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(r)) return r;
+  if (r.indexOf('//') === 0) {
+    var m = b.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)/);
+    return (m ? m[1] : 'http:') + r;
+  }
+  if (r.charAt(0) === '/') {
+    var o = b.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\/]+)/);
+    return (o ? o[1] : '') + r;
+  }
+  var cut = b.indexOf('?');
+  var head = cut >= 0 ? b.substring(0, cut) : b;
+  var slash = head.lastIndexOf('/');
+  if (slash < 0) return b + '/' + r;
+  return head.substring(0, slash + 1) + r;
+};
+hexToBytes = function (hex) {
+  var s = String(hex == null ? '' : hex).replace(/[^0-9a-fA-F]/g, '');
+  var out = [];
+  for (var i = 0; i + 1 < s.length; i += 2) out.push(parseInt(s.substr(i, 2), 16));
+  return out;
+};
+hexToBase64 = function (hex) {
+  var bytes = hexToBytes(hex);
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  try { return btoa(bin); } catch (e) { return ''; }
+};
+toCorrectJSONString = function (text) {
+  var s = String(text == null ? '' : text);
+  try { JSON.parse(s); return s; } catch (e) {}
+  // 常见病：单引号、裸键、尾逗号。按顺序修一轮再回（仍不合法就回原文）。
+  var t = s
+    .replace(/^\uFEFF/, '')
+    .replace(/,\s*([}\]])/g, '$1')
+    .replace(/([{\[])\s*'/g, '$1"')
+    .replace(/'\s*([}\]])/g, '"$1')
+    .replace(/'\s*:/g, '":')
+    .replace(/:\s*'/g, ':"')
+    .replace(/,\s*'/g, ',"')
+    .replace(/'\s*,/g, '",')
+    .replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":');
+  try { JSON.parse(t); return t; } catch (e) { return s; }
+};
 var __HK_TOASTS = [];
 toast = function (text) { __HK_TOASTS.push(String(text == null ? '' : text)); };
 copy = function () {};

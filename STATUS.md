@@ -950,3 +950,67 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 真机点播放没验（沙箱无设备）。
 - 若用户把「本地代理」开关关掉，v19 规则会退化成只播约 30 秒——代理必须开（默认开）。
 - v19 规则不再本地存 m3u8，改由播放器直连代理地取变体（画质由播放器自适应选）。
+
+---
+
+# 2026.12.48：双主题皮肤（整套界面换皮）+ 官方 8.83 指南第 3.14 / 3.17 / 3.18 批
+
+## 1. 双主题：不是换种子色，是整套界面换皮
+
+新增 `lib/services/app_skin.dart`：`AppSkin { xianxia, neon }` + `skinNotifier`
++ `AppSkinPalette`（配色）+ `AppSkinTokens`（形状/排版）。偏好键 `app_skin`。
+
+| | 仙侠 · 金蓝（默认，历史观感） | 霓虹 · 玫青（新） |
+|---|---|---|
+| 主色 | 金 #9C7C1C / 深色 #D4AF37 | 玫红 #D6316B / 深色 #FF3D71 |
+| 辅色 | 青绿 #1E9E6A | 冰青 #0E8F9E |
+| 画布 | 浅蓝雾 #EAF2F8 / 深蓝紫 #1E1D38 | #F4F3F7 / 近黑紫 #0D0A16 |
+| 卡片 | 圆角 16 + 0.6 描边 | 圆角 22 + 无描边 |
+| 顶栏 | 居中 17/w600 | 左对齐 19/w700 |
+| 底栏 | 浮动胶囊（左右留白、radius 28） | 贴底通栏（只圆上两角 22、顶部细线） |
+| 按钮/芯片 | 框架默认 | 胶囊 |
+
+- 接线：`AppTheme.createTheme(..., skin)`；`MainActivity` 启动读 `app_skin`；
+  `MaterialApp` 监听 `skinNotifier`（即时生效）；`HomePalette` 的 accent /
+  accentStrong / accentDark 与实例色改为按皮肤取值（49 处引用自动跟随）。
+- 设置入口：设置 → 外观 → **主题风格**（带三颗预览色点 + 一句差异说明）。
+- **默认皮肤逐像素不变**：`previews/theme_frxx.png` 与改动前比对 = 0 像素差。
+  为此把按钮 / 芯片形状主题只给霓虹档（`null` 表示沿用框架默认）——第一版
+  给仙侠也塞了 shape，预览图出现 2768 像素偏差，已修正。
+
+## 2. 指南 3.14：URL `#旗标#`
+
+- `haikuoPageFlags` 按官方 `UrlDetector.clearTag` 补全：`autoReader`、`memoryPage`、
+  `fastPlayMode`、`checkMetadata=false`，外加正则形 `threads=数字`。
+- **修掉一个真 bug**：原来用单旗标正则逐个替换，连续写第二个旗标时前导 `#` 被上一次
+  匹配吃掉，会拼出 `…v/1isVideo=true` 这种坏地址。改成按 `#` 切段判定，未知段
+  （地址自己的锚点、规则自造片段、`#fqtoken=` 续签尾巴）原样保留。
+- 播放桥 `haikuoMapPlaySource` 统一剥一次（指南点名的「播放桥对 # 旗标零剥离」）。
+
+## 3. 指南 3.17 / 3.18：原生 prelude 补官方全局
+
+`clearMyVar` / `listMyVarKeys`（1005 条规则引用，列键时滤掉 `__hk_` 内部旁路键）、
+`joinUrl`、`hexToBytes`、`hexToBase64`、`toCorrectJSONString`。
+
+## 4. 验证
+
+- 新增 `test/app_skin_test.dart`（5）：仙侠逐项等于历史值、霓虹各维不同、
+  HomePalette 跟皮肤、墨水屏不吃皮肤、偏好名往返。
+- 新增 `test/haikuo_page_flags_test.dart`（7）：官方表逐个剥、多旗标连写、
+  自造旗标/锚点/`#fqtoken=` 不吃。
+- 新增 `test/haikuo_prelude_globals_test.dart`（1，node 真跑 prelude）：语法可执行
+  + 六个全局返回形态。
+- `flutter analyze lib`：0 error / 0 warning（385 info，均为树内 `material.dart`
+  弃用基线 + 存量）。
+- 回归：topnav_bottomnav / home_palette_background / hiker 二期 / play_suffix /
+  settings 系列全过。**存量失败 3 条与本轮无关**（改前 stash 对照复现同挂）：
+  `comprehensive_ui_preferences_test` U02 主题写失败反馈、`oled_mode_test`
+  外观入口断言、`home_page_test` 长错误页滚动重试。
+
+## 5. 未验
+
+- 真机没验：霓虹皮肤在真机上的观感（尤其贴底底栏与手势区）、切换后是否所有页面
+  都即时重建。
+- 指南剩余大项仍未动：3.2 fetch 选项（inputStream 二期）、3.6 文件族、3.7 图片头
+  通道（977 条）、3.8 播放器弹幕/歌词/字幕、3.9 clearM3u8Ad、3.10–3.13
+  （fetchCodeByWebView / executeWebRule / batchExecute / G13a）。

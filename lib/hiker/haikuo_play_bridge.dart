@@ -6,6 +6,7 @@ import '../pages/kernel_player_page.dart';
 import '../services/drama_playback.dart';
 import '../services/local_media_proxy.dart';
 import '../services/token_signer.dart';
+import 'haikuo_site_client.dart' show haikuoSplitPageFlags;
 
 /// 海阔播放转交桥（番茄移植新增，2026-12-05）：
 ///
@@ -199,7 +200,14 @@ bool _sameHeaders(Map<String, String> a, Map<String, String> b) {
 /// 非 http 地址原样。variants 逐条同法。
 Future<DramaPlaySource> haikuoMapPlaySource(DramaPlaySource source) async {
   final proxy = LocalMediaProxy.instance;
+  // 页面旗标（`#isVideo=true#` / `#fastPlayMode#` / `#noHistory#` …）只是
+  // 渲染提示，不是地址的一部分：带进播放器会让取流层把 `#` 之后当锚点丢掉，
+  // 签名 query 跟着错位。指南 3.14 点名「播放桥对 # 旗标零剥离」——这里
+  // 统一按官方 clearTag 同名表剥一次。`#fqtoken=` 续签材料不是 `#名=值#`
+  // 形态，不会被这条正则吃掉。
+  String stripFlags(String url) => haikuoSplitPageFlags(url).url;
   Future<String> mapOne(String url, Map<String, String> headers) async {
+    url = stripFlags(url);
     // 尾巴上挂了短签名续签材料（`#fqtoken=`）的地址必须过代理，
     // 否则 token 30 秒后过期、播放器直接 403，外面没谁能换签。
     if (url.startsWith('http') &&

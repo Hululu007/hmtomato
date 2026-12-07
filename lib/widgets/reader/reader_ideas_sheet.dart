@@ -551,7 +551,7 @@ class _CommentRowState extends State<_CommentRow> {
                     ),
                     if (widget.byBookAuthor) ...[
                       const SizedBox(width: 5),
-                      const Text(
+                      Text(
                         '作者',
                         style: TextStyle(
                           color: HomePalette.accent,

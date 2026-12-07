@@ -2,6 +2,8 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 
+import 'app_skin.dart';
+
 /// Persisted theme-mode preference key: 'theme_mode' = 'light'|'dark'|'system'.
 /// 墨水屏是第四种外观，单独存 [einkModeKey]。
 const themeModeKey = 'theme_mode';
@@ -350,17 +352,20 @@ class AppTheme {
     bool einkMode = false,
     bool oledMode = false,
     AppBackground? background,
+    AppSkin skin = AppSkin.xianxia,
   }) {
     if (einkMode) return _createEinkTheme();
     final isDark = brightness == Brightness.dark;
+    // 皮肤：配色 + 形状 / 排版各一套参数（见 app_skin.dart）。默认仙侠，
+    // 与历史主题逐值相同；霓虹那套配色、圆角、顶栏对齐、底栏形态都不同。
+    final skinPalette = AppSkinPalette(skin, dark: isDark);
+    final tokens = AppSkinTokens(skin);
     // OLED 纯黑只在深色下成立；浅色模式忽略该开关。
     final oled = oledMode && isDark;
-    final primary = isDark ? accentDark : accent;
+    final primary = isDark ? skinPalette.accentDark : skinPalette.accent;
     // 浅色画布走浅蓝白雾气底（剑修页雾气 #EAF2F8），不再是中性灰 #F6F6F6；
     // 深色 / OLED / 墨水屏本来就与 HomePalette.canvas 一致。
-    final normalCanvas = oled
-        ? Colors.black
-        : (isDark ? const Color(0xFF1E1D38) : const Color(0xFFEAF2F8));
+    final normalCanvas = oled ? Colors.black : skinPalette.canvas;
     // 背景主题：预设色替换整套画布（与之前三处同取 canvas 一致）；图片
     // 时 body 透明（露出身后的图片层），对话框 / 顶栏保持不透明画布，
     // 否则标题与弹层文字会压在图片上读不清。默认跟以前一样。
@@ -370,51 +375,43 @@ class AppTheme {
         ? Colors.transparent
         : (presetColor ?? normalCanvas);
     final chromeBg = presetColor ?? normalCanvas;
-    final surface = oled
-        ? const Color(0xFF0C0C0E)
-        : (isDark ? const Color(0xFF262543) : Colors.white);
+    final surface = oled ? const Color(0xFF0C0C0E) : skinPalette.surface;
     final surfaceContainerLow = oled
         ? const Color(0xFF121215)
-        : (isDark ? const Color(0xFF1F1E3A) : const Color(0xFFF2F7FB));
+        : skinPalette.surfaceLow;
     final surfaceContainer = oled
         ? const Color(0xFF17171A)
-        : (isDark ? const Color(0xFF282744) : const Color(0xFFEAF2F8));
+        : skinPalette.surfaceContainer;
     final surfaceContainerHigh = oled
         ? const Color(0xFF1F1F23)
-        : (isDark ? const Color(0xFF2F2E4E) : const Color(0xFFDCE9F2));
-    final ink = isDark ? const Color(0xFFF5F1EB) : const Color(0xFF262522);
-    final muted = isDark ? const Color(0xFFA7A39E) : const Color(0xFF706C66);
-    final line = oled
-        ? const Color(0xFF2E2E34)
-        : (isDark ? const Color(0xFF3A3860) : const Color(0xFFD8E2EC));
+        : skinPalette.surfaceHigh;
+    final ink = skinPalette.ink;
+    final muted = skinPalette.muted;
+    final line = oled ? const Color(0xFF2E2E34) : skinPalette.line;
 
     final scheme = ColorScheme(
       brightness: brightness,
       primary: primary,
       onPrimary: Colors.white,
-      primaryContainer:
-          isDark ? const Color(0xFF3D2F0A) : const Color(0xFFF5E9C8),
-      onPrimaryContainer:
-          isDark ? const Color(0xFFFFE9A8) : const Color(0xFF3D2F00),
-      secondary: isDark ? const Color(0xFF5BD6A0) : const Color(0xFF1E9E6A),
+      primaryContainer: skinPalette.primaryContainer,
+      onPrimaryContainer: skinPalette.onPrimaryContainer,
+      secondary: skinPalette.secondary,
       onSecondary: Colors.white,
-      secondaryContainer:
-          isDark ? const Color(0xFF14382C) : const Color(0xFFDDF3E8),
-      onSecondaryContainer:
-          isDark ? const Color(0xFFC2F0D8) : const Color(0xFF0A3D28),
-      tertiary: isDark ? const Color(0xFF7DB3EC) : const Color(0xFF4A90D9),
+      secondaryContainer: skinPalette.secondaryContainer,
+      onSecondaryContainer: skinPalette.onSecondaryContainer,
+      tertiary: skinPalette.tertiary,
       onTertiary: Colors.white,
       surface: surface,
       onSurface: ink,
       surfaceContainerLowest: oled
           ? Colors.black
-          : (isDark ? const Color(0xFF14132B) : Colors.white),
+          : skinPalette.surfaceLowest,
       surfaceContainerLow: surfaceContainerLow,
       surfaceContainer: surfaceContainer,
       surfaceContainerHigh: surfaceContainerHigh,
       surfaceContainerHighest: oled
           ? const Color(0xFF27272C)
-          : (isDark ? const Color(0xFF383759) : const Color(0xFFD2DEEB)),
+          : skinPalette.surfaceHighest,
       onSurfaceVariant: muted,
       outline: oled
           ? const Color(0xFF8A867F)
@@ -439,12 +436,12 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
-        centerTitle: true,
+        centerTitle: tokens.appBarCentered,
         titleTextStyle: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
+          fontSize: tokens.appBarTitleSize,
+          fontWeight: tokens.appBarTitleWeight,
           color: ink,
-          letterSpacing: -0.2,
+          letterSpacing: tokens.appBarTitleSpacing,
         ),
         iconTheme: IconThemeData(size: 22, color: ink),
       ),
@@ -453,8 +450,11 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: line, width: 0.6),
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          side: BorderSide(
+            color: tokens.cardBorderWidth > 0 ? line : Colors.transparent,
+            width: tokens.cardBorderWidth,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
       ),
@@ -462,8 +462,11 @@ class AppTheme {
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: line, width: 0.6),
+          borderRadius: BorderRadius.circular(tokens.dialogRadius),
+          side: BorderSide(
+            color: tokens.cardBorderWidth > 0 ? line : Colors.transparent,
+            width: tokens.cardBorderWidth,
+          ),
         ),
         titleTextStyle: TextStyle(
           fontSize: 18,
@@ -480,19 +483,50 @@ class AppTheme {
         backgroundColor: surface,
         modalBackgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.sheetRadius),
+          ),
         ),
         dragHandleColor: line,
         dragHandleSize: const Size(36, 4),
       ),
+      // 按钮 / 芯片形状只给霓虹档：仙侠（默认）必须保持历史观感——这里是
+      // 全局主题，一旦给仙侠也塞一套 shape，老用户升级后所有按钮与分类条
+      // 的圆角都会跟着变（预览图逐像素比对已复现）。null = 沿用框架默认。
+      filledButtonTheme: tokens.isNeon
+          ? FilledButtonThemeData(
+              style: FilledButton.styleFrom(shape: tokens.buttonShape),
+            )
+          : null,
+      outlinedButtonTheme: tokens.isNeon
+          ? OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(shape: tokens.buttonShape),
+            )
+          : null,
+      textButtonTheme: tokens.isNeon
+          ? TextButtonThemeData(
+              style: TextButton.styleFrom(shape: const StadiumBorder()),
+            )
+          : null,
+      chipTheme: tokens.isNeon
+          ? ChipThemeData(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+                side: BorderSide(
+                  color: tokens.cardBorderWidth > 0 ? line : Colors.transparent,
+                  width: tokens.cardBorderWidth,
+                ),
+              ),
+            )
+          : null,
       dividerTheme: DividerThemeData(
         color: line,
         thickness: 0.6,
         space: 1,
       ),
       listTileTheme: ListTileThemeData(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        contentPadding: tokens.listTilePadding,
         dense: false,
         titleTextStyle: TextStyle(
           fontSize: 15,

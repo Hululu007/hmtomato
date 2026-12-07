@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../services/app_skin.dart';
 import '../../services/app_theme.dart';
 import '../series_detail/moyi_detail_theme.dart';
 
@@ -12,13 +13,25 @@ import '../series_detail/moyi_detail_theme.dart';
 /// 点缀。
 class HomePalette {
   /// 金：主品牌色，浅色按钮 / 选中态 / 进度条 / 高亮用它。
-  static const accent = Color(0xFF9C7C1C);
+  ///
+  /// 皮肤切换后这里跟着变：仙侠仍是原来的金 #9C7C1C（与历史逐值相同），
+  /// 霓虹换成玫红。写成 getter 而不是 const，是为了让 49 处直接引用
+  /// （`HomePalette.accent`）不必逐个改就能跟着皮肤走。
+  static Color get accent {
+    if (skinNotifier.value == AppSkin.neon) {
+      return isDarkAppearance() ? const Color(0xFFFF3D71) : const Color(0xFFD6316B);
+    }
+    return const Color(0xFF9C7C1C);
+  }
 
   /// 深金：浅色下需要比主金更深一档的文字 / 描边用它。
-  static const accentStrong = Color(0xFF7A5F14);
+  static Color get accentStrong =>
+      AppSkinPalette(skinNotifier.value, dark: false).accentStrong;
 
   /// 亮金：深色下金字 / 金线用它，在深蓝紫底上比主金更亮、读得清。
-  static const accentDark = Color(0xFFD4AF37);
+  static Color get accentDark =>
+      AppSkinPalette(skinNotifier.value, dark: true).accentDark;
+
   final bool dark;
 
   /// #15/#9：墨水屏时所有纸面 / 文字 / 线条退化为纯黑白。accent 静态常量
@@ -37,6 +50,12 @@ class HomePalette {
     oled: oledActive(),
   );
 
+  /// 当前皮肤在这一档亮度下的调色板（仙侠档与历史取值逐项相同）。
+  AppSkinPalette get _skin => AppSkinPalette(skinNotifier.value, dark: dark);
+
+  /// 当前皮肤的形状 / 排版参数。
+  AppSkinTokens get skinTokens => AppSkinTokens(skinNotifier.value);
+
   /// 官方书城底色 `skin_color_F6F6F6_light`（#F6F6F6），见 res/layout/alx.xml
   /// 根 FrameLayout。此前是暖纸色 #FCFAF7，与官方不一致。
   ///
@@ -51,41 +70,42 @@ class HomePalette {
     if (oled && dark) return Colors.black;
     // 深色画布染成深蓝紫（图标背景 #323464 一系，游戏主界面深蓝底），
     // 浅色走浅蓝白雾气底（剑修页雾气，#EAF2F8），不再是纯白 / 中性灰。
-    return dark ? const Color(0xFF1E1D38) : const Color(0xFFEAF2F8);
+    return _skin.canvas;
   }
 
   Color get surface {
     if (eink) return Colors.white;
     if (oled && dark) return const Color(0xFF0C0C0E);
-    return dark ? const Color(0xFF262543) : Colors.white;
+    return _skin.surface;
   }
 
-  Color get ink => eink
-      ? Colors.black
-      : (dark ? const Color(0xFFF5F1EB) : const Color(0xFF262522));
-  Color get muted => eink
-      ? Colors.black
-      : (dark ? const Color(0xFFA7A39E) : const Color(0xFF706C66));
+  Color get ink => eink ? Colors.black : _skin.ink;
+  Color get muted => eink ? Colors.black : _skin.muted;
   Color get accentText =>
-      eink ? Colors.black : (dark ? accentDark : accentStrong);
+      eink ? Colors.black : (dark ? _skin.accentDark : _skin.accentStrong);
 
   Color get soft {
     if (eink) return Colors.white;
     if (oled && dark) return const Color(0xFF141417);
+    if (skinNotifier.value == AppSkin.neon) return _skin.surfaceContainer;
     return dark ? const Color(0xFF232240) : const Color(0xFFEAF2F8);
   }
 
   Color get line {
     if (eink) return Colors.black;
     if (oled && dark) return const Color(0xFF2E2E34);
-    return dark ? const Color(0xFF3A3860) : const Color(0xFFD8E2EC);
+    return _skin.line;
   }
 
   /// 官方搜索框底色 `skin_color_search_bar_bg_v2_light` = #FFFFFF
   /// （res/values/colors.xml），暗色下用 surface。
-  Color get searchBar => eink
-      ? Colors.white
-      : (dark ? const Color(0xFF2A2950) : const Color(0xFFFFFFFF));
+  Color get searchBar {
+    if (eink) return Colors.white;
+    if (skinNotifier.value == AppSkin.neon) {
+      return dark ? const Color(0xFF1C1533) : const Color(0xFFFFFFFF);
+    }
+    return dark ? const Color(0xFF2A2950) : const Color(0xFFFFFFFF);
+  }
 
   /// 官方搜索框提示字色 `skin_color_search_bar_text_v3_light` = #66000000。
   Color get searchBarText => eink

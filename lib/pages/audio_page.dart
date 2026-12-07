@@ -1196,7 +1196,7 @@ class _AudioPageState extends State<AudioPage> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const SizedBox.square(
+          SizedBox.square(
             dimension: 13,
             child: CircularProgressIndicator(
               strokeWidth: 2,
@@ -1833,7 +1833,7 @@ class _AudioCommentsSheetState extends State<_AudioCommentsSheet> {
       );
     }
     if (page == null) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(color: HomePalette.accent),
       );
     }
@@ -1856,7 +1856,7 @@ class _AudioCommentsSheetState extends State<_AudioCommentsSheet> {
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: Center(
       child: _loadingMore
-          ? const SizedBox.square(
+          ? SizedBox.square(
               dimension: 16,
               child: CircularProgressIndicator(
                 strokeWidth: 2,

@@ -310,7 +310,7 @@ class _HongguoDiscoveryPageState extends State<HongguoDiscoveryPage> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(color: HomePalette.accent),
       );
     }
@@ -361,7 +361,7 @@ class _HongguoDiscoveryPageState extends State<HongguoDiscoveryPage> {
         itemCount: _items.length + (_loadingMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= _items.length) {
-            return const Center(
+            return Center(
               child: CircularProgressIndicator(color: HomePalette.accent),
             );
           }

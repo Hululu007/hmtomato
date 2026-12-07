@@ -40,6 +40,7 @@ import 'actress/import_job_service.dart';
 import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
 import 'services/bottom_nav_prefs.dart';
+import 'services/app_skin.dart';
 import 'services/app_theme.dart';
 import 'services/audio_download_store.dart';
 import 'services/audio_floating_routes.dart';
@@ -372,6 +373,8 @@ Future<void> _initializeLocalData() async {
       sp.getString(backgroundKey),
       sp.getString(backgroundImageKey),
     );
+    // 皮肤（整套界面风格）：读不到或非法值退化为仙侠，不拖住启动。
+    skinNotifier.value = appSkinFromName(sp.getString(appSkinKey));
     // 播放页布局（短剧上下分屏/左右分栏）同样是可选偏好：读不到退化为
     // 沉浸式，不阻塞启动。
     PlayerLayoutPreferences.mode.value = PlayerLayoutPreferences.decode(
@@ -456,10 +459,12 @@ class _FqAppState extends State<FqApp> {
               listenable: Listenable.merge([
                 oledModeNotifier,
                 backgroundNotifier,
+                skinNotifier,
               ]),
               builder: (context, _) {
                 final oled = oledModeNotifier.value;
                 final background = backgroundNotifier.value;
+                final skin = skinNotifier.value;
                 // 墨水屏强制浅色纯黑白：深色反白在墨水屏上残影最重。
                 final effectiveMode = eink ? ThemeMode.light : mode;
                 return MaterialApp(
@@ -523,12 +528,14 @@ class _FqAppState extends State<FqApp> {
                     eink: eink,
                     oled: oled,
                     background: background,
+                    skin: skin,
                   ),
                   darkTheme: _theme(
                     Brightness.dark,
                     eink: eink,
                     oled: oled,
                     background: background,
+                    skin: skin,
                   ),
                   themeMode: effectiveMode,
                   // 全 App 文案是中文，系统文本菜单（复制/粘贴/全选）与 Material
@@ -554,11 +561,13 @@ class _FqAppState extends State<FqApp> {
     bool eink = false,
     bool oled = false,
     AppBackground? background,
+    AppSkin skin = AppSkin.xianxia,
   }) => AppTheme.createTheme(
     brightness,
     einkMode: eink,
     oledMode: oled,
     background: background,
+    skin: skin,
   );
 }
 
@@ -1212,6 +1221,17 @@ class _RootShellState extends State<RootShell>
     final navUnselectedColor = eink
         ? Colors.black
         : (glassDark ? Colors.white.withValues(alpha: 0.65) : palette.muted);
+    // 皮肤决定底栏形态：仙侠（默认）是左右留白、四角全圆的浮动胶囊；霓虹
+    // 是贴底通栏、只圆上两个角。墨水屏沿用浮动胶囊（纯黑白下不需要第二套
+    // 形态，也免得贴底条与手势区打架）。
+    final navTokens = AppSkinTokens(skinNotifier.value);
+    final navFloating = navTokens.navFloating || eink;
+    final navPadding = navFloating
+        ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
+        : EdgeInsets.zero;
+    final navRadius = navFloating
+        ? BorderRadius.circular(28)
+        : BorderRadius.vertical(top: Radius.circular(navTokens.navRadius));
     final navBar = EditableBottomNavBar(
       tabs: bottomNavTabDefs(
         _bottomNavPrefs.visibleIds,
@@ -1229,17 +1249,25 @@ class _RootShellState extends State<RootShell>
       unselectedColor: navUnselectedColor,
       indicatorColor: eink
           ? Colors.black
-          : HomePalette.accent.withValues(alpha: glassDark ? 0.20 : 0.12),
+          : HomePalette.accent.withValues(
+              alpha: glassDark ? navTokens.navIndicatorAlpha : 0.12,
+            ),
       onSelect: (id) => _selectTab(_pageTabIds.indexOf(id)),
       onEnterEdit: () => setState(() => _editingNav = true),
       onHide: (id) => unawaited(_onHideNavTab(id)),
       onMove: (id, target) => unawaited(_bottomNavPrefs.move(id, target)),
     );
 
+    // 皮肤决定「深色 chrome」的色系：仙侠沿用魔蚁深紫 #1A0F3C；霓虹换成
+    // 更冷的近黑紫，配玫红细线，与仙侠的紫金气质一眼区分开。
+    final neonSkin = skinNotifier.value == AppSkin.neon;
+    final chromeFill = neonSkin ? const Color(0xFF141021) : moyiSheetFill;
+    final navFill = neonSkin ? const Color(0xFF110C1D) : moyiSheetFill;
+
     // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
     final navEditBar = Container(
       decoration: BoxDecoration(
-        color: moyiSheetFill,
+        color: chromeFill,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.16),
@@ -1282,20 +1310,34 @@ class _RootShellState extends State<RootShell>
     // 第 27 轮背景全换补漏：其余 tab 的 dock 不再是白底（浅灰色圆角条），
     // 改实色深紫 moyiSheetFill，与顶栏统一；短剧视频流仍沿用原来的深色
     // 玻璃（背后是视频流，半透明 + 静态底是省 GPU 的做法，不动）。
+    // 贴底通栏形态：底栏内容自己让开手势区（SafeArea 的 bottom 已关）。
+    final restingBottomInset = navFloating
+        ? 0.0
+        : MediaQuery.paddingOf(context).bottom;
     final staticNavBar = Container(
       decoration: BoxDecoration(
         color: oled
             ? const Color(0xFF0C0C0E)
             : (dramaOnVideo
                   ? const Color(0xFF161619).withValues(alpha: 0.72)
-                  : moyiSheetFill),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.16),
-          width: 0.8,
-        ),
+                  : navFill),
+        borderRadius: navRadius,
+        border: navFloating
+            ? Border.all(
+                color: Colors.white.withValues(alpha: 0.16),
+                width: 0.8,
+              )
+            : Border(
+                top: BorderSide(
+                  color: palette.line.withValues(alpha: 0.9),
+                  width: 0.8,
+                ),
+              ),
       ),
-      child: navBar,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: restingBottomInset),
+        child: navBar,
+      ),
     );
 
     // 系统导航栏（Android 底部系统自绘的那条）按当前画布取色。Flutter 的
@@ -1309,7 +1351,7 @@ class _RootShellState extends State<RootShell>
       // 主题画布是白色，顶栏“影视 / 游戏 / 分类”一行与状态栏下方就是那块
       // 浅色底（白字“分类”在上面发白）；全页已是魔蚁深紫蓝，壳层画布跟顶栏
       // 统一用实色深紫，墨水屏除外。
-      backgroundColor: eink ? null : moyiSheetFill,
+      backgroundColor: eink ? null : chromeFill,
       extendBody: true,
       // 状态栏图标亮度挂在壳层、按选中 tab 切换：短剧页是黑底视频流（官方
       // SeriesMallFragment 的透明顶栏直接压在 feed 上），深色图标在黑底上
@@ -1326,10 +1368,10 @@ class _RootShellState extends State<RootShell>
                 .copyWith(
                   systemNavigationBarColor: dramaOnVideo
                       ? Colors.black
-                      : (eink ? palette.canvas : moyiSheetFill),
+                      : (eink ? palette.canvas : chromeFill),
                   systemNavigationBarDividerColor: dramaOnVideo
                       ? Colors.black
-                      : (eink ? palette.canvas : moyiSheetFill),
+                      : (eink ? palette.canvas : chromeFill),
                   systemNavigationBarIconBrightness: lightSystemIcons
                       ? Brightness.light
                       : Brightness.dark,
@@ -1370,8 +1412,11 @@ class _RootShellState extends State<RootShell>
         top: false,
         left: false,
         right: false,
+        // 贴底通栏（霓虹皮肤）时底部安全区不再由 SafeArea 推上面，改成
+        // 底栏自己的内边距，否则手势条下方会露出一条画布色缝。
+        bottom: navFloating,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: navPadding,
           child: RepaintBoundary(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1380,9 +1425,18 @@ class _RootShellState extends State<RootShell>
                 if (editingNav) const SizedBox(height: 8),
                 Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: navRadius,
+                // 贴底形态没有悬浮阴影，改用一条顶边把底栏和内容分开。
+                border: navFloating
+                    ? null
+                    : Border(
+                        top: BorderSide(
+                          color: palette.line.withValues(alpha: 0.9),
+                          width: 0.8,
+                        ),
+                      ),
                 // 墨水屏：阴影是灰阶 + 刷新残影来源，直接去掉，改用实线边框。
-                boxShadow: eink
+                boxShadow: eink || !navFloating
                     ? null
                     : [
                         BoxShadow(
@@ -1402,7 +1456,7 @@ class _RootShellState extends State<RootShell>
                       ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: navRadius,
                 // 墨水屏：BackdropFilter 毛玻璃会把底部栏变成一团灰，改实色。
                 // 短剧 tab：背后是每帧变化的视频流，BackdropFilter 每帧都要
                 // 重算模糊，GPU 一直满负荷；该 tab 下改用同色静态半透明底，
@@ -1411,7 +1465,7 @@ class _RootShellState extends State<RootShell>
                     ? Container(
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(28),
+                          borderRadius: navRadius,
                           border: Border.all(color: Colors.black, width: 0.8),
                         ),
                         child: navBar,

@@ -499,6 +499,14 @@ const haikuoPageFlags = <String>{
   'ignoreM3U8',
   'isM3u8',
   'm3u8',
+  // 官方 8.83 `UrlDetector.clearTag` 里我们此前没认的旗标（按官方同名
+  // 口径补全）：自动阅读、内存分页、极速播放、元数据校验、线程数。
+  // 只认官方表里的名字，规则自造的旗标原样保留，免得把真锚点吃掉
+  // （官方表里也没有的 `noCookie`/`isVertical` 一律不认）。
+  'autoReader',
+  'memoryPage',
+  'fastPlayMode',
+  'checkMetadata=false',
 };
 
 /// 把地址里的页面旗标（`#isVideo=true#`、`#immersiveTheme#` 等）剥掉。
@@ -510,16 +518,33 @@ const haikuoPageFlags = <String>{
   final flags = <String>{};
   var url = raw.trim();
   if (url.isEmpty || !url.contains('#')) return (url: url, flags: flags);
-  final re = RegExp(r'#([A-Za-z][A-Za-z0-9_]*)(?:=([^#]*))?#');
-  url = url.replaceAllMapped(re, (m) {
-    final name = m.group(1) ?? '';
-    final value = m.group(2);
-    final key = value == null ? name : '$name=$value';
-    if (!haikuoPageFlags.contains(key)) return m.group(0)!;
-    flags.add(key);
-    return '';
-  });
-  return (url: url.trim(), flags: flags);
+  // 官方写法是「地址#旗标1#旗标2#」，旗标之间共用一个 `#`。早先按单旗标
+  // 正则逐个替换，连续写第二个旗标时前导 `#` 已被上一次匹配吃掉，会留下
+  // `…v/1isVideo=true` 这种坏地址（实测再现）。改成按 `#` 切段判定，
+  // 段与段互不影响，未知段（地址自己的锚点、规则自造片段）原顺序保留。
+  final firstHash = url.indexOf('#');
+  final head = url.substring(0, firstHash);
+  final tail = url.substring(firstHash + 1);
+  final parts = tail.split('#');
+  final endsWithHash = parts.isNotEmpty && parts.last.isEmpty;
+  if (endsWithHash) parts.removeLast();
+  final kept = <String>[];
+  for (final part in parts) {
+    if (part.isEmpty) continue;
+    final eq = part.indexOf('=');
+    final name = eq < 0 ? part : part.substring(0, eq);
+    // `#threads=3#` 是官方表里的正则旗标（并发数），值不固定，按名认。
+    final isThreads = name == 'threads' && eq > 0 && part.length > eq + 1;
+    if (haikuoPageFlags.contains(part) || isThreads) {
+      flags.add(part);
+      continue;
+    }
+    kept.add(part);
+  }
+  if (kept.isEmpty) return (url: head.trim(), flags: flags);
+  final rebuilt =
+      '$head#${kept.join('#')}${endsWithHash ? '#' : ''}'.trim();
+  return (url: rebuilt, flags: flags);
 }
 
 /// 播放 JSON（{urls:[...]} 形态）解析；不是该形态回 null。

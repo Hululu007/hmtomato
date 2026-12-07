@@ -322,7 +322,7 @@ class _HongguoRankPageState extends State<HongguoRankPage> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(color: HomePalette.accent),
       );
     }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../services/app_skin.dart';
 import '../services/app_theme.dart';
 import '../services/audio_preferences.dart';
 import '../services/native_player.dart';
@@ -54,13 +55,14 @@ class SettingsPage extends StatelessWidget {
       SettingsCategory(
         icon: LucideIcons.palette,
         title: '外观',
-        subtitle: '主题模式、OLED 纯黑、背景主题',
+        subtitle: '主题风格、主题模式、OLED 纯黑、背景主题',
         // 用 builder 而不是固定 items：切到深色 / 切回浅色后，分类页重建
         // 时会重新判定，OLED 行不必退出重进就能出现或消失。
         // 播放页布局已按改造批迁进播放器「更多」菜单（设置值不丢、
         // 仍是 PlayerLayoutPreferences 同一支偏好）。
         itemsBuilder: (context) => [
           _themeModeItem(),
+          _skinItem(),
           if (isDarkAppearance(
             systemBrightness: MediaQuery.platformBrightnessOf(context),
           ))
@@ -477,6 +479,111 @@ class SettingsPage extends StatelessWidget {
   }
 
   // ── 外观 ──────────────────────────────────────────────────────────────
+
+  /// 主题风格：整套界面换皮——不只是换一个主色，卡片圆角与描边、顶栏
+  /// 排版（居中 / 左对齐）、底栏形态（浮动胶囊 / 贴底通栏）都各走一套。
+  /// 切换即时生效，且与「主题模式」「背景主题」互不影响。
+  SettingsItem _skinItem() => SettingsItem(
+    icon: LucideIcons.palette,
+    title: '主题风格',
+    subtitle: '整套界面换皮：配色、卡片、顶栏与底栏形态一起换',
+    trailingBuilder: (context) => ListenableBuilder(
+      listenable: skinNotifier,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            appSkinLabel(skinNotifier.value),
+            style: TextStyle(fontSize: 13, color: moyiMutedOnDark),
+          ),
+          const SizedBox(width: 4),
+          Icon(LucideIcons.chevron_right, size: 18, color: moyiMutedOnDark),
+        ],
+      ),
+    ),
+    onTap: (context, setState) => _showSkinDialog(context),
+  );
+
+  Future<void> _showSkinDialog(BuildContext context) async {
+    final selected = await showDialog<AppSkin>(
+      context: context,
+      builder: (c) => XpSimpleDialog(
+        backgroundColor: moyiSheetFill,
+        title: const Text('主题风格'),
+        children: [
+          RadioGroup<AppSkin>(
+            groupValue: skinNotifier.value,
+            onChanged: (v) {
+              if (v != null) Navigator.pop(c, v);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final skin in AppSkin.values)
+                  RadioListTile<AppSkin>(
+                    value: skin,
+                    title: Row(
+                      children: [
+                        Text(
+                          appSkinLabel(skin),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        const SizedBox(width: 8),
+                        // 三颗色点：让用户不进退出就能看出两套的配色差。
+                        for (final color in _skinSwatches(skin))
+                          Container(
+                            width: 12,
+                            height: 12,
+                            margin: const EdgeInsets.only(right: 3),
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                                width: 0.6,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      appSkinDescription(skin),
+                      style: const TextStyle(color: moyiMutedOnDark),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !context.mounted) return;
+    await _setSkin(context, selected);
+  }
+
+  /// 预览用色点：主色、辅色、卡片底色（取深色档，弹窗本身是深色底）。
+  List<Color> _skinSwatches(AppSkin skin) {
+    final dark = AppSkinPalette(skin, dark: true);
+    return [dark.accent, dark.secondary, dark.surface];
+  }
+
+  /// 皮肤落盘：写入后 MaterialApp / 首页 / 底栏按新皮肤重建；写盘失败只
+  /// 提示不保存，界面仍按新皮肤显示（与其它外观偏好同口径）。
+  Future<void> _setSkin(BuildContext context, AppSkin skin) async {
+    skinNotifier.value = skin;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (!await sp.setString(appSkinKey, appSkinName(skin))) {
+        throw StateError('Skin preference was not saved');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('主题风格已切换，但未能保存')));
+      }
+    }
+  }
 
   /// 主题模式（参考 legado 的 themeMode）：跟随系统 / 浅色 / 深色 / 墨水屏
   /// 四选一，墨水屏既然也是一种外观就并进这个入口，不再单列一个开关。
