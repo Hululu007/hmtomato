@@ -2011,7 +2011,7 @@ String buildHaikuoEvalScript({
     // UA 常量与一期运行时同值。MY_NAME 取壳品牌名「鸿蒙番茄」
     // （AndroidManifest android:label），不是合并树的 '魔蚁box'。
     ..writeln('var MY_HOME = (function () { '
-        'var m = /^https?:\/\/[^/?#]+/.exec(MY_URL); '
+        'var m = /^https?:\\/\\/[^/?#]+/.exec(MY_URL); '
         'return m ? m[0] : MY_URL; })();')
     ..writeln('var MY_TYPE = ${jsonEncode(type)};')
     ..writeln('var MY_PARAMS = ${jsonEncode(params)};')
