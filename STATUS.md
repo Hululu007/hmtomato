@@ -1633,3 +1633,53 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
   `ensureVisible`（缩图/检测结果回来会重排）；补滚用**可取消 Timer**，
   dispose 统一 cancel（裸 Future.delayed 会让测试报 "Timer is still pending"）。
 - 测试：同上文件 2 条（只给 selectedId 也会切区并定位、显式 focusSiteId 优先）。
+
+## 2026.12.62（用户插话：选集预览要「按剧集不一样」/ 推云构建走发布页）
+
+### 1. 选集预览改成「每一集自己的画面」（原生截帧）
+背景：12.61 为了修「每集预览都一样」把封面轮转砍了，结果站不给每集图的剧
+（用户截图的《妈》114 集）整排退成数字格——用户当场追问「剧集预览呢」，并明说
+**要按剧集不一样的预览**。所以这版补的是第四档图源：真实截帧。
+
+- 新增原生通道 `fqapp/episode_still`（`EpisodeStillPlugin.kt`）：
+  `capture(url, headers, atMs, maxWidth)` → 用系统 `MediaMetadataRetriever` 开流、
+  在片头 1/12 处（钳 1–20 秒）截一帧，缩到 360 宽压 JPEG 回字节；取不到回 null
+  不抛错；固定 2 线程池，`supported` 自报能力（API ≥ 9）。
+- 新增 `lib/services/episode_frame_capture.dart`：
+  进程内去重 + `sha1(站|剧|集).jpg` 落盘缓存（应用缓存目录 `episode_frames/`）、
+  并发闸 2、单集 30 秒超时、失败冷却 10 分钟、平台不支持整条链路关闭；
+  `cachedPath()` 供 build 同步查。
+- `EpisodeStillResolver`：新增 `frameFiles`（集下标 → 本地文件）与 `captureEnabled`。
+  优先级改为 **集自带图 > 本地截帧 > 刮削剧照 > 剧照池**（截帧一定属于这一集，
+  比按集号猜的剧照准）；`hasAnyImage` 在能截帧时恒真，版式先撑起来等图落位。
+- `EpisodeStillTile._picture`：本地路径（非 http）走 `Image.file`，读不出来退集号格。
+- `SeriesDetailEpisodes`：新增 `onNeedStills(indices)`，剧照版式下 postFrame 回调
+  当前显示的下标（一段 12 格，不一次开 20 路流）。
+- `SeriesDetailPage`：`_probeFrameCapture()` 探一次原生能力；`_requestFrameStills()`
+  只给「影视区 + 有取流口 + 本机支持 + 该格还没有图」的格子排队（单次 ≤16 格，
+  已排过不重排）；`_captureFrameStill()` 走 `widget.contentLoader(itemId,'video')`
+  → `EpisodeSource.fromResponse` → 截帧 → setState 换掉那一格。失败只让这一格
+  保持集号，不弹提示不挡选集。
+- 代价照实：**每格要开一次流取片头一帧**（缓存后不再重复）；加密流/需特殊头的
+  源可能截不到，那种仍是集号格。开关沿用「设置 → 外观 → 选集剧照」。
+
+### 2. 云端 dart-gate 的 Analyze 红灯（12.61 遗留，本轮修掉）
+上一轮留下 3 条 **warning**（CI 只 `--no-fatal-infos`，warning 仍致命）：
+- `lib/services/js_spider_package.dart`：archive 4 的 `content` 静态类型已是
+  `Uint8List`，`if (content is! List<int>) continue;` 被判成 dead_code +
+  unnecessary_type_check → 删掉这层判断。
+- `lib/widgets/home_shuffle_rail.dart`：多余的 `home/home_design.dart` 导入 → 删。
+
+### 3. 验证
+- `flutter analyze`（全项目）：**0 error / 0 warning**（870 info，基线 869）。
+- 新增测试 11 条全过：
+  - `test/episode_frame_capture_test.dart` 6 条（不支持、命中缓存不再开流、
+    并发同集只开一次、失败冷却、空地址、并发闸峰值 ≤2）。
+  - `test/series_detail_episode_frames_test.dart` 5 条（四级优先级、能截帧时
+    版式撑起、只有封面仍不轮转、网格回调下标 ≤12、关开关回集名格且不排截帧）。
+- 回归：`series_detail_episode_stills_test` / `series_detail_episodes_quality_test`
+  全过；`series_detail_page_test` 有 2 条「剧评区折叠/滑动」挂——**stash 到 12.61
+  基线上一样挂**，既有问题，不是这轮引入的。
+- 云端：dart-gate 的 Analyze 这轮应转绿；Test 那一步仍有存量失败（预览类测试写固定
+  目录、缺平台通道 mock、遗留定时器），apk 与 tag Release 不受它阻塞。
+- 未验：真机截帧成功率（HLS/加密源差异大），需要用户在影视区实地看一排选集。
