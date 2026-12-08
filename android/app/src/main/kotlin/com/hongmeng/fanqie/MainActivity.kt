@@ -73,6 +73,10 @@ class MainActivity : FlutterActivity() {
         AuthChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // 数据库导入前台服务桥（fqapp/import_foreground）：导入切后台保活承载。
         flutterEngine.plugins.add(ImportForegroundPlugin())
+        // 选集预览截帧（fqapp/episode_still）：影视区站不给每集图时，
+        // 用系统 MediaMetadataRetriever 在片头截一帧当瓦片图，见
+        // EpisodeStillPlugin。
+        flutterEngine.plugins.add(EpisodeStillPlugin())
         // 系统代理读取：读手机的系统代理交给 Rust 核心当出口代理，见
         // SystemProxyPlugin（通道 fqapp/system-proxy）。
         flutterEngine.plugins.add(SystemProxyPlugin())

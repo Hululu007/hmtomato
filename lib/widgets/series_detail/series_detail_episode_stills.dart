@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -22,6 +24,8 @@ class EpisodeStillResolver {
     this.seriesStills = const <String>[],
     this.seriesCover = '',
     this.tmdbStills = const <int, String>{},
+    this.frameFiles = const <int, String>{},
+    this.captureEnabled = false,
     this.absoluteUrl,
   });
 
@@ -35,6 +39,14 @@ class EpisodeStillResolver {
 
   /// 集下标 → 该集剧照（**绝对**地址）。刮削回来之前是空表。
   final Map<int, String> tmdbStills;
+
+  /// 集下标 → 本地截帧文件路径（见 `EpisodeFrameCapture`）：站不给每集图、
+  /// 也刮不到剧照时，用这一集自己的画面当瓦片图。截好一帧就多一条。
+  final Map<int, String> frameFiles;
+
+  /// 这台设备能不能截帧（原生通道自报）。能就是「图源还可以再来」，即使
+  /// 现在一张图都没有，也先把剧照版式撑起来，等截帧陆续落位。
+  final bool captureEnabled;
 
   /// 相对地址转绝对（详情页传 `ApiClient.absoluteUrl`）。
   final String Function(String raw)? absoluteUrl;
@@ -80,6 +92,10 @@ class EpisodeStillResolver {
     if (index < 0 || index >= episodes.length) return '';
     final own = _abs(episodes[index].pic);
     if (own.isNotEmpty) return own;
+    // 本集真实截帧排在刮削之前：截出来的一定是这一集的画面，比按集号
+    // 猜出来的剧照准（错季、错集名都不会串到别的集去）。
+    final frame = frameFiles[index];
+    if (frame != null && frame.isNotEmpty) return frame;
     final scraped = tmdbStills[index];
     if (scraped != null && scraped.isNotEmpty) return scraped;
     final images = _rotationPool;
@@ -101,7 +117,7 @@ class EpisodeStillResolver {
   ///
   /// 只有 1 张（典型是「只有封面」）时整排图长得一模一样，信息量为零，
   /// 还不如集名小格带集号清楚——退回旧版式是这里唯一正确的选择。
-  bool get hasAnyImage => distinctImageCount >= 2;
+  bool get hasAnyImage => distinctImageCount >= 2 || captureEnabled;
 }
 
 /// 选集剧照瓦片：16:9 图 + 集名（+ 状态行），当前集描边环。
@@ -271,6 +287,30 @@ class EpisodeStillTile extends StatelessWidget {
               fontWeight: FontWeight.w800,
               color: palette.muted.withValues(alpha: 0.6),
               fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      );
+    }
+    if (!imageUrl.startsWith('http')) {
+      // 本地截帧文件：不走网络缓存，直接读文件；读不出来照样退集号格。
+      return Image.file(
+        File(imageUrl),
+        fit: BoxFit.cover,
+        cacheWidth: 360,
+        errorBuilder: (_, _, _) => ColoredBox(
+          color: palette.soft,
+          child: Center(
+            child: Text(
+              _badge,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 26,
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w800,
+                color: palette.muted.withValues(alpha: 0.6),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ),

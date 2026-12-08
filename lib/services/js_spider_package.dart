@@ -364,8 +364,9 @@ JsInterfaceArchive extractJsInterfaceFromArchive(Uint8List bytes) {
     if (!file.isFile) continue;
     final name = file.name;
     final lower = name.toLowerCase();
+    // archive 4 的 `content` 静态类型已经是 `Uint8List`（可空性也在库里
+    // 处理掉了），多一层 `is! List<int>` 只会被判成死代码。
     final content = file.content;
-    if (content is! List<int>) continue;
     if (lower.endsWith('index.config.js')) {
       configJs = utf8.decode(content, allowMalformed: true);
       configName = name;

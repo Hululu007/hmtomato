@@ -6,7 +6,6 @@ import '../models/media_item.dart';
 import '../services/drama_site_content.dart';
 import '../services/midnight_gate.dart';
 import '../services/source_registry.dart';
-import 'home/home_design.dart';
 import 'home/home_shelf.dart' show HomeSectionHeader;
 import 'series_detail/moyi_detail_theme.dart';
 
