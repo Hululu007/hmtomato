@@ -23,16 +23,16 @@ function readScript(name) {
 }
 
 test('exactly one Rust build entry point exists per platform', () => {
-  for (const name of ['build_rust_backend.ps1', 'build_rust_backend.sh']) {
+  for (const name of ['build_rust_backend.sh']) {
     assert.ok(
       fs.existsSync(path.join(scriptsDir, name)),
       `${name} must exist`,
     );
   }
-  for (const retired of ['build_backend.ps1', 'build_backend.sh']) {
+  for (const retired of ['build_backend.ps1', 'build_backend.sh', 'build_rust_backend.ps1', 'run_rust_host_tests.ps1']) {
     assert.ok(
       !fs.existsSync(path.join(scriptsDir, retired)),
-      `${retired} must be removed: the Go build chain is gone`,
+      `${retired} must be removed: the Go/Windows build chain is gone`,
     );
   }
 });
@@ -49,7 +49,7 @@ test('the build scripts pin the same flutter_rust_bridge version as the crate', 
     );
   assert.ok(crateVersion, 'rust/Cargo.toml must pin an exact FRB version');
 
-  for (const name of ['build_rust_backend.ps1', 'build_rust_backend.sh']) {
+  for (const name of ['build_rust_backend.sh']) {
     const source = readScript(name);
     assert.ok(
       source.includes(crateVersion[1]),
@@ -67,7 +67,7 @@ test('the build scripts pin the same flutter_rust_bridge version as the crate', 
 });
 
 test('the build scripts target Android ARM64 + ARMv7 with the project NDK and 16 KiB pages', () => {
-  for (const name of ['build_rust_backend.ps1', 'build_rust_backend.sh']) {
+  for (const name of ['build_rust_backend.sh']) {
     const source = readScript(name);
     assert.ok(source.includes('aarch64-linux-android'), name);
     assert.ok(source.includes('armv7-linux-androideabi'), `${name} must build the 32-bit ARM target`);
@@ -170,32 +170,6 @@ test('APK unsigned classification accepts Gradle output and rejects damaged sign
     cwd: appDir, encoding: 'utf8', timeout: 30000,
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-});
-
-test('the Rust build script survives cargo writing progress to stderr', () => {
-  // CRIT-012: $ErrorActionPreference = 'Stop' turns cargo's stderr progress into
-  // a NativeCommandError that aborts the script before the copy step, so a
-  // successful compile looks like a failed build. Native calls must go through
-  // the wrapper that downgrades the preference and judges on $LASTEXITCODE.
-  const source = readScript('build_rust_backend.ps1');
-  assert.ok(
-    source.includes('function Invoke-NativeCommand'),
-    'the script must define a native-command wrapper',
-  );
-  assert.ok(
-    /function Invoke-NativeCommand[\s\S]*?\$ErrorActionPreference = 'Continue'[\s\S]*?\$LASTEXITCODE/.test(
-      source,
-    ),
-    'the wrapper must downgrade the preference and check the exit code',
-  );
-  assert.ok(
-    source.includes("Invoke-NativeCommand -Exe 'flutter_rust_bridge_codegen'"),
-    'the codegen call must go through the wrapper',
-  );
-  assert.ok(
-    !/^\s*cargo build /m.test(source),
-    'no bare cargo invocation may remain: it would abort on stderr progress',
-  );
 });
 
 test('a stale Android Rust core can be detected before packaging', () => {
@@ -320,7 +294,6 @@ test('workflow path filters are defined once and referenced by anchor', () => {
   // 只在 push 下定义 &anchor，pull_request 用 *anchor 引用。
   const cases = [
     { file: 'android-apk.yml', anchor: 'app_paths' },
-    { file: 'windows.yml', anchor: 'windows_paths' },
     { file: 'native-crypto.yml', anchor: 'native_paths' },
   ];
   for (const { file, anchor } of cases) {
@@ -357,10 +330,8 @@ test('native-crypto runs the host atempo and resample regressions', () => {
   );
 });
 
-test('the size budget gate runs in the Dart gate, not the Windows build', () => {
-  // 行数预算只读源码，不依赖 Windows 工具链；绑在 windows.yml 上就要排在
-  // ffmpeg 下载后面。它必须留在 dart-gate，否则这个门禁会随 Windows job 一起
-  // 被跳过或拖慢。
+test('the size budget gate runs in the Dart gate', () => {
+  // 行数预算只读源码，必须留在 dart-gate，否则这个门禁会被跳过或拖慢。
   const apk = fs.readFileSync(
     path.join(appDir, '.github', 'workflows', 'android-apk.yml'),
     'utf8',
@@ -369,14 +340,6 @@ test('the size budget gate runs in the Dart gate, not the Windows build', () => 
   assert.ok(
     dartGate.includes('bash scripts/check_line_budget.sh'),
     'the dart-gate job must run scripts/check_line_budget.sh',
-  );
-  const windows = fs.readFileSync(
-    path.join(appDir, '.github', 'workflows', 'windows.yml'),
-    'utf8',
-  );
-  assert.ok(
-    !windows.includes('check_line_budget'),
-    'the Windows job must not run the size budget again',
   );
 });
 
@@ -399,27 +362,6 @@ test('the shell build script keeps the cargo profile arguments in scope for --ho
     'every PROFILE_ARGS expansion must use the bash 3.2-safe ${a[@]+"${a[@]}"} form');
 });
 
-test('the PowerShell build script keeps the profile arguments in scope for -HostLib', () => {
-  // PowerShell 函数内的赋值是局部作用域：脚本层的 -HostLib 分支读不到
-  // $ProfileArgs / $ProfileDir，会让宿主库静默按 debug 构建。
-  const source = readScript('build_rust_backend.ps1');
-  const functionStart = source.indexOf('function Build-AndroidTarget');
-  assert.ok(functionStart > 0, 'Build-AndroidTarget must exist');
-  for (const variable of ['$ProfileArgs =', '$ProfileDir =']) {
-    const assignment = source.indexOf(variable);
-    assert.ok(
-      assignment > 0 && assignment < functionStart,
-      `${variable} must be assigned at script scope before Build-AndroidTarget`,
-    );
-  }
-  const hostLib = source.indexOf('if ($HostLib)');
-  assert.ok(hostLib > functionStart, 'the -HostLib branch must exist');
-  assert.ok(
-    source.slice(hostLib).includes('$ProfileArgs'),
-    'the -HostLib branch must pass the profile flags to cargo',
-  );
-});
-
 test('the Rust build and host-test scripts always honor Cargo.lock', () => {
   const invocations = (source) => source.split('\n').filter((line) => {
     const trimmed = line.trimStart();
@@ -436,38 +378,5 @@ test('the Rust build and host-test scripts always honor Cargo.lock', () => {
     }
   }
 
-  const psBuild = readScript('build_rust_backend.ps1');
-  const psInvocations = psBuild.split('\n').filter((line) => line.includes("@('build'"));
-  assert.equal(psInvocations.length, 2,
-    'build_rust_backend.ps1 must build the Android targets and -HostLib');
-  for (const line of psInvocations) {
-    assert.ok(line.includes("'--locked'"),
-      `build_rust_backend.ps1: cargo build must use --locked: ${line.trim()}`);
-  }
-  const psHostTests = readScript('run_rust_host_tests.ps1');
-  const hostLine = psHostTests.split('\n').find((line) => /cargo build --/.test(line));
-  assert.ok(hostLine, 'run_rust_host_tests.ps1 must invoke cargo build');
-  assert.ok(hostLine.includes('--locked'),
-    `run_rust_host_tests.ps1: cargo build must use --locked: ${hostLine.trim()}`);
 });
 
-test('the Windows workflow resolves dependencies against the lockfile', () => {
-  // 不带 --enforce-lockfile 时 flutter pub get 会静默改锁文件，CI 测的
-  // 就不是仓库里提交的依赖版本了。
-  const workflow = fs.readFileSync(
-    path.join(appDir, '.github', 'workflows', 'windows.yml'),
-    'utf8',
-  );
-  const commands = workflow
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('#'))
-    .join('\n');
-  assert.ok(
-    /^\s*run: flutter pub get --enforce-lockfile\s*$/m.test(commands),
-    'windows.yml must resolve dependencies with --enforce-lockfile',
-  );
-  assert.ok(
-    !/^\s*run: flutter pub get\s*$/m.test(commands),
-    'a bare flutter pub get would silently update the lockfile',
-  );
-});

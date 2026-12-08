@@ -15,10 +15,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:smtc_windows/smtc_windows.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../widgets/desktop_login.dart';
 import 'desktop_media.dart';
 import 'app_log.dart';
 import 'platform_channel.dart';
@@ -58,7 +56,6 @@ class DesktopPlatform with WindowListener {
   final _events = <String, StreamController<dynamic>>{};
   final _players = <int, _DesktopPlayer>{};
   final _tts = FlutterTts();
-  SMTCWindows? _smtc;
   String? _utterance;
   int _nextId = 1000000;
   bool _closing = false;
@@ -109,33 +106,6 @@ class DesktopPlatform with WindowListener {
       _utterance = null;
       _emit('fqapp/system_tts_events', {'type': 'error', 'id': id});
     });
-    // Optional system media integration must not prevent reading or startup.
-    try {
-      await SMTCWindows.initialize();
-      _smtc = SMTCWindows();
-      _smtc!.buttonPressStream.listen((button) {
-        final action = switch (button) {
-          PressedButton.play => 'playPause',
-          PressedButton.pause => 'playPause',
-          PressedButton.next => 'next',
-          PressedButton.previous => 'prev',
-          PressedButton.stop => 'stop',
-          _ => null,
-        };
-        if (action != null) {
-          unawaited(
-            PlatformChannels.notify(
-              'fqapp/native_player',
-              'onNotificationAction',
-              {'action': action},
-            ),
-          );
-        }
-      });
-      await _smtc!.disableSmtc();
-    } catch (_) {
-      _smtc = null;
-    }
   }
 
   Widget videoSurface(int id, {Key? key}) {
@@ -181,7 +151,6 @@ class DesktopPlatform with WindowListener {
       _players.clear();
       _utterance = null;
       await _tts.stop();
-      await _smtc?.disableSmtc();
       _readerTimer?.cancel();
       _readerAwake = _playerAwake = false;
       _updateAwake();
@@ -216,42 +185,10 @@ class DesktopPlatform with WindowListener {
           return null;
         }
         if (method == 'startListenForeground') {
-          final smtc = _smtc;
-          if (smtc == null) return null;
-          await smtc.updateMetadata(
-            MusicMetadata(
-              title: args['title'] as String?,
-              artist: args['episode'] as String?,
-              // Windows 的「正在播放」卡片同样用作品封面（issue #123）；
-              // SMTC 自己按 URL 拉图，取不到就保留应用图标。
-              thumbnail: switch (args['coverUrl']) {
-                final String url when url.isNotEmpty => url,
-                _ => null,
-              },
-            ),
-          );
-          await smtc.setIsPrevEnabled(args['hasPrev'] == true);
-          await smtc.setIsNextEnabled(args['hasNext'] == true);
-          await smtc.updateTimeline(
-            PlaybackTimeline(
-              startTimeMs: 0,
-              endTimeMs: (args['durationMs'] as num?)?.toInt() ?? 0,
-              positionMs: (args['positionMs'] as num?)?.toInt() ?? 0,
-              minSeekTimeMs: 0,
-              maxSeekTimeMs: (args['durationMs'] as num?)?.toInt() ?? 0,
-            ),
-          );
-          await smtc.setPlaybackStatus(
-            args['playing'] == true
-                ? PlaybackStatus.playing
-                : PlaybackStatus.paused,
-          );
-          await smtc.enableSmtc();
           return null;
         }
         if (method == 'stopListenForeground') {
-          await _smtc?.disableSmtc();
-          return null;
+              return null;
         }
         final id = (args['id'] as num?)?.toInt();
         final host = _players[id];
@@ -286,21 +223,7 @@ class DesktopPlatform with WindowListener {
       case 'fqapp/system_tts':
         return _speech(method, args);
       case 'fqapp/fanqie_account':
-        if (method == 'login') {
-          final context = navigatorKey.currentContext;
-          if (context == null) {
-            throw PlatformException(code: 'not_ready', message: '窗口尚未就绪');
-          }
-          return DesktopLogin.open(context);
-        }
-        if (method == 'cancelLogin') {
-          DesktopLogin.cancel();
-          return null;
-        }
-        if (method == 'clearSession') {
-          await DesktopLogin.clearSession();
-          return null;
-        }
+        throw MissingPluginException('$channel/$method');
       case 'fqapp/eink-refresh':
         return false;
       case 'fqapp/volume-key':
