@@ -711,6 +711,14 @@ class Chapter {
   /// 所以这里的 null 与 false 在展示上等价，但保留 null 让「未知」可区分。
   final bool? vertical;
 
+  /// 选集自带的图（海阔条目 `pic` / `pic_url` / `img` / `cover`，TVBox
+  /// 目录的 `pic`）。
+  ///
+  /// 影视详情页的选集默认只画集名小格；源给了集图时改用图片瓦片（照
+  /// tvbox-silicon 的 `TMDBEpisodeTile`：集自带图 → 刮削到的该集剧照 →
+  /// 本片剧照池按集号轮流）。空串 = 源没给图，照旧画集名格。
+  final String pic;
+
   Chapter({
     required this.itemId,
     required this.title,
@@ -721,6 +729,7 @@ class Chapter {
     this.disabled = false,
     this.newlyUpdate = false,
     this.vertical,
+    this.pic = '',
   });
 
   factory Chapter.fromRaw(Map<String, dynamic> m, {int? index}) => Chapter(
@@ -741,6 +750,15 @@ class Chapter {
         (_asInt(m['item_status']) ?? 0) != 0,
     newlyUpdate: _flag(m, const ['is_newly_update', 'isNewlyUpdate']),
     vertical: _optionalFlag(m, const ['vertical']),
+    pic: _firstString(m, const [
+      'pic',
+      'pic_url',
+      'picUrl',
+      'img',
+      'image',
+      'picture',
+      'thumbnail',
+    ]),
   );
 }
 
@@ -1358,8 +1376,7 @@ bool _flag(Map<String, dynamic> m, List<String> keys) {
   return false;
 }
 
-/// 与 [_flag] 同源，但把「字段缺失」保留为 null。
-///
+/// 与 [_flag] 同源，但把「字段缺失」保留为 null。///
 /// 官方 `EpisodeInfo.vertical` 是 primitive boolean：Gson 缺字段读成 false。
 /// 因此调用方把 null 与 false 都当作「不竖屏」（保留「全屏观看」），
 /// 同时仍能区分这是一次真实下发还是老缓存/老后端。
@@ -1376,6 +1393,25 @@ bool? _optionalFlag(Map<String, dynamic> m, List<String> keys) {
     }
   }
   return null;
+}
+
+/// 多个候选键里第一个非空文本（集图的 `pic`/`pic_url`/`img` 等拼写）。
+///
+/// 上游对同一含义的键名并不统一：海阔规则用 `pic`，TVBox 目录常用 `pic`
+/// 或 `img`，个别站给 `thumbnail`。都给不到就返回空串——调用方据此退回
+/// 「只画集名」的旧版式，不拿空地址去请求。
+String _firstString(Map<String, dynamic> m, List<String> keys) {
+  for (final key in keys) {
+    final value = m[key];
+    if (value == null) continue;
+    final text = value is String
+        ? value.trim()
+        : value is Map
+        ? '${value['url'] ?? ''}'.trim()
+        : '$value'.trim();
+    if (text.isNotEmpty && text != 'null') return text;
+  }
+  return '';
 }
 
 /// 排行行副标题（`secondary_info_list`，`SecondaryInfo.java` 的 wire 格式）。

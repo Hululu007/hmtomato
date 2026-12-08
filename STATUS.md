@@ -1527,3 +1527,31 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
   两条（后者 260s 不返回）、`video_zone_site_entries_test`「修为不到时成人站不列出」
   （jar 成人站漏出门禁，待查）、`home_film_tab_test` 点影视 tab 与
   `xiuxian_topbar_preview_test` 的 pumpAndSettle 超时（影视区有常驻动画/加载态）。
+
+## 2026.12.59（用户令：把 tvbox-silicon 的「详情页剧集带图」整进来）
+- 参照物：`jo32/tvbox-silicon`（**开源 Swift 源码**，不是逆向；用户明确说"有源码就不用了"）。
+  读了 `App/TMDBViews.swift:1154 TMDBEpisodeTile`、`App/PlayerEpisodes.swift:48 PlayerEpisodesSheet`
+  ——它的做法是每集一张 TMDB 剧照（季/集 `still_path`），没剧照的集拿剧照池按集号轮流，
+  再没有就画集号大字；当前集描边环，长剧分页。
+- 我们落地（只影视区，短剧/小说/漫画/听书不动）：
+  - `lib/models/media_item.dart`：`Chapter.pic` 新增（`pic`/`pic_url`/`picUrl`/`img`/`image`/
+    `picture`/`thumbnail` 多拼写，`_firstString`），目录行里带的集图不再丢。
+  - `lib/widgets/series_detail/series_detail_episode_stills.dart`（新）：`EpisodeStillResolver`
+    三档图源（集自带图 → 刮削剧照 → 本片剧照池/封面按集号轮流，去重、池空返回空串）+
+    `EpisodeStillTile`（16:9 图、集号胶囊、当前集双描边环、已看/不可播副行）+
+    `EpisodeStillGrid`（自适应 2–4 列，min 卡宽 150，行高按图高+两行字算死）。
+  - `series_detail_episodes.dart`：`stillResolver` 参数；`_stillMode` 三条件（开关开、
+    有解析器、至少一集有图）；剧照模式一段先给 12 格（文字格仍是 24）；瓦片沿用旧 key
+    `series-episode-<i>`，点选集语义不变。
+  - `series_detail_page.dart`：`_episodeStillResolver`（影视区才给）+ `_lookUpEpisodeStills`
+    （**只在配了 TMDB key 时**刮：没 key 时公开源只有整剧主图、没有每集剧照，查了纯白等
+    超时；集号 `第3集`/`EP03`/裸 `03` → `_episodeNumber`，季号取剧名「第X季」；按
+    「剧名|集数」只查一次）。剧照池取现有 `_effectiveStills()`，封面取 `_effectiveCover()`。
+  - `lib/services/episode_still_preferences.dart`（新，默认开）+ 设置→外观「选集剧照」开关
+    + `main.dart` 启动加载。
+- 测试：新增 `test/series_detail_episode_stills_test.dart` 8 条（三档优先级/池轮流与去重/
+  无图不切版式/`Chapter.fromRaw` 读 pic/网格点选/开关开关/无解析器保持文字格）全过。
+  `flutter analyze lib`：0 error / 0 warning（395 info，基线 395）。
+- 既有失败（**基线同样挂，与本版无关**，已用 `git stash` 对照）：`series_detail_film_test`
+  三条（含"选集点按走注入的取流"：进页自动播在测试环境没起，基线与改后行为一致）、
+  `series_detail_test` cast 两条。

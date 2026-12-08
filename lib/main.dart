@@ -49,6 +49,7 @@ import 'services/app_theme.dart';
 import 'services/audio_download_store.dart';
 import 'services/audio_floating_routes.dart';
 import 'services/drama_cache_preferences.dart';
+import 'services/episode_still_preferences.dart';
 import 'services/audio_preferences.dart';
 import 'services/player_preferences.dart';
 import 'services/player_layout_preferences.dart';
@@ -267,6 +268,9 @@ Future<void> _initializeLocalData() async {
   // 短剧「边看边往后缓存」的开关与集数：同一条装配链里读，避免播放页
   // 起来时还没加载完、拿默认值把用户关掉的开关又打开。
   unawaited(DramaCachePreferences.instance.load());
+  // 详情页选集剧照开关（影视区 16:9 剧照瓦片）：读盘失败按默认开启，
+  // 详情页 build 时就能拿到真值，不会先按文案格画一遍再跳版式。
+  unawaited(EpisodeStillPreferences.instance.load());
   // 本地代理（FongMiTV 同款）：开关默认开，启动时读盘、开着就起服务
   // （9978 起找空闲端口），关着就不起；/proxy 的 do/siteKey 分发同
   // 时接线。失败只退化为「本次启动不常驻」，播放时按需再起，不挡启动。

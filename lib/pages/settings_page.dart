@@ -16,6 +16,7 @@ import '../services/native_player.dart';
 import '../services/source_registry.dart';
 import '../services/file_text_picker.dart';
 import '../services/book_open_preferences.dart';
+import '../services/episode_still_preferences.dart';
 import '../services/library_store.dart';
 import '../services/live_settings.dart';
 import '../services/site_health.dart';
@@ -68,6 +69,7 @@ class SettingsPage extends StatelessWidget {
           ))
             _oledModeItem(),
           _backgroundItem(),
+          _episodeStillsItem(),
           if (!isWindowsDesktop)
             SettingsItem(
               icon: LucideIcons.layout_grid,
@@ -697,6 +699,30 @@ class SettingsPage extends StatelessWidget {
       }
     }
   }
+
+  /// 选集剧照：影视区详情页的选集从「集名小格」换成 16:9 剧照瓦片
+  /// （集自带图 → 刮削到的该集剧照 → 本片剧照池按集号轮流）。
+  /// 图多更吃流量，所以留这一个开关；关掉立刻回集名小格。
+  SettingsItem _episodeStillsItem() => SettingsItem(
+    icon: LucideIcons.images,
+    title: '选集剧照',
+    subtitle: '影视区详情页的选集显示剧照图，关掉回到集名格子',
+    trailingBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: EpisodeStillPreferences.instance.showStills,
+      builder: (context, value, _) => SettingsSwitch(
+        value: value,
+        semanticLabel: '选集剧照',
+        onChanged: (v) => unawaited(
+          EpisodeStillPreferences.instance.setShowStills(v),
+        ),
+      ),
+    ),
+    onTap: (context, setState) => unawaited(
+      EpisodeStillPreferences.instance.setShowStills(
+        !EpisodeStillPreferences.instance.showStills.value,
+      ),
+    ),
+  );
 
   /// OLED 纯黑：画布纯黑省电，卡片 / 弹层保持近黑，靠描边撑住层次。
   /// 只在深色外观下显示（浅色 / 墨水屏没有可省的黑）。

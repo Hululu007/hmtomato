@@ -22,6 +22,10 @@ import '../models/series_detail.dart'
     show CastMember, SeriesDetail, SeriesRelateBook;
 import '../models/related_series.dart';
 import '../services/episode_source_cache.dart' show EpisodeSource;
+import '../tmdb/tmdb_config.dart';
+import '../tmdb/tmdb_metadata.dart'
+    show parseChineseNumber, seasonFromTitle;
+import '../tmdb/tmdb_service.dart';
 import '../widgets/watch_together_entry.dart';
 import '../widgets/player/related_series_sheet.dart';
 import '../services/api_client.dart';
@@ -44,6 +48,7 @@ import '../widgets/series_detail/hongguo_seasons_section.dart';
 import '../widgets/series_detail/series_detail_book.dart';
 import '../widgets/series_detail/series_detail_common.dart';
 import '../widgets/series_detail/series_detail_episodes.dart';
+import '../widgets/series_detail/series_detail_episode_stills.dart';
 import '../widgets/series_detail/series_detail_hero.dart';
 import '../widgets/series_detail/series_detail_info.dart';
 import '../widgets/series_detail/series_detail_reviews.dart';
@@ -283,6 +288,15 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   bool _filmDetailDone = false;
   bool _filmDetailFailed = false;
 
+  /// 刮削到的「集下标 → 该集剧照绝对地址」：影视区选集剧照的第二档图源
+  /// （第一档是集自带 `pic`，第三档是本片剧照池按集号轮流）。
+  ///
+  /// 只在影视区入口拉一次：TMDB 有 key 时是季/集的 `still_path`，没 key
+  /// 时走公开源（TVMaze/Bangumi 只有剧集主图，这一档就是空表，选集自然
+  /// 落到剧照池兜底）。失败吞错，绝不挡详情页。
+  Map<int, String> _episodeStills = const {};
+  String _episodeStillsKey = '';
+
   /// 影视区头区演员行匹配结果（番号 → 演员与导演）：站详情回来后按
   /// 番号查三站元数据 + who's 索引（与 CodeMetaSection 同一份匹配，
   /// 见 actress/code_meta_section.dart）。null = 未匹配到或尚未查完，
@@ -367,6 +381,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     unawaited(_loadEpisodes());
     unawaited(_loadComments());
     if (_isFilmSite) unawaited(_loadFilmDetail());
+    // 剧照刮削：宿主已经带了目录就能立刻查，没带的等 _loadEpisodes 回来再查。
+    unawaited(_lookUpEpisodeStills());
   }
 
   @override
@@ -915,6 +931,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _syncEpisodes();
       });
       _maybeEntryAutoPlay();
+      unawaited(_lookUpEpisodeStills());
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1348,7 +1365,104 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     onRetry: () => unawaited(_loadEpisodes()),
     // 影视区点选集格进内联播放器起播该集；短剧仍走整页播放器。
     onSelect: _isFilmSite ? _playInline : _play,
+    stillResolver: _episodeStillResolver,
   );
+
+  /// 选集剧照解析器：只在影视区给。
+  ///
+  /// 短剧、小说、漫画、听书的「集」是剧集/章节名，源没有每集剧照，硬套
+  /// 图墙只是把封面重复铺一屏；影视区才有详情剧照与 TMDB 集图可用。
+  EpisodeStillResolver? get _episodeStillResolver {
+    if (!_isFilmSite) return null;
+    return EpisodeStillResolver(
+      episodes: _episodes,
+      seriesStills: _effectiveStills(),
+      seriesCover: _effectiveCover(),
+      tmdbStills: _episodeStills,
+      absoluteUrl: ApiClient.instance.absoluteUrl,
+    );
+  }
+
+  /// 选集剧照第二档：按剧名刮削季/集剧照，对齐到本地集下标。
+  ///
+  /// 匹配口径照 tvbox-silicon 的 `PlayerEpisodesSheet.lookUp`：集号从集名读
+  /// （`第3集` / `EP03` / 裸 `03`），读不到用序号；剧名带「第X季」时只认
+  /// 该季。按「剧名|集数」只查一次，切线路/倒序/翻页都不重查。
+  ///
+  /// 没配 TMDB key 时走公开源，公开源只给剧集主图、没有每集剧照，这一档
+  /// 自然就是空表，选集落到第三档「本片剧照池按集号轮流」。
+  Future<void> _lookUpEpisodeStills() async {
+    if (!_isFilmSite) return;
+    final episodes = _episodes;
+    if (episodes.isEmpty) return;
+    final title = _titleText.trim();
+    if (title.isEmpty) return;
+    final key = '$title|${episodes.length}';
+    if (_episodeStillsKey == key) return;
+    _episodeStillsKey = key;
+    try {
+      // 没配 TMDB key 时不查：公开源只给整部剧的主图，没有每集剧照，
+      // 查了也只是白等一次超时。选集直接走第三档（本片剧照按集号轮流）。
+      final config = await TmdbConfig.load();
+      if (!config.configured) return;
+      final meta = await TmdbService.instance.fetchMetadata(
+        title: title,
+        typeHint: 'tv',
+        config: config,
+      );
+      if (!mounted || meta == null || meta.episodes.isEmpty) return;
+      final season = seasonFromTitle(title);
+      final map = <int, String>{};
+      for (var i = 0; i < episodes.length; i++) {
+        final number = _episodeNumber(episodes[i].title, i + 1);
+        for (final row in meta.episodes) {
+          if (row.episodeNumber != number || row.stillPath.isEmpty) continue;
+          if (season != null && row.seasonNumber != 0) {
+            if (row.seasonNumber != season) continue;
+          }
+          final url = config.imageUrl(row.stillPath, size: 'w300');
+          if (url.isNotEmpty) map[i] = url;
+          break;
+        }
+      }
+      if (!mounted || map.isEmpty) return;
+      setState(() => _episodeStills = map);
+    } catch (_) {
+      // 刮削只是「更好看」的可选增强：超时/断网/没 key 全部吞掉，选集
+      // 照旧按源图和剧照池显示。
+    }
+  }
+
+  /// 集名 → 集号：`第3集` / `第3话` / `EP03` / `E03` / 裸 `03`。
+  ///
+  /// 读不出来用序号兜底——剧集列表本身就是按顺序排的，序号对齐刮削结果
+  /// 在第一季、单季剧里基本都对；对不上最多某几集没图，不会错到别的剧
+  /// 去（剧名已参与匹配）。
+  static int _episodeNumber(String title, int fallback) {
+    final text = title.trim();
+    if (text.isEmpty) return fallback;
+    final numbered = RegExp(
+      r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*[集话回期]',
+    ).firstMatch(text);
+    if (numbered != null) {
+      final value = parseChineseNumber(numbered.group(1)!);
+      if (value != null) return value;
+    }
+    final ep = RegExp(
+      r'\bE[P]?\s*0*(\d{1,4})\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (ep != null) {
+      final value = int.tryParse(ep.group(1)!);
+      if (value != null) return value;
+    }
+    final bare = RegExp(r'^\s*0*(\d{1,4})\s*$').firstMatch(text);
+    if (bare != null) {
+      final value = int.tryParse(bare.group(1)!);
+      if (value != null) return value;
+    }
+    return fallback;
+  }
 
   Widget _introSection() => SeriesDetailIntroSection(
     loading: !_detailDone,

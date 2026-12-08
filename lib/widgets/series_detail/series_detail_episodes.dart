@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/media_item.dart' show Chapter;
+import '../../services/episode_still_preferences.dart';
 import '../home/home_cell_blocks.dart' show HomeBlockMore;
 import '../home/home_design.dart';
 import '../player/story_player_panel.dart' show episodeTileLabel;
 import 'series_detail_common.dart';
+import 'series_detail_episode_stills.dart';
 import 'series_detail_theme.dart';
 
 /// 选集：紧贴播放钮下方，50 集一段、可倒序，6 列格子。
@@ -30,10 +32,14 @@ class SeriesDetailEpisodes extends StatefulWidget {
     required this.failed,
     required this.onRetry,
     required this.onSelect,
+    this.stillResolver,
   });
 
   /// 一段先展示的格子数（版式稿 4 行 × 6 列）。
   static const collapsedCount = 24;
+
+  /// 剧照瓦片一段先展示的格数：瓦片比集名小格高得多，3 列 × 4 行。
+  static const stillCollapsedCount = 12;
 
   final List<Chapter> episodes;
   final int currentIndex;
@@ -49,6 +55,10 @@ class SeriesDetailEpisodes extends StatefulWidget {
   final bool failed;
   final VoidCallback onRetry;
   final ValueChanged<int> onSelect;
+
+  /// 选集剧照：集自带图 / 刮削剧照 / 本片剧照池 三档兜底（见
+  /// [EpisodeStillResolver]）。为空或一集都取不到图时照旧画集名小格。
+  final EpisodeStillResolver? stillResolver;
 
   @override
   State<SeriesDetailEpisodes> createState() => _SeriesDetailEpisodesState();
@@ -179,6 +189,8 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
   Widget _catalogBody(HomePalette palette, int range, int rangeCount) {
     final start = range * widget.pageSize;
     final end = (start + widget.pageSize).clamp(0, widget.episodes.length);
+    final stills = _stillMode;
+    final order = _order(start, end);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -186,18 +198,39 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
           _rangeStrip(palette, range, rangeCount),
           const SizedBox(height: 10),
         ],
-        _grid(palette, _order(start, end)),
-        if (!_expanded && end - start > SeriesDetailEpisodes.collapsedCount)
+        stills
+            ? EpisodeStillGrid(
+                order: order,
+                resolver: widget.stillResolver!,
+                currentIndex: widget.currentIndex,
+                watched: widget.watched,
+                onSelect: widget.onSelect,
+              )
+            : _grid(palette, order),
+        if (!_expanded && end - start > _collapsed)
           _expandLink(palette, start, end),
       ],
     );
   }
 
+  /// 是否走剧照版式：开关开、有解析器、且至少一集真拿得到图。
+  bool get _stillMode {
+    final resolver = widget.stillResolver;
+    return resolver != null &&
+        EpisodeStillPreferences.instance.showStills.value &&
+        resolver.hasAnyImage;
+  }
+
+  /// 一段先给的格数：剧照瓦片比集名小格高得多，先给少一半。
+  int get _collapsed => _stillMode
+      ? SeriesDetailEpisodes.stillCollapsedCount
+      : SeriesDetailEpisodes.collapsedCount;
+
   List<int> _order(int start, int end) {
     final order = [for (var i = start; i < end; i++) i];
     if (_reversed) order.setAll(0, order.reversed.toList());
-    if (!_expanded && order.length > SeriesDetailEpisodes.collapsedCount) {
-      return order.take(SeriesDetailEpisodes.collapsedCount).toList();
+    if (!_expanded && order.length > _collapsed) {
+      return order.take(_collapsed).toList();
     }
     return order;
   }
@@ -212,7 +245,7 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
           child: Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              '展开 ${start + SeriesDetailEpisodes.collapsedCount + 1}–$end 集',
+              '展开 ${start + _collapsed + 1}–$end 集',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: palette.muted),
             ),
