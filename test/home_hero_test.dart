@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/search_discovery.dart';
 import 'package:fqapp/widgets/home/home_hero.dart';
 
-/// 首页顶栏（品牌行）：右端三个 40dp 圆钮——搜索、刷新、分类；头像是站点
+/// 首页顶栏（品牌行）：右端三个 38dp 圆钮——搜索、刷新、分类；头像是站点
 /// 列表入口。2026-11-24 搜索行整行删除：搜索框胶囊、站点药丸、分类胶囊与
 /// 热搜词轮换一并去掉，这里钉住新布局——圆钮按回调有无占位、点头像调
 /// onSiteTap、标题点按不做任何事。
@@ -102,6 +102,50 @@ void main() {
       expect(find.byTooltip('切换站点'), findsNothing);
       await tester.tap(find.byKey(const Key('home_brand_avatar')));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('brand row height (2026-12-09 shrink)', () {
+    testWidgets('row is 48dp tall, avatar 40, buttons 38', (tester) async {
+      await pump(
+        tester,
+        Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            height: HomeHero.brandRowHeight,
+            child: HomeHero(
+              onSearch: _Noop._,
+              onRefresh: () {},
+              onCategory: () {},
+              brandSubtitle: '推荐',
+              onSiteTap: () {},
+            ),
+          ),
+        ),
+      );
+
+      // 改前 64dp（padding 10×2 + 头像 44），改后 48dp（4×2 + 40）。
+      // HomeHero 内部 Align 在有界高度下会撑满，故按头像上下边距量行高。
+      expect(HomeHero.brandRowHeight, 48);
+      final avatarRect = tester.getRect(
+        find.byKey(const Key('home_brand_avatar')),
+      );
+      expect(avatarRect.top, HomeHero.verticalPadding);
+      expect(
+        avatarRect.bottom + HomeHero.verticalPadding,
+        HomeHero.brandRowHeight,
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('home_brand_avatar'))),
+        const Size(40, 40),
+      );
+      for (final key in [
+        'home_brand_search',
+        'home_brand_refresh',
+        'home_brand_category',
+      ]) {
+        expect(tester.getSize(find.byKey(Key(key))), const Size(38, 38));
+      }
     });
   });
 

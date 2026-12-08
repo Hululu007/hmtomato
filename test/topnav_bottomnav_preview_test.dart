@@ -174,22 +174,22 @@ void main() {
     final src = File('lib/main.dart').readAsStringSync();
     // 1. 底部 dock 不再是白底圆角条。
     expect(src.contains('Colors.white.withValues(alpha: 0.82)'), isFalse);
-    // 2. 非短剧 tab 的 dock 填实色深紫 moyiSheetFill：皮肤层上线后由 navFill
-    //    取色，仙侠（默认）这一档仍必须是 moyiSheetFill（霓虹档才换近黑紫）。
+    // 2. 非短剧 tab 的 dock 玻璃拟态（2026-12-09 用户令）：navFill 取色
+    //    （仙侠档 moyiSheetFill），填充改半透明渐变 + BackdropFilter 模糊，
+    //    内容从栏下透出，不再是实色盖住模糊。
+    expect(src.contains('AppSkin.xianxia => moyiSheetFill,'), isTrue);
     expect(
-      src.contains('final navFill = neonSkin ? const Color(0xFF110C1D) : moyiSheetFill;'),
+      src.contains('navFill.withValues(alpha: glassDark ? 0.62 : 0.72)'),
       isTrue,
     );
+    expect(src.contains('BackdropFilter('), isTrue);
     // 3. 壳层画布（透明 AppBar 透出的底）是实色深紫，同样走皮肤层 chromeFill，
     //    仙侠档取 moyiSheetFill。
     expect(
       src.contains('backgroundColor: eink ? null : chromeFill,'),
       isTrue,
     );
-    expect(
-      src.contains('final chromeFill = neonSkin ? const Color(0xFF141021) : moyiSheetFill;'),
-      isTrue,
-    );
+    expect(src.contains('AppSkin.neon => const Color(0xFF141021),'), isTrue);
     // 4. dock 深色判定不再只看深色外观 / 短剧视频流，墨水屏除外一律深底。
     expect(src.contains('final glassDark = !eink || isDark || dramaOnVideo;'), isTrue);
     // 5. 系统导航栏底色也不再是浅色画布色。

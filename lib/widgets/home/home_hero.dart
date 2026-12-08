@@ -4,14 +4,14 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import 'home_design.dart';
 import '../series_detail/moyi_detail_theme.dart';
 
-/// 首页顶栏：品牌行（头像 + 品牌大字 + 当前站名小字），右端三个 40dp 圆钮：
+/// 首页顶栏：品牌行（头像 + 品牌大字 + 当前站名小字），右端三个 38dp 圆钮：
 /// 搜索、刷新、分类。
 ///
 /// 2026-11-24（用户 21:01 令 + 21:04 补充令）：搜索行整行删除——搜索框胶囊、
 /// 站点药丸、分类胶囊与热搜词轮换（`cueLoader` / `SearchCue`）一并去掉。
 /// 搜索入口是右端放大镜圆钮（`home_brand_search`，21:04 令明确保留，取代
 /// 20:27「放大镜去掉」的旧令）；分类入口是右端布局网格圆钮
-/// （`home_brand_category`，做成 40dp 圆钮而不是把胶囊原样搬上来——胶囊
+/// （`home_brand_category`，做成 38dp 圆钮而不是把胶囊原样搬上来——胶囊
 /// 会把品牌大字挤到省略号）；站点入口并入头像（`home_brand_avatar`，点按
 /// 走原来的 `onSiteTap` 站点列表弹窗，标题点按仍不做任何事）。分类导航排
 /// （吸顶的 `HomeTabBarDelegate`）不用动：搜索行删掉后它自然顶到品牌行下方。
@@ -34,11 +34,23 @@ class HomeHero extends StatelessWidget {
   /// 左端与网格、分区头同一条 16dp 竖线。
   static const double maxToolbarWidth = 1120;
 
+  /// 品牌行压缩口径（2026-12-09 用户令「分类导航上面那一行再往上缩
+  /// 一点」）：上下内边距 10→4、头像 44→40、右端圆钮 40→38、品牌字
+  /// 22→20。整行高 64→48dp，给下方分类导航与内容让出 16dp。触控
+  /// 目标保持 ≥38dp，与改前 40/44 同档可用；状态栏安全区由外层
+  /// SafeArea 负责，本行不吃。
+  static const double verticalPadding = 4;
+  static const double avatarSize = 40;
+  static const double buttonSize = 38;
+
+  /// 品牌行总高（不含状态栏安全区）：上下内边距 + 头像高（行内最高项）。
+  static const double brandRowHeight = verticalPadding * 2 + avatarSize;
+
   /// 官方 `@string/gl`。
   static const String categoryLabel = '分类';
 
-  /// 修仙版自己的品牌名（App 标题「鸿蒙番茄」），不用「魔蚁box」。
-  static const String brandName = '鸿蒙番茄';
+  /// 修仙版自己的品牌名（App 标题「鸿蒙视界」），不用「魔蚁box」。
+  static const String brandName = '鸿蒙视界';
 
   /// 右上角放大镜圆钮的回调：搜索入口常驻。
   final VoidCallback onSearch;
@@ -87,7 +99,7 @@ class HomeHero extends StatelessWidget {
   }
 
   /// 品牌行（对照魔蚁首页顶栏）：粉紫渐变头像圆钮 + 品牌大字 +
-  /// 当前站名小字，右端依次是搜索、刷新、分类三个 40dp 圆钮。
+  /// 当前站名小字，右端依次是搜索、刷新、分类三个 38dp 圆钮。
   ///
   /// 头像就是站点列表入口（搜索行左端的站点药丸已随搜索行删除，入口并到
   /// 这里）：点按走 `onSiteTap` 的站点列表弹窗；标题点按仍不做任何事。
@@ -95,7 +107,7 @@ class HomeHero extends StatelessWidget {
   Widget _brandRow(HomePalette palette) {
     final subtitle = brandSubtitle;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, verticalPadding, 16, verticalPadding),
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
@@ -118,15 +130,15 @@ class HomeHero extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 22,
-                          height: 1.1,
+                          fontSize: 20,
+                          height: 1.05,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                       ),
                     ),
                     if (subtitle != null && subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 1),
                       Text(
                         subtitle,
                         maxLines: 1,
@@ -171,13 +183,13 @@ class HomeHero extends StatelessWidget {
     );
   }
 
-  /// 站点入口头像：外观不变（44px 粉紫渐变圆钮 + 用户图标）。`onSiteTap`
+  /// 站点入口头像：粉紫渐变圆钮（40dp）+ 用户图标。`onSiteTap`
   /// 非空时包一层点按 +「切换站点」提示，空时不挂点击。
   Widget _avatar() {
     final avatar = Container(
       key: const Key('home_brand_avatar'),
-      width: 44,
-      height: 44,
+      width: avatarSize,
+      height: avatarSize,
       decoration: const BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
@@ -186,7 +198,7 @@ class HomeHero extends StatelessWidget {
       ),
       child: const Icon(
         LucideIcons.user,
-        size: 22,
+        size: 20,
         color: Colors.white,
       ),
     );
@@ -217,14 +229,14 @@ class HomeHero extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 40,
-          height: 40,
+          width: buttonSize,
+          height: buttonSize,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: palette.searchBar.withValues(alpha: 0.7),
             border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
           ),
-          child: Icon(icon, size: 18, color: palette.ink),
+          child: Icon(icon, size: 17, color: palette.ink),
         ),
       ),
     );

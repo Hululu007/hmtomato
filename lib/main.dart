@@ -564,7 +564,7 @@ class _FqAppState extends State<FqApp> {
                       child: framed,
                     );
                   },
-                  title: '鸿蒙番茄',
+                  title: '鸿蒙视界',
                   debugShowCheckedModeBanner: false,
                   // OLED 纯黑只在深色下生效（浅色时 createTheme 直接忽略）。
                   theme: _theme(
@@ -1367,17 +1367,32 @@ class _RootShellState extends State<RootShell>
       final restingBottomInset = navFloating
           ? 0.0
           : MediaQuery.paddingOf(context).bottom;
+      // 玻璃拟态（2026-12-09 用户令「底部导航栏使用玻璃」）：此前已有
+      // BackdropFilter，但填充是实色 navFill，模糊被实色盖住看不出玻璃。
+      // 改半透明渐变填充（上亮下透）+ 高光细描边，内容从栏下透出；
+      // 墨水屏仍实色白（下方分支），OLED 纯黑画布仍近黑实色，短剧
+      // 视频流仍静态半透明底不跑模糊（省 GPU 口径不变）。
       final staticNavBar = Container(
         decoration: BoxDecoration(
+          gradient: oled || dramaOnVideo
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    navFill.withValues(alpha: glassDark ? 0.62 : 0.72),
+                    navFill.withValues(alpha: glassDark ? 0.45 : 0.58),
+                  ],
+                ),
           color: oled
               ? const Color(0xFF0C0C0E)
               : (dramaOnVideo
                     ? const Color(0xFF161619).withValues(alpha: 0.72)
-                    : navFill),
+                    : null),
           borderRadius: navRadius,
           border: navFloating
               ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.16),
+                  color: Colors.white.withValues(alpha: 0.22),
                   width: 0.8,
                 )
               : Border(
@@ -1530,8 +1545,8 @@ class _RootShellState extends State<RootShell>
                                 ? staticNavBar
                                 : BackdropFilter(
                                     filter: ImageFilter.blur(
-                                      sigmaX: 18,
-                                      sigmaY: 18,
+                                      sigmaX: 16,
+                                      sigmaY: 16,
                                     ),
                                     child: staticNavBar,
                                   ),
