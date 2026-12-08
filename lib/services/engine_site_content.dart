@@ -7,6 +7,8 @@ import 'drama_site_content.dart';
 import 'drama_sites.dart';
 import 'jar_bridge.dart';
 import 'js_bridge.dart';
+import 'js_catvod_runtime.dart';
+import 'js_spider_package.dart';
 import 'py_bridge.dart';
 
 String _text(Object? value) => '${value ?? ''}'.trim();
@@ -337,18 +339,67 @@ class PySiteContentClient extends DramaSiteContentClient
 
 class JsSiteContentClient extends DramaSiteContentClient
     implements LocalProxyCapable {
-  JsSiteContentClient(this.script);
+  JsSiteContentClient(
+    this.script, {
+    this.siteKey = '',
+    this.form = JsSpiderForm.classic,
+  });
 
   final String script;
 
+  /// 路由型接口里挑哪个站（`meta.key`）。经典蜘蛛为空串。
+  final String siteKey;
+
+  final JsSpiderForm form;
+
+  bool get _serverForm => form == JsSpiderForm.catvodServer;
+
+  bool _inited = false;
+
+  /// 路由型接口按 TVBox 协议先打一次 `/init`（不少包在里面做鉴权/预热），
+  /// 失败不算致命——直接往下走，真取不到数再报。
+  Future<void> _ensureInit() async {
+    if (!_serverForm || _inited) return;
+    _inited = true;
+    try {
+      await _route('/init', const {});
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> _route(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    return callCatVodRoute(
+      script: script,
+      siteKey: siteKey,
+      route: path,
+      body: body,
+    );
+  }
+
   @override
   Future<List<DramaSiteCategory>> categories() async {
+    if (_serverForm) {
+      await _ensureInit();
+      return parseTvboxCategories(await _route('/home', const {}));
+    }
     final home = await JsBridge.run(script: script, operation: 'home');
     return parseTvboxCategories(home);
   }
 
   @override
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
+    if (_serverForm) {
+      await _ensureInit();
+      return parseTvboxCatalog(
+        await _route('/category', {
+          'id': categoryId == 'all' ? '' : categoryId,
+          'page': '$page',
+          'filters': const <String, String>{},
+        }),
+      );
+    }
     final json = await JsBridge.run(
       script: script,
       operation: 'category',
@@ -360,6 +411,14 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<DramaSiteDetail> detail(String seriesId) async {
+    if (_serverForm) {
+      await _ensureInit();
+      return parseTvboxDetail(
+        await _route('/detail', {
+          'id': [seriesId],
+        }),
+      );
+    }
     final json = await JsBridge.run(
       script: script,
       operation: 'detail',
@@ -370,6 +429,12 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
+    if (_serverForm) {
+      await _ensureInit();
+      return parseTvboxItems(
+        await _route('/search', {'wd': query, 'page': '1'}),
+      );
+    }
     final json = await JsBridge.run(
       script: script,
       operation: 'search',
@@ -385,17 +450,27 @@ class JsSiteContentClient extends DramaSiteContentClient
     if (parts.length < 2) {
       throw StateError('选集缺少播放线路信息');
     }
+    final playId = parts.sublist(1).join('\u0001');
+    if (_serverForm) {
+      await _ensureInit();
+      return parseTvboxPlay(
+        await _route('/play', {'flag': parts[0], 'id': playId}),
+      );
+    }
     final json = await JsBridge.run(
       script: script,
       operation: 'player',
       flag: parts[0],
-      playId: parts.sublist(1).join('\u0001'),
+      playId: playId,
     );
     return parseTvboxPlay(json);
   }
 
   @override
   Future<LocalProxyResponse?> localProxy(Uri uri) async {
+    // 路由型接口的本地代理是 `app.get('/proxy/:a/:b/…')` 那种路径参数
+    // 形态，壳这边还没有对应的转接口径：如实回「未实现」，不拿空包糊弄。
+    if (_serverForm) return null;
     Map<String, dynamic> json;
     try {
       json = await JsBridge.run(

@@ -58,6 +58,23 @@ class EpisodeStillResolver {
     return result;
   }
 
+  /// 轮转用的图池：只取本片剧照，**不含封面**，且至少 2 张才轮。
+  ///
+  /// 2026-12-08 修：原来把封面也算进池子轮流铺，结果「本片剧照」为空
+  /// 的剧（绝大多数）每一集都是同一张海报——用户截图《妈》就是这情况，
+  /// 一排 8 格全是那张群像海报，看着等于没有图。封面绝不参与轮转；
+  /// 剧照池本身不足 2 张时也不轮，宁可退回集名小格。
+  List<String> get _rotationPool {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final raw in seriesStills) {
+      final url = _abs(raw);
+      if (url.isEmpty || !seen.add(url)) continue;
+      result.add(url);
+    }
+    return result.length >= 2 ? result : const <String>[];
+  }
+
   /// 这一集该显示什么图；空串 = 没有图，画集号格。
   String urlFor(int index) {
     if (index < 0 || index >= episodes.length) return '';
@@ -65,17 +82,26 @@ class EpisodeStillResolver {
     if (own.isNotEmpty) return own;
     final scraped = tmdbStills[index];
     if (scraped != null && scraped.isNotEmpty) return scraped;
-    final images = pool;
+    final images = _rotationPool;
     if (images.isEmpty) return '';
     return images[index % images.length];
   }
 
-  /// 至少一集有图才值得切剧照版式；一集都没有就保留集名小格。
-  bool get hasAnyImage {
-    if (tmdbStills.isNotEmpty) return true;
-    if (pool.isNotEmpty) return true;
-    return episodes.any((episode) => _abs(episode.pic).isNotEmpty);
+  /// 有效不同的图有几张（集自带图 / 刮削图 / 剧照轮转，去重计数）。
+  int get distinctImageCount {
+    final set = <String>{};
+    for (var index = 0; index < episodes.length; index++) {
+      final url = urlFor(index);
+      if (url.isNotEmpty) set.add(url);
+    }
+    return set.length;
   }
+
+  /// 至少 2 张不同的图才值得切剧照版式。
+  ///
+  /// 只有 1 张（典型是「只有封面」）时整排图长得一模一样，信息量为零，
+  /// 还不如集名小格带集号清楚——退回旧版式是这里唯一正确的选择。
+  bool get hasAnyImage => distinctImageCount >= 2;
 }
 
 /// 选集剧照瓦片：16:9 图 + 集名（+ 状态行），当前集描边环。

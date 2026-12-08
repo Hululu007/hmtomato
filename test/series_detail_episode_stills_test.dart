@@ -40,26 +40,27 @@ void main() {
     test('刮削剧照压过剧照池', () {
       final resolver = EpisodeStillResolver(
         episodes: [ep(0), ep(1)],
-        seriesStills: const ['s1.jpg'],
+        seriesStills: const ['s1.jpg', 's2.jpg'],
         tmdbStills: const {0: 'https://img/still0.jpg'},
         absoluteUrl: (raw) => 'https://cdn/$raw',
       );
       expect(resolver.urlFor(0), 'https://img/still0.jpg');
-      // 没刮到的那集落回剧照池。
-      expect(resolver.urlFor(1), 'https://cdn/s1.jpg');
+      // 没刮到的那集落回剧照池（池 ≥2 张才轮转）。
+      expect(resolver.urlFor(1), 'https://cdn/s2.jpg');
     });
 
-    test('剧照池按集号轮流，封面兜底且去重', () {
+    test('剧照池按集号轮流，封面不参与轮转', () {
       final resolver = EpisodeStillResolver(
         episodes: [ep(0), ep(1), ep(2)],
         seriesStills: const ['s1.jpg', 's2.jpg'],
         seriesCover: 'cover.jpg',
         absoluteUrl: (raw) => raw,
       );
+      // pool 仍带封面（别的调用方要拿它当详情页剧照墙），但轮转只用剧照。
       expect(resolver.pool, ['s1.jpg', 's2.jpg', 'cover.jpg']);
       expect(
         [for (var i = 0; i < 3; i++) resolver.urlFor(i)],
-        ['s1.jpg', 's2.jpg', 'cover.jpg'],
+        ['s1.jpg', 's2.jpg', 's1.jpg'],
       );
       final duplicated = EpisodeStillResolver(
         episodes: [ep(0)],
@@ -67,6 +68,29 @@ void main() {
         seriesCover: 'same.jpg',
       );
       expect(duplicated.pool, ['same.jpg']);
+      expect(duplicated.hasAnyImage, isFalse);
+    });
+
+    test('只有一张封面时不切剧照版式（否则每集都是同一张海报）', () {
+      // 2026-12-08 用户截图《妈》：本片剧照为空，只有一张群像海报，
+      // 旧逻辑按集号轮流铺满 → 8 格全是同一张图，等于没有预览。
+      final resolver = EpisodeStillResolver(
+        episodes: [for (var i = 0; i < 8; i++) ep(i)],
+        seriesCover: 'poster.jpg',
+        absoluteUrl: (raw) => raw,
+      );
+      expect(resolver.hasAnyImage, isFalse);
+      expect(resolver.distinctImageCount, 0);
+      expect(resolver.urlFor(3), '');
+    });
+
+    test('两集各带自己的图时算两张不同图，可以切版式', () {
+      final resolver = EpisodeStillResolver(
+        episodes: [ep(0, pic: 'a.jpg'), ep(1, pic: 'b.jpg')],
+        absoluteUrl: (raw) => raw,
+      );
+      expect(resolver.distinctImageCount, 2);
+      expect(resolver.hasAnyImage, isTrue);
     });
 
     test('一集都取不到图时不切版式', () {
@@ -105,6 +129,7 @@ void main() {
     final episodes = [for (var i = 0; i < 6; i++) ep(i)];
     final resolver = EpisodeStillResolver(
       episodes: episodes,
+      seriesStills: const ['s1.jpg', 's2.jpg'],
       seriesCover: 'cover.jpg',
       absoluteUrl: (raw) => raw,
     );
@@ -139,6 +164,7 @@ void main() {
     final episodes = [for (var i = 0; i < 4; i++) ep(i)];
     final resolver = EpisodeStillResolver(
       episodes: episodes,
+      seriesStills: const ['s1.jpg', 's2.jpg'],
       seriesCover: 'cover.jpg',
       absoluteUrl: (raw) => raw,
     );

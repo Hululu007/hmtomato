@@ -27,6 +27,7 @@ import 'zakatv_builtin.dart';
 import 'idj_plugin_store.dart';
 import 'idj_runtime.dart';
 import 'js_bridge.dart';
+import 'js_spider_package.dart';
 import 'py_bridge.dart';
 import 'legado_content.dart';
 import 'tvbox_config.dart';
@@ -1284,22 +1285,38 @@ class SourceRegistry {
     String name,
     String source, {
     ContentType contentType = ContentType.mixed,
+    String siteKey = '',
+    JsSpiderForm? form,
+    String interfaceUrl = '',
+    String md5 = '',
   }) async {
     await load();
     final text = source.trim();
     if (text.isEmpty) {
       throw StateError('蜘蛛源码不能为空');
     }
+    final analyzed = form == null ? analyzeJsSpider(text) : null;
+    final effectiveForm = form ?? analyzed!.form;
     final id = _nextImportId();
     final directory = await getApplicationSupportDirectory();
     final dir = Directory('${directory.path}/imported_js');
     if (!await dir.exists()) await dir.create(recursive: true);
     final file = File('${dir.path}/$id.js');
     await file.writeAsString(text);
-    var detail = 'JS 蜘蛛 · 已导入';
+    final label = switch (effectiveForm) {
+      JsSpiderForm.catvodServer => '路由型 js 接口',
+      JsSpiderForm.classic => 'JS 蜘蛛',
+      JsSpiderForm.websiteBundle => '网页应用包',
+      JsSpiderForm.unknown => 'JS 源码',
+    };
+    var detail = '$label · 已导入';
+    final note = analyzed?.runtimeNote ?? '';
+    if (note.isNotEmpty) {
+      detail = '$label · 已导入，$note';
+    }
     final status = await JsBridge.status();
     if (!status.available) {
-      detail = 'JS 蜘蛛 · 已导入，当前安装包无 JS 桥，暂不可播放';
+      detail = '$detail（当前安装包无 JS 桥，暂不可播放）';
     }
     final entry = SourceEntry(
       id: id,
@@ -1307,7 +1324,14 @@ class SourceRegistry {
       kind: SourceKind.jsImport,
       address: '$id.js',
       detail: detail,
-      extra: {'path': file.path, 'contentType': contentType.key},
+      extra: {
+        'path': file.path,
+        'contentType': contentType.key,
+        'jsForm': effectiveForm.name,
+        'siteKey': siteKey,
+        if (interfaceUrl.isNotEmpty) 'interfaceUrl': interfaceUrl,
+        if (md5.isNotEmpty) 'md5': md5,
+      },
     );
     _custom = [..._custom, entry];
     _registerCustomSites();
@@ -2188,7 +2212,16 @@ class SourceRegistry {
         if (path.isEmpty) return null;
         final file = File(path);
         if (!await file.exists()) return null;
-        return JsSiteContentClient(await file.readAsString());
+        final rawSiteKey = custom.extra['siteKey'] as String? ?? '';
+        final rawForm = custom.extra['jsForm'] as String? ?? '';
+        return JsSiteContentClient(
+          await file.readAsString(),
+          siteKey: rawSiteKey,
+          form: JsSpiderForm.values.firstWhere(
+            (value) => value.name == rawForm,
+            orElse: () => JsSpiderForm.classic,
+          ),
+        );
       }
       if (custom.kind == SourceKind.legadoImport) {
         final path = custom.extra['path'] as String? ?? '';

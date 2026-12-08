@@ -1555,3 +1555,81 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 既有失败（**基线同样挂，与本版无关**，已用 `git stash` 对照）：`series_detail_film_test`
   三条（含"选集点按走注入的取流"：进页自动播在测试环境没起，基线与改后行为一致）、
   `series_detail_test` cast 两条。
+
+## 2026.12.60（用户令三件：选集剧照重复 / 猫源接口 / ArcaneTV 17.6 核对）
+
+### 1. 修「选集剧照每集都一样」（用户截图《妈》）
+- 根因：12.59 的三档图源里第三档把**封面**也算进轮流池，本片剧照为空的剧
+  → 每一集都是同一张海报（截图里 8 格全是那张群像）。
+- `lib/widgets/series_detail/series_detail_episode_stills.dart`：
+  - 新增 `_rotationPool`：只取本片剧照、去重、**至少 2 张才轮**；封面永不参与轮转。
+  - 新增 `distinctImageCount`；`hasAnyImage` 从「有池就切」改成**不同图 ≥ 2 才切**。
+  - 只有 1 张（典型只有封面）→ 退回集名小格（带集号），不再拿一张图刷满。
+- 测试：`test/series_detail_episode_stills_test.dart` 10 条全过（改写 2 条、新增 2 条：
+  只有封面不切版式 / 两集各带自己图算两张）。
+
+### 2. js 接口扩到「猫源这种链接」
+- 新增 `lib/services/js_spider_package.dart`（纯 Dart）：
+  - `resolveJsInterfaceTarget`：`…/index.js.md5` → 同目录 `.js`；`…/index.js`；
+    目录/裸域名补 `index.js`；`config.json` 走 TVBox 配置；`.zip` 走包。
+  - `parseMd5File` / `verifyJsMd5`：`.md5` 里带文件名也认，对不上**拒绝安装**。
+  - `analyzeJsSpider`：认 classic / catvodServer（`meta` + `api(app)` + `app.post`）/
+    websiteBundle；`extractJsSpiderSites` 抽 `meta` 列表。
+  - `decodeJsStringLiteral`：站名 `'\u300C\u76D8\u300D…'` 还原成「盘」…
+  - `extractJsInterfaceFromArchive`：zip 里挑 `index.js`，带出 `.md5` 与 `index.config.js`。
+- 新增 `lib/services/js_interface_install.dart`：`installJsInterface()` 下载 + 校验 +
+  按 `meta.key` **一站一条**注册（`ContentType.video` 默认），md5 失败抛中文原因。
+- 新增 `lib/services/js_catvod_runtime.dart`：路由型接口运行层——QuickJS 里垫
+  Buffer（含 base64url）/ URL / TextDecoder / process / window / document / require 白名单，
+  再用内存路由表把 `app.post('/homeVod')` 这类注册收起来按需调。
+  垫不出的（`node:crypto` 真加解密、`cheerio` DOM 选择器）**抛中文错误**，不静默回空。
+- `JsSiteContentClient` 增加 `siteKey` / `form`：路由型走 `/init` `/home` `/category`
+  `/search` `/detail` `/play`；经典蜘蛛路径完全不变。
+- UI：站源管理 → 导入蜘蛛 → JS 项现在填**接口地址**即可（也可照旧粘源码）。
+- 真实包验证（用户发的彩豆猫源 `index.js` 9.7M）：识别为「路由型 js 接口 · 68 个站」，
+  站名解码正常（「盘」多多 / 「设」配置 / 网页入口…）；该包依赖 node:crypto + cheerio
+  + Buffer + DOM，导入时会在条目详情里如实标「当前引擎跑不全」。
+
+### 3. ArcaneTV 17.6（v17.6，arm32/arm64 + 两个 .dm profile 包）核对
+- 拆包：`classes.dex` ×3、`assets/node`、`assets/nt-js`、`assets/danmaku-previews`、
+  `libnode.so` / `libnt_node.so` / `libquickjs-android-wrapper.so` / `libpython3.10.so`
+  —— 它是 TVBox(Kotlin) + node + quickjs + python 的 fork，跟本工程不是同一套代码。
+- 更新日志四条在包内的落点（字符串表 18.7 万条实查）：
+  - 详情页胶囊/间距：`胶囊` 字符串在；详情页四态文案在（当前/预览/播放中/焦点相关）。
+  - 弹幕多季匹配：季号解析正则齐（`第X季` / `Season N` / `S01E02` / `九季`），
+    `DanmakuLoader` / `DanmakuSourceLoader` / `DanmakuSegmentLoader` / `DanmakuLoadTask`
+    类都在。
+  - 「严格」过滤：字符串 1 条（搜索结果页开关）。
+  - 文件名+关键词并发竞速：能看到 `fileName` / `season` / `episode` 字段与多路加载类，
+    但**竞速算法要看 Kotlin 实现**，本机没有 jadx，不做逐行确证——不编。
+- 结论：日志四条都有真实落点，没有「日志写了代码没有」的迹象；但它不能"同步"过来
+  （不同语言/不同播放栈）。可搬的是两个思路：多季弹幕季号隔离、文件名+关键词并发竞速
+  —— 本壳弹幕链路（`playlet_danmaku_loader` + `hongguo_danmaku`）目前都没有，留作下一版。
+
+### 4. 验证
+- `flutter analyze`（全项目）：0 error / 0 warning。
+- 新增/改写测试：剧照 10 条、接口 18 条全过；`engine_site_content_test`（含 JS 客户端
+  本地代理）与 `book_source_import_test` 全过。
+- 未验：真机上「换站名/导入 68 站」的实际加载、路由型接口在 QuickJS 上的真实跑通
+  （本机无 QuickJS 桥，单测只覆盖到驱动脚本组装与解析）。
+
+## 2026.12.61（用户插话两条：首页随机推荐 / 站点列表自动定位）
+
+### 1. 首页「随机推荐」混淆轨道（成人站 + 随机站）
+- 新增 `lib/widgets/home_shuffle_rail.dart`：
+  - `HomeShuffleFilmRail`（sliver）：横滑轨道，卡片 3:4 封面 + 两行标题，
+    **不显示来源站名**（用户要的"混淆"），空数据整块不占位。
+  - `loadShuffleFilmItems()`：候选 = 已启用且 `contentType ∈ {video, mixed}` 的导入站；
+    成人站（`isAdult` / 🔞 前缀）随机挑 ≤2 个，普通站随机挑 3 个；每站取首个
+    非 author 分类第一页（≤8 条），汇总后整批 `shuffle`，按标题去重，取前 N 条。
+  - 条目 `source = 'engine:<siteId>'` → 主页 `_openItem` 走 `openDramaSiteItem`，
+    **站内详情 → 播放器，不跳外部站点**。
+- 接入：`lib/pages/home_page.dart` 推荐页（tabIndex 0）在轮播之后、影视区之前。
+- 测试：`test/home_shuffle_and_site_autofocus_test.dart` 2 条（出卡 + 点卡回调、空数据不占位）。
+
+### 2. 站点列表每次打开定位到选中站
+- `lib/widgets/site_grid_dialog.dart`：新增 `_focusTarget => widget.focusSiteId ?? widget.selectedId`，
+  initState 里若选中站在别的区先切区，再 postFrame + 350ms + 900ms 三次
+  `ensureVisible`（缩图/检测结果回来会重排）；补滚用**可取消 Timer**，
+  dispose 统一 cancel（裸 Future.delayed 会让测试报 "Timer is still pending"）。
+- 测试：同上文件 2 条（只给 selectedId 也会切区并定位、显式 focusSiteId 优先）。

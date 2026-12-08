@@ -47,6 +47,7 @@ import '../widgets/home/home_hero.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_reading_row.dart';
 import '../widgets/home/home_shelf.dart';
+import '../widgets/home_shuffle_rail.dart';
 import '../widgets/home/home_skeleton.dart';
 import '../widgets/home/home_tab_bar.dart';
 import '../widgets/tab_swipe_area.dart';
@@ -1145,6 +1146,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                             // 都在这里；成人站按修仙境界解锁，未解锁的不显示。
                             // 放在内容区之外（不进 _contentSlivers 的缓存），
                             // 跟品牌行、分类条一样属于页面级区块。
+                            // 随机推荐（2026-12-08 用户令）：成人站 + 随机影视站
+                            // 各抽几条混排，不露来源；点卡片走站内详情 → 播放器，
+                            // 不跳转到该站点。
+                            if (state.tabIndex == 0)
+                              HomeShuffleFilmRail(onOpen: _openItem),
                             if (state.tabIndex == 0)
                               HomeFilmZone(gridWidth: gridWidth),
                             ...content,

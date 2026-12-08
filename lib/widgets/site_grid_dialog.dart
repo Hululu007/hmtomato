@@ -320,6 +320,9 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
   /// 定位目标站卡的键（focusSiteId 命中时套在站卡外层）。
   final _focusTileKey = GlobalKey();
 
+  /// 定位补滚的定时器：dispose 时统一取消。
+  final _focusTimers = <Timer>[];
+
   /// 批量管理（2026-12-06 用户令）：批量模式下点站卡是勾选，不关弹窗；
   /// 底部一键删除／卸载。海阔站（插件区）与导入站走同一套。
   bool _batchMode = false;
@@ -328,6 +331,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
 
   /// 批量选中态的强调色（深底上够亮，与底部删除钮同色系）。
   static const _batchAccent = Color(0xFFE5484D);
+
+  /// 定位目标：显式 focusSiteId 优先，否则用「当前选中的站」。
+  ///
+  /// 2026-12-08 用户令：站点列表**每次打开**都要自动跳到选中站的位置，
+  /// 不能每次都从第一个站开始翻。调用方没传 focusSiteId 时按 selectedId
+  /// 定位，等于给所有调用点统一了行为。
+  String? get _focusTarget => widget.focusSiteId ?? widget.selectedId;
 
   /// 首帧后把定位目标站卡滚进可视区；区体有 280ms 翻页动画，
   /// 动画后位置才稳定，再补滚一次。
@@ -381,13 +391,31 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     SiteHealthStore.instance.revision.addListener(_onHealthChanged);
     SiteHealthPrefs.instance.pickerSort.addListener(_onHealthChanged);
     SiteDetectResults.instance.revision.addListener(_onHealthChanged);
-    if (widget.focusSiteId != null) {
+    final focusId = _focusTarget;
+    if (focusId != null) {
+      // 选中站在别的区时先切过去，否则定位键在另一个区体里根本挂不上。
+      for (final entry in _entries) {
+        if (entry.id != focusId) continue;
+        final zoneIndex = _zones.indexOf(entry.zone);
+        if (zoneIndex >= 0) _zoneIndex = zoneIndex;
+        break;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToFocus();
       });
-      Future<void>.delayed(const Duration(milliseconds: 350), () {
-        if (mounted) _scrollToFocus();
-      });
+      // 用可取消的 Timer（不是裸 Future.delayed）：弹窗关掉时残留的
+      // 定时器会让页面测试报 "A Timer is still pending"。
+      _focusTimers.add(
+        Timer(const Duration(milliseconds: 350), () {
+          if (mounted) _scrollToFocus();
+        }),
+      );
+      // 缩图/检测结果回来会重排一次，位置会变，再补一次。
+      _focusTimers.add(
+        Timer(const Duration(milliseconds: 900), () {
+          if (mounted) _scrollToFocus();
+        }),
+      );
     }
   }
 
@@ -396,6 +424,10 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     SiteHealthStore.instance.revision.removeListener(_onHealthChanged);
     SiteHealthPrefs.instance.pickerSort.removeListener(_onHealthChanged);
     SiteDetectResults.instance.revision.removeListener(_onHealthChanged);
+    for (final timer in _focusTimers) {
+      timer.cancel();
+    }
+    _focusTimers.clear();
     _searchController.dispose();
     super.dispose();
   }
@@ -1636,7 +1668,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       ),
     );
     // 定位目标站卡套一层 GlobalKey 壳，供首帧后 ensureVisible 滚动定位。
-    if (widget.focusSiteId != null && entry.id == widget.focusSiteId) {
+    if (entry.id == _focusTarget) {
       return KeyedSubtree(key: _focusTileKey, child: tile);
     }
     return tile;

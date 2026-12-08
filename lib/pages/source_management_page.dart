@@ -10,6 +10,7 @@ import '../services/live_sources.dart';
 import '../services/local_file_import.dart';
 import '../services/builtin_site_modules.dart';
 import '../services/site_library.dart';
+import '../services/js_interface_install.dart';
 import '../services/source_registry.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'builtin_site_modules_page.dart';
@@ -377,7 +378,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                     ),
                     DropdownMenuItem(
                       value: SourceKind.jsImport,
-                      child: Text('JS（粘贴源码，引擎直跑）'),
+                      child: Text('JS（接口链接 / 粘贴源码，引擎直跑）'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.xbpqImport,
@@ -490,15 +491,25 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                     decoration: _moyiDialogField(labelText: 'ext（可空）'),
                   ),
                 ],
-                if (kind == SourceKind.jsImport)
+                if (kind == SourceKind.jsImport) ...[
                   TextField(
                     controller: sourceController,
                     maxLines: 8,
                     decoration: _moyiDialogField(
-                      labelText: '蜘蛛源码',
-                      hintText: '粘贴 .js 文件全文，含 homeContent 等方法',
+                      labelText: '接口地址或蜘蛛源码',
+                      hintText:
+                          '填地址直接装：…/index.js.md5、…/index.js、…/xxx.zip（一个包打多个站会自动分开）；'
+                          '也可以直接粘贴源码全文',
                     ),
                   ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '地址带 .js.md5 时先校验摘要再装，对不上就不装',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                  ),
+                ],
                 if (kind == SourceKind.xbpqImport)
                   TextField(
                     controller: sourceController,
@@ -540,6 +551,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     if (result != true || !mounted) return;
     try {
       List<SourceEntry> added;
+      var importSummary = '';
       if (kind == SourceKind.pyImport) {
         added = [
           await SourceRegistry.instance.addPyImport(
@@ -573,19 +585,38 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
           contentType: contentType,
         );
       } else {
-        added = [
-          await SourceRegistry.instance.addJsImport(
-            nameController.text,
-            sourceController.text,
+        final raw = sourceController.text.trim();
+        if (raw.startsWith('http://') || raw.startsWith('https://')) {
+          // 2026-12-08：JS 这一项从「粘贴源码」扩到「接口链接」——
+          // 猫影视 / CatVod 的接口就是一条索引地址（…/index.js.md5），
+          // 一个文件里可能打了好几个站，按 meta.key 逐站分开注册。
+          final installed = await installJsInterface(
+            registry: SourceRegistry.instance,
+            rawUrl: raw,
             contentType: contentType,
-          ),
-        ];
+          );
+          added = installed.entries;
+          importSummary = [
+            installed.summary,
+            if (installed.warnings.isNotEmpty) installed.warnings.join('；'),
+            describeImportedEntries(added),
+          ].where((part) => part.isNotEmpty).join(' · ');
+        } else {
+          added = [
+            await SourceRegistry.instance.addJsImport(
+              nameController.text,
+              raw,
+              contentType: contentType,
+            ),
+          ];
+          importSummary = describeImportedEntries(added);
+        }
       }
       await _refresh();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(describeImportedEntries(added))));
+        ).showSnackBar(SnackBar(content: Text(importSummary)));
       }
     } catch (e) {
       if (mounted) {
