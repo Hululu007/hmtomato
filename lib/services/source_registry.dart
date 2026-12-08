@@ -513,7 +513,9 @@ class SourceRegistry {
       return [
         ...base,
         for (final entry in buildSqlSiteEntries(stations, bundled: true))
-          if (!existingIds.contains(entry.id)) entry,
+          if (!existingIds.contains(entry.id) &&
+              !_isUninstalledBuiltinRow(entry))
+            entry,
       ];
     } catch (_) {
       return base;
@@ -609,6 +611,18 @@ class SourceRegistry {
     try {
       await _purgeLegacyTdtg();
     } catch (_) {}
+    // 存量迁移：旧版卸载只删模块文件、平行登记行还躺在持久化里。
+    // 模块表已装载时，把已卸载模块的平行行一次性摘掉记墓碑，
+    // 否则升级后第一次启动它们还会露脸。
+    if (BuiltinSiteModules.isLoaded) {
+      final before = _custom.length;
+      for (final id in BuiltinSiteModules.uninstalledIds) {
+        _tombstoneParallelRows(id);
+      }
+      if (_custom.length != before) {
+        await _persist();
+      }
+    }
     _registerCustomSites();
     await _autoClassifyMixedPy();
     await syncIdjPluginSites();
@@ -722,13 +736,14 @@ class SourceRegistry {
   void _registerCustomSites() {
     registerExtraDramaSites([
       for (final entry in _custom)
-        if (entry.kind == SourceKind.customMaccms ||
-            entry.kind == SourceKind.pyImport ||
-            entry.kind == SourceKind.jarImport ||
-            entry.kind == SourceKind.jsImport ||
-            entry.kind == SourceKind.xbpqImport ||
-            entry.kind == SourceKind.idjPlugin ||
-            entry.kind == SourceKind.legadoImport)
+        if (!_isUninstalledBuiltinRow(entry) &&
+            (entry.kind == SourceKind.customMaccms ||
+                entry.kind == SourceKind.pyImport ||
+                entry.kind == SourceKind.jarImport ||
+                entry.kind == SourceKind.jsImport ||
+                entry.kind == SourceKind.xbpqImport ||
+                entry.kind == SourceKind.idjPlugin ||
+                entry.kind == SourceKind.legadoImport))
           DramaSite(entry.id, entry.name, categoriesFromExtra(entry.extra)),
     ]);
   }
@@ -827,31 +842,126 @@ class SourceRegistry {
     return !_disabledBuiltin.contains(siteId);
   }
 
+  /// 这条登记行是不是某个已卸载内置模块的平行表示（seed_/jar:/sql
+  /// 行与裸行同站多形）。归一 id、seedId、sqlCanon 任一命中已卸载
+  /// 模块即算。模块表未装载时 isUninstalled 恒假，行为与旧版一致。
+  bool _isUninstalledBuiltinRow(SourceEntry entry) {
+    if (BuiltinSiteModules.isUninstalled(
+      adultSiteIdForUnifiedId(entry.id),
+    )) {
+      return true;
+    }
+    final seedId = entry.extra['seedId'];
+    if (seedId is String &&
+        seedId.isNotEmpty &&
+        BuiltinSiteModules.isUninstalled(seedId)) {
+      return true;
+    }
+    final sqlCanon = entry.extra['sqlCanon'];
+    if (sqlCanon is String &&
+        sqlCanon.isNotEmpty &&
+        BuiltinSiteModules.isUninstalled(sqlCanon)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// 平行行是不是属于 [siteId] 这个内置站（归一匹配，不写死形态）。
+  bool _isParallelRowOf(SourceEntry entry, String siteId) {
+    if (adultSiteIdForUnifiedId(entry.id) == siteId) return true;
+    final seedId = entry.extra['seedId'];
+    if (seedId is String && seedId == siteId) return true;
+    final sqlCanon = entry.extra['sqlCanon'];
+    if (sqlCanon is String && sqlCanon == siteId) return true;
+    return false;
+  }
+
+  /// 卸载内置站时把同站平行登记行一并摘掉并记墓碑：只删模块文件
+  /// 不够——sql 行会在下次启动对账时按站点库全表重建，seed/jar
+  /// 行会在可见表里顶替裸行露脸（2026-12-08 用户报「卸载的站点
+  /// 下次启动又回来了」主因）。只摘登记行，收藏/历史等用户数据
+  /// 存储不动。
+  void _tombstoneParallelRows(String siteId) {
+    final kept = <SourceEntry>[];
+    for (final entry in _custom) {
+      // 只摘平行表示形态的行（sql/seed/jar/builtin 标记）；用户自导
+      // 行即使 id 撞名也不动。
+      final isParallelForm =
+          entry.extra['sqlManaged'] == true ||
+          entry.extra['seedId'] != null ||
+          entry.extra['builtin'] == true ||
+          entry.id.startsWith('seed_') ||
+          entry.id.startsWith('jar:');
+      if (!isParallelForm || !_isParallelRowOf(entry, siteId)) {
+        kept.add(entry);
+        continue;
+      }
+      if (entry.extra['sqlManaged'] == true) {
+        _deletedSql.add(entry.id);
+      }
+      final seedId = entry.extra['seedId'];
+      if (seedId is String && seedId.isNotEmpty) {
+        _deletedSeeds.add(seedId);
+      } else if (entry.id.startsWith('seed_')) {
+        _deletedSeeds.add(siteId);
+      }
+      if (entry.extra['builtin'] == true || entry.id.startsWith('jar:')) {
+        _deletedBuiltin.add(entry.id);
+      }
+    }
+    // 平行行此刻可能不在登记表里（还没对账建行），墓碑也要预记：
+    // seed 形态与裸 id 先记上，sql 行形态在对账过滤处按已卸载
+    // 模块再拦一道，不靠猜 id。
+    _deletedSeeds.add(siteId);
+    _custom = kept;
+    _registerCustomSites();
+  }
+
+  /// 装回内置站时清掉它的全部墓碑（平行行随后由对账重建）。
+  void _clearParallelTombstones(String siteId) {
+    _deletedSql.removeWhere(
+      (id) => adultSiteIdForUnifiedId(id) == siteId || id == siteId,
+    );
+    _deletedSeeds.remove(siteId);
+    _deletedBuiltin.removeWhere(
+      (id) => adultSiteIdForUnifiedId(id) == siteId || id == siteId,
+    );
+  }
+
   Future<void> setBuiltinEnabled(String siteId, bool enabled) async {
     await load();
     _disabledBuiltin.remove(siteId);
     if (enabled) {
+      _clearParallelTombstones(siteId);
       await BuiltinSiteModules.install(siteId);
+      await _persist();
+      await syncSqlSites();
     } else {
       await BuiltinSiteModules.uninstall(siteId);
+      _tombstoneParallelRows(siteId);
+      await _persist();
     }
-    await _persist();
   }
 
-  /// 卸载内置站：删掉它的模块文件（真删，重启不复活）。
+  /// 卸载内置站：删模块文件 + 记墓碑 + 摘同站平行登记行，
+  /// 重启对账不复活。
   Future<void> uninstallBuiltinSite(String siteId) async {
     await load();
     _disabledBuiltin.remove(siteId);
     await BuiltinSiteModules.uninstall(siteId);
+    _tombstoneParallelRows(siteId);
     await _persist();
   }
 
-  /// 装回一个已卸载的内置站模块（按随包快照写回文件）。
+  /// 装回一个已卸载的内置站模块（按随包快照写回文件），清墓碑
+  /// 并触发站点库对账重建平行行。
   Future<void> installBuiltinSite(String siteId) async {
     await load();
     _disabledBuiltin.remove(siteId);
+    _clearParallelTombstones(siteId);
     await BuiltinSiteModules.install(siteId);
     await _persist();
+    await syncSqlSites();
   }
 
   /// 短剧区裸站 id 的后备登记条目：种子 py / jar 内置站只在登记表里
@@ -904,6 +1014,9 @@ class SourceRegistry {
     }
     for (final entry in _custom) {
       if (!entry.enabled) continue;
+      // 已卸载内置模块的平行行不露脸：裸行没了不等于平行行可以
+      // 顶替出现，卸载就是整站消失（装回走站源管理/模块页）。
+      if (_isUninstalledBuiltinRow(entry)) continue;
       if (isMidnightJarBuiltin(entry)) continue;
       if (types != null && !types.contains(entry.contentType)) continue;
       if (entry.kind != SourceKind.customMaccms &&
@@ -917,7 +1030,8 @@ class SourceRegistry {
       // 种子/内置 jar 行若已有裸站行代表（seedId 或 jar key 归一化后
       // 与 dramaSites 里的裸 id 相同），不重复列出：短剧区药丸里一个站
       // 只出现一次，点裸行走 backingEntryForDramaSite 取客户端。
-      // 只认已列出的裸行：裸行被用户关掉时，对应条目不跟着藏。
+      // 裸行被用户关掉（非卸载）时对应条目不跟着藏；卸载的平行行
+      // 已在上面按墓碑过滤掉。
       final seedId = entry.extra['seedId'] as String?;
       if (seedId != null &&
           seedId.isNotEmpty &&
@@ -957,23 +1071,29 @@ class SourceRegistry {
   /// 内置站条目（站源管理用）：含**已卸载**的模块——卸载后行不能消失，
   /// 否则用户没有地方把它装回来。已卸载的行 `enabled == false`，
   /// 打开开关即安装。
-  List<SourceEntry> builtinEntries() => [
-    for (final site in dramaSites)
-      SourceEntry(
-        id: site.id,
-        name: site.name,
-        kind: SourceKind.builtinDrama,
-        enabled: isBuiltinEnabled(site.id),
-      ),
-    for (final module in BuiltinSiteModules.all)
-      if (BuiltinSiteModules.isUninstalled(module.id))
+  List<SourceEntry> builtinEntries() {
+    final listedIds = {for (final site in dramaSites) site.id};
+    return [
+      for (final site in dramaSites)
         SourceEntry(
-          id: module.id,
-          name: module.name,
+          id: site.id,
+          name: site.name,
           kind: SourceKind.builtinDrama,
-          enabled: false,
+          enabled: isBuiltinEnabled(site.id),
         ),
-  ];
+      // 已卸载段遍历随包快照（bundled），不遍历已装表——旧写法遍历
+      // 已装表再判 isUninstalled 恒为空，卸掉的站在站源管理里没行
+      // 可装回。
+      for (final module in BuiltinSiteModules.bundled)
+        if (!listedIds.contains(module.id))
+          SourceEntry(
+            id: module.id,
+            name: module.name,
+            kind: SourceKind.builtinDrama,
+            enabled: BuiltinSiteModules.contains(module.id),
+          ),
+    ];
+  }
 
   SourceEntry? customById(String id) {
     for (final entry in _custom) {
@@ -1864,7 +1984,11 @@ class SourceRegistry {
           final presentIds = {for (final entry in builtEntries) entry.id};
           final stale = [
             for (final id in _deletedSql)
-              if (!presentIds.contains(id)) id,
+              if (!presentIds.contains(id) &&
+                  !BuiltinSiteModules.isUninstalled(
+                    adultSiteIdForUnifiedId(id),
+                  ))
+                id,
           ];
           if (stale.isNotEmpty) {
             _deletedSql = {..._deletedSql}..removeAll(stale);
@@ -1872,6 +1996,9 @@ class SourceRegistry {
         }
         for (final entry in builtEntries) {
           if (_deletedSql.contains(entry.id)) continue;
+          // 已卸载内置模块的平行 sql 行不许对账重建（墓碑 id 形态
+          // 猜不全时靠这一道按归一 id 拦）。
+          if (_isUninstalledBuiltinRow(entry)) continue;
           final old = oldById[entry.id];
           var merged = entry;
           // 分类提取后来补进 extra 的真实分类不因对账丢失。
