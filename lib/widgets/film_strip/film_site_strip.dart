@@ -8,6 +8,7 @@ import '../../services/drama_sites.dart';
 import '../../services/midnight_gate.dart';
 import '../../services/source_registry.dart';
 import 'film_strip_preview.dart';
+import 'hourly_rotation.dart';
 
 /// 影视区胶片带取数（可注入单测）：给站 id + 当前分类 id，
 /// 回排名作品条目（已过滤/截断的原始条目，顺序即排名）。
@@ -79,7 +80,7 @@ Future<List<DramaSiteItem>> loadFilmSiteStripItems(
     final page = await client
         .catalog(target, 1)
         .timeout(const Duration(seconds: 20));
-    final picked = pickFilmStripRankingItems(page.items);
+    final picked = pickFilmStripRankingItems(page.items, limit: 24);
     if (picked.isNotEmpty) return picked;
   } catch (_) {
     // 落兜底。
@@ -88,7 +89,7 @@ Future<List<DramaSiteItem>> loadFilmSiteStripItems(
   final page = await client
       .catalog('all', 1)
       .timeout(const Duration(seconds: 20));
-  return pickFilmStripRankingItems(page.items);
+  return pickFilmStripRankingItems(page.items, limit: 24);
 }
 
 /// 影视区分类胶囊行正上方的排名胶卷带（2026-12-09 用户令）：
@@ -122,15 +123,40 @@ class FilmSiteStrip extends StatefulWidget {
 }
 
 class _FilmSiteStripState extends State<FilmSiteStrip> {
-  List<DramaSiteItem> _items = const [];
+  /// 排名池（顺序即排名，角标 TOP 用池内原名次）。
+  List<DramaSiteItem> _pool = const [];
+
+  /// 本小时显示的一批（每小时轮换，同小时稳定、跨小时换批）。
+  List<(DramaSiteItem, int)> _items = const [];
   bool _loading = true;
   bool _failed = false;
   int _generation = 0;
+  int? _bucket;
+  Timer? _hourTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // 跨小时自动换一批（不重取数，只对排名池重新取样）。
+    _hourTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!mounted || _pool.isEmpty) return;
+      if (_bucket != hourlyBucket(DateTime.now())) {
+        setState(_resample);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _hourTimer?.cancel();
+    super.dispose();
+  }
+
+  void _resample() {
+    _bucket = hourlyBucket(DateTime.now());
+    final ranked = [for (var i = 0; i < _pool.length; i++) (_pool[i], i + 1)];
+    _items = hourlySample(ranked, 8, salt: 'film-strip:${widget.siteId}');
   }
 
   @override
@@ -152,13 +178,15 @@ class _FilmSiteStripState extends State<FilmSiteStrip> {
       final items = await loader(widget.siteId, widget.categoryId);
       if (!mounted || generation != _generation) return;
       setState(() {
-        _items = pickFilmStripRankingItems(items);
+        _pool = pickFilmStripRankingItems(items, limit: 24);
+        _resample();
         _loading = false;
         _failed = _items.isEmpty;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() {
+        _pool = const [];
         _items = const [];
         _loading = false;
         _failed = true;
@@ -204,18 +232,18 @@ class _FilmSiteStripState extends State<FilmSiteStrip> {
         ),
       );
     }
-    final byId = {for (final item in _items) item.id: item};
+    final byId = {for (final (item, _) in _items) item.id: item};
     return FilmStripPreview(
       items: [
-        for (var i = 0; i < _items.length; i++)
+        for (final (item, rank) in _items)
           FilmStripItem(
-            id: _items[i].id,
-            title: _items[i].title,
-            cover: _items[i].cover,
+            id: item.id,
+            title: item.title,
+            cover: item.cover,
             badge:
-                'TOP${i + 1}'
-                '${_items[i].category.isEmpty ? '' : ' · ${_items[i].category}'}',
-            coverHeaders: _items[i].picHeaders,
+                'TOP$rank'
+                '${item.category.isEmpty ? '' : ' · ${item.category}'}',
+            coverHeaders: item.picHeaders,
           ),
       ],
       resolve: (stripItem) async {

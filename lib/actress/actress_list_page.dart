@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/film_strip/film_strip_preview.dart';
+import '../widgets/film_strip/hourly_rotation.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/xp/xp_whos_crawl_window.dart';
 import 'actress_av_style.dart';
@@ -18,7 +19,6 @@ import 'actress_film_library.dart';
 import 'actress_generic_db.dart';
 import 'actress_json_fallback.dart';
 import 'actress_models.dart';
-import 'actress_ranking.dart';
 import 'actress_mytv_bind.dart';
 import 'actress_storage_access.dart';
 import 'all_files_access_prompt.dart';
@@ -196,11 +196,14 @@ class _ActressListPageState extends State<ActressListPage> {
 
   var _persons = <ActressPerson>[];
 
-  /// 胶片带作品（2026-12-08 用户令）：导入库只读取前几位演员的
-  /// 有封面作品，(作品, 所属演员) 成对，点卡进演员详情页内播。
-  /// 未导入数据库整条隐藏（_noLibraryDb 时不加载、不占位）。
-  var _stripWorks = <(ActressPerson, ActressWork?)>[];
+  /// 胶片带作品（12.70 旧形态，2026-12-09 用户令保持不改）：
+  /// 导入库只读有封面作品卡，(作品, 所属演员) 成对，点卡进
+  /// 演员详情页内播。未导入数据库整条隐藏（_noLibraryDb 时
+  /// 不加载、不占位）。显示哪批视频每小时轮换（同小时稳定、
+  /// 跨小时换一批，杀进程重进按当前小时取样一致）。
+  var _stripWorks = <(ActressWork, ActressPerson)>[];
   var _stripLoading = false;
+  int? _stripBucket;
   var _loading = true;
   var _loadingMore = false;
   var _hasMore = true;
@@ -1478,78 +1481,93 @@ class _ActressListPageState extends State<ActressListPage> {
     NvkuEntryCache.clear();
   }
 
-  /// 胶卷带数据（2026-12-09 用户令女优排名轮播卡）：按作品数
-  /// 排名的女优卡（头像+名字+排名+作品数），只读导入库名单
-  /// 排序；每人顺带取一部代表作（头像缺失时封面兜底、预览
-  /// 播放用代表作画面）。未导入/名单空整条隐藏（调用方口径）。
+  /// 胶片带数据（12.70 旧形态作品卡 + 每小时轮换）：从导入库
+  /// 名单前段池里按当前小时取样一批演员，再只读其有封面作品
+  /// （只取分类/标题/封面/播放链接，不写不爬不同步）。同一
+  /// 小时取样稳定，跨小时换一批；加载失败/无作品整条隐藏。
   void _loadStripWorks() {
-    if (_stripLoading || _stripWorks.isNotEmpty || _persons.isEmpty) return;
+    final bucket = hourlyBucket(DateTime.now());
+    if (_stripLoading || _persons.isEmpty) return;
+    if (_stripBucket == bucket && _stripWorks.isNotEmpty) return;
+    if (_stripBucket == bucket && _stripAttemptedBucket == bucket) return;
     _stripLoading = true;
+    _stripAttemptedBucket = bucket;
     unawaited(() async {
       try {
-        final ranked = rankActresses(_persons, limit: 12);
-        final picked = <(ActressPerson, ActressWork?)>[];
-        for (final person in ranked) {
-          ActressWork? representative;
-          try {
-            final works = await _db.worksForPerson(
-              person.localId,
-              offset: 0,
-              limit: 4,
-            );
-            for (final work in works) {
-              if (work.coverUrl.isNotEmpty) {
-                representative = work;
-                break;
-              }
-            }
-            representative ??= works.firstOrNull;
-          } catch (_) {
-            // 代表作读不到不挡排名卡，海报用头像。
+        final pool = [
+          for (final person in _persons.take(240))
+            if (person.localId > 0) person,
+        ];
+        final sampled = hourlySample(pool, 24, salt: 'actress-strip');
+        final picked = <(ActressWork, ActressPerson)>[];
+        for (final person in sampled) {
+          if (picked.length >= 8) break;
+          final works = await _db.worksForPerson(
+            person.localId,
+            offset: 0,
+            limit: 12,
+          );
+          final covered = [
+            for (final work in works)
+              if (work.coverUrl.isNotEmpty) work,
+          ];
+          for (final work in hourlySample(
+            covered,
+            2,
+            salt: 'actress-strip:${person.localId}',
+          )) {
+            if (picked.length >= 8) break;
+            picked.add((work, person));
           }
-          if (person.avatarUrl.isEmpty && representative == null) continue;
-          picked.add((person, representative));
-          if (picked.length >= 12) break;
         }
         if (mounted && picked.isNotEmpty) {
-          setState(() => _stripWorks = picked);
+          setState(() {
+            _stripWorks = picked;
+            _stripBucket = bucket;
+          });
         }
       } catch (_) {
-        // 胶卷带读失败整条隐藏不报错。
+        // 胶片带是锦上添花，读失败整条隐藏不报错。
       } finally {
         _stripLoading = false;
       }
     }());
   }
 
+  int? _stripAttemptedBucket;
+
   Widget _buildFilmStrip() {
+    // 跨小时自动换一批：build 时发现桶变了就重取（同小时稳定）。
+    if (_stripBucket != null && _stripBucket != hourlyBucket(DateTime.now())) {
+      _stripWorks = [];
+      _stripBucket = null;
+    }
     if (_stripWorks.isEmpty) {
       _loadStripWorks();
       return const SizedBox.shrink();
     }
     final byId = {
-      for (final (person, work) in _stripWorks)
-        'person:${person.localId}': (person, work),
+      for (final (work, person) in _stripWorks)
+        '${work.personId}:${work.codeKey}:${work.titleKey}': (work, person),
     };
     return FilmStripPreview(
       items: [
-        for (var i = 0; i < _stripWorks.length; i++)
+        for (final (work, person) in _stripWorks)
           FilmStripItem(
-            id: 'person:${_stripWorks[i].$1.localId}',
-            title: _stripWorks[i].$1.displayName,
-            cover: _stripWorks[i].$1.avatarUrl.isNotEmpty
-                ? _stripWorks[i].$1.avatarUrl
-                : (_stripWorks[i].$2?.coverUrl ?? ''),
-            badge:
-                'TOP${i + 1} · ${actressEffectiveWorks(_stripWorks[i].$1)}部',
+            id: '${work.personId}:${work.codeKey}:${work.titleKey}',
+            title: work.displayTitle,
+            cover: work.coverUrl,
+            badge: work.category.isNotEmpty
+                ? work.category
+                : person.displayName,
           ),
       ],
       resolve: (stripItem) async {
         final entry = byId[stripItem.id];
-        final work = entry?.$2;
-        if (work == null) return null;
-        // 女优卡本身无视频：预览播其代表作（详情页同一条静默
-        // 换线链，预算压到预览口径），解不出保持头像海报。
+        if (entry == null) return null;
+        final (work, _) = entry;
+        // 预览取流走详情页同一条静默换线链，预算压到预览口径：
+        // 解不出保持海报，不弹错。只读口径不变（探活只读）。
         final chain = ActressPlayChain(
           repository: widget.repository,
           store: widget.store,
@@ -1575,7 +1593,7 @@ class _ActressListPageState extends State<ActressListPage> {
       },
       onTap: (stripItem) {
         final entry = byId[stripItem.id];
-        if (entry != null) _openPerson(entry.$1);
+        if (entry != null) _openPerson(entry.$2);
       },
     );
   }

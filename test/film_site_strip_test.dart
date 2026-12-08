@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fqapp/actress/actress_models.dart';
-import 'package:fqapp/actress/actress_ranking.dart';
 import 'package:fqapp/services/drama_site_content.dart';
 import 'package:fqapp/services/drama_sites.dart';
 import 'package:fqapp/services/film_strip_preview_preferences.dart';
 import 'package:fqapp/widgets/film_strip/film_site_strip.dart';
+import 'package:fqapp/widgets/film_strip/hourly_rotation.dart';
 
 DramaSiteItem _item(
   String id, {
@@ -55,16 +54,34 @@ void main() {
     });
   });
 
-  group('女优排名', () {
-    test('按有效作品数降序、只留本地条目', () {
-      final ranked = rankActresses(const [
-        ActressPerson(localId: 1, displayName: '甲', worksCount: 10),
-        ActressPerson(localId: 2, displayName: '乙', rosterWorks: 2636),
-        ActressPerson(localId: 0, displayName: '丙', worksCount: 9999),
-        ActressPerson(localId: 3, displayName: '丁', worksCount: 100),
-      ]);
-      expect(ranked.map((e) => e.displayName), ['乙', '丁', '甲']);
-      expect(actressEffectiveWorks(ranked.first), 2636);
+  group('每小时轮换取样', () {
+    final pool = [for (var i = 0; i < 40; i++) i];
+    final t1 = DateTime(2026, 12, 9, 1, 5);
+    final t2 = DateTime(2026, 12, 9, 1, 55);
+    final t3 = DateTime(2026, 12, 9, 2, 5);
+
+    test('同小时稳定（重进一致）、跨小时换一批', () {
+      final a = hourlySample(pool, 8, now: t1, salt: 'actress-strip');
+      final b = hourlySample(pool, 8, now: t2, salt: 'actress-strip');
+      final c = hourlySample(pool, 8, now: t3, salt: 'actress-strip');
+      expect(a, b);
+      expect(a.length, 8);
+      expect(a.toSet().length, 8);
+      expect(c, isNot(a));
+    });
+
+    test('不同 salt 各换各的批；池不足全取不重复', () {
+      final a = hourlySample(pool, 8, now: t1, salt: 'actress-strip');
+      final b = hourlySample(pool, 8, now: t1, salt: 'film-strip:s1');
+      expect(b, isNot(a));
+      final small = hourlySample(const [1, 2, 3], 8, now: t1);
+      expect(small.toSet(), {1, 2, 3});
+      expect(hourlySample(const <int>[], 8, now: t1), isEmpty);
+    });
+
+    test('小时桶整点为界', () {
+      expect(hourlyBucket(t1), hourlyBucket(t2));
+      expect(hourlyBucket(t3), hourlyBucket(t1) + 1);
     });
   });
 
