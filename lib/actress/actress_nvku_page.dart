@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/actress_drop_service.dart';
+import '../widgets/film_strip/film_strip_preview.dart';
+import '../widgets/film_strip/hourly_rotation.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'actress_adapter_repository.dart';
 import 'actress_adapter_store.dart';
@@ -1716,6 +1718,56 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     );
   }
 
+  /// 首页胶卷带取样缓存：同小时+同作品池头稳定，跨小时换批；
+  /// 翻页追加作品不重洗（池头不变），换分类/刷新池头变了重取。
+  String? _homeStripKey;
+  var _homeStripWorks = <Drama>[];
+
+  Widget _homeFilmStrip() {
+    final pool = nvkuHomeStripPool(_works);
+    if (pool.length < 4) return const SizedBox.shrink();
+    final key =
+        '${hourlyBucket(DateTime.now())}:${pool.first.id}:${pool.length}';
+    if (_homeStripKey != key) {
+      _homeStripKey = key;
+      _homeStripWorks = hourlySample(pool, 8, salt: 'nvku-home-strip');
+    }
+    final byId = {for (final drama in _homeStripWorks) drama.id: drama};
+    return FilmStripPreview(
+      items: [
+        for (final drama in _homeStripWorks)
+          FilmStripItem(
+            id: drama.id,
+            title: drama.title,
+            cover: drama.cover,
+            badge: drama.category,
+          ),
+      ],
+      resolve: (stripItem) async {
+        final drama = byId[stripItem.id];
+        if (drama == null || drama.source == 'mounted') return null;
+        try {
+          final detail = await widget.repository
+              .detail(drama)
+              .timeout(const Duration(seconds: 4));
+          if (detail.episodes.isEmpty) return null;
+          final plan = await widget.repository
+              .resolve(detail.drama, detail.episodes.first)
+              .timeout(const Duration(seconds: 4));
+          return plan.url.isEmpty
+              ? null
+              : FilmStripSource(plan.url, keyHex: plan.decryptionKey);
+        } catch (_) {
+          return null;
+        }
+      },
+      onTap: (stripItem) {
+        final drama = byId[stripItem.id];
+        if (drama != null) unawaited(_play(drama));
+      },
+    );
+  }
+
   Widget _homeTab() {
     final cats = _allCategories();
     return RefreshIndicator(
@@ -1727,6 +1779,12 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
         children: [
           // 快捷入口行已提升到页面级常驻（见 build），这里不再重复。
+          // 首页影片胶卷带（2026-12-09 用户令）：分类胶囊正上方，
+          // 照影视区形态——竖版作品卡+标题+角标+圆点，从右到左
+          // 滚动、可见卡静音预览播放，点卡进详情页内播。数据取
+          // 首页作品池（导入库合并流）每小时轮换一批；搜索/下钻
+          // 态不摆，未导入/无作品整条隐藏只给下方空态。
+          if (_query.isEmpty && _drillId == null) _homeFilmStrip(),
           // 首页只有分类胶囊 + 作品（「标签」维度已于
           // 2026-11-29 整维撤除，入口与筛选面都不留）。
           // 2026-11-22 用户令「分类不是卡片」：分类改成一条横向胶囊
@@ -2209,3 +2267,10 @@ class _ActressAvatarCarouselState extends State<_ActressAvatarCarousel>
     );
   }
 }
+
+/// 首页胶卷带作品池（纯函数，可单测）：首页作品流前段里
+/// 有封面、非文件夹的作品；取样轮换走 hourlySample。
+List<Drama> nvkuHomeStripPool(List<Drama> works) => [
+  for (final drama in works.take(60))
+    if (!drama.isFolder && drama.cover.isNotEmpty) drama,
+];
