@@ -39,6 +39,7 @@ import '../widgets/home/home_moyi_style.dart';
 import '../widgets/site_grid_dialog.dart';
 import '../widgets/home/home_cell_blocks.dart';
 import '../widgets/app_update_prompt.dart';
+import '../widgets/film_strip/film_strip_preview.dart';
 import '../widgets/home/home_cell_renderers.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
@@ -1083,6 +1084,14 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '短剧')
                               _dramaCategoryStrip(),
+                            // 胶片轮播带（2026-12-08 用户令）：影视区分类
+                            // 导航行正上方，从右到左滚动、可见卡静音
+                            // 预览播放。数据 = 当前站首页推荐前 8 张
+                            // 有封面的 engine 卡；无数据整条隐藏。
+                            if (state.tabIndex >= 0 &&
+                                state.tabIndex < homeCategories.length &&
+                                homeCategories[state.tabIndex].label == '影视')
+                              _filmStripSliver(state),
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '影视')
@@ -1394,6 +1403,53 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 一颗「全部分类 N」弹出四列网格一次摊开——与演员库一级分类弹窗
   /// 同一套口径（用户 2026-12-06 令）。分类少的站维持原样，不硬塞
   /// 一颗多余的按钮。
+  /// 影视区胶片带：当前站推荐流前 8 张有封面的 engine 卡。
+  /// 切站/切分类数据随 state 变，组件内按首卡 id 重置滚动与预览。
+  Widget _filmStripSliver(HomeState state) {
+    final picked = <MediaItem>[
+      for (final item in _visibleItems(state))
+        if (item.cover.trim().isNotEmpty &&
+            item.source.startsWith('engine:'))
+          item,
+    ].take(8).toList();
+    if (picked.isEmpty) return const SliverToBoxAdapter();
+    final byId = {for (final item in picked) item.id: item};
+    return SliverToBoxAdapter(
+      child: FilmStripPreview(
+        items: [
+          for (final item in picked)
+            FilmStripItem(
+              id: item.id,
+              title: item.title,
+              cover: item.cover,
+              badge: item.categoryLabel,
+            ),
+        ],
+        resolve: (stripItem) async {
+          final item = byId[stripItem.id];
+          if (item == null) return null;
+          final siteId = item.source.substring('engine:'.length);
+          final source = await resolveSitePreviewSource(
+            siteId,
+            DramaSiteItem(
+              id: item.seriesId ?? item.id,
+              title: item.title,
+              cover: item.cover,
+              remark: item.ep,
+            ),
+          );
+          return source == null
+              ? null
+              : FilmStripSource(source.url, keyHex: source.keyHex);
+        },
+        onTap: (stripItem) {
+          final item = byId[stripItem.id];
+          if (item != null) _openItem(item);
+        },
+      ),
+    );
+  }
+
   Widget _filmCategoryStrip() {
     final siteId = _filmSiteId;
     if (siteId == null) return const SliverToBoxAdapter();

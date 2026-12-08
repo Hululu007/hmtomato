@@ -144,6 +144,30 @@ Future<DramaPlaySource> mapSitePlaySource(
   DramaPlaySource source,
 ) => _proxyIfNeeded(client, source);
 
+/// 胶片带预览取流：详情 → 第一集 → playerContent，与详情页同一条链
+/// （含 DramaPlaySourceCache 与头信息代理），不另起取流。folder 卡
+/// （女优/分类目录）与无集条目回 null，胶片带保持海报。失败抛错由
+/// 调用方降级，不在这里吞——胶片带要区分「试过失败」不再重试。
+Future<DramaPlaySource?> resolveSitePreviewSource(
+  String siteId,
+  DramaSiteItem item,
+) async {
+  if (isGenericFolderDrillDown(item)) return null;
+  final client = await SourceRegistry.instance.clientFor(siteId);
+  if (client == null) return null;
+  final detail = await client.detail(item.id);
+  if (detail.episodes.isEmpty) return null;
+  final episode = detail.episodes.first;
+  final raw = await DramaPlaySourceCache.instance.resolve(
+    siteId: siteId,
+    seriesId: item.id,
+    videoId: episode.videoId,
+    loader: () => client.playSource(episode),
+  );
+  final source = await _proxyIfNeeded(client, raw);
+  return source.url.isEmpty ? null : source;
+}
+
 /// 内置源品类：`novel` / `comic` / `audio`，非阅读站回 null。
 ///
 /// 自建源按 contentType 判；核心阅读站按 coreReadingKinds 判。影视站、
