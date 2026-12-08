@@ -192,10 +192,8 @@ void main() {
       await tester.pump();
     });
     expect(_counts['/always-fail.png'], 3);
-    expect(find.byIcon(LucideIcons.film), findsOneWidget);
-    // 注意：不能再断言 find.byType(Image) 为空——cached_network_image 4.x
-    // 的 OctoImage 内部始终含一个 Image（占位也经它的 frameBuilder 画），
-    // 占位是否在显示只看胶片图标即可。
+    // 占位照演员库头像口径出标题首字（「重试测试」→「重」）。
+    expect(find.text('重'), findsOneWidget);
     await _drainIdleConnections(tester);
   });
 
@@ -241,7 +239,7 @@ void main() {
     );
     await tester.pump();
     expect(_counts, isEmpty);
-    expect(find.byIcon(LucideIcons.film), findsOneWidget);
+    expect(find.text('空'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
   });
 

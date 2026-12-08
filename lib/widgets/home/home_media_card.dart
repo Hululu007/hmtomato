@@ -125,14 +125,26 @@ class _StoryCoverState extends State<StoryCover> {
 
   @override
   Widget build(BuildContext context) {
+    // 封面为空/加载失败：照演员库头像口径出名字首字占位，不留空白块
+    // （女优 folder 卡站方无照片时靠这个认人）。标题为空才退图标。
+    final title = widget.item.title.trim();
     final fallback = CustomPaint(
       painter: _CoverArtwork(widget.item.kind),
       child: Center(
-        child: Icon(
-          homeKindIcon(widget.item.kind),
-          color: Colors.white.withValues(alpha: 0.32),
-          size: 38,
-        ),
+        child: title.isEmpty
+            ? Icon(
+                homeKindIcon(widget.item.kind),
+                color: Colors.white.withValues(alpha: 0.32),
+                size: 38,
+              )
+            : Text(
+                title.characters.first,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontSize: 44,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
       ),
     );
     if (widget.item.cover.isEmpty) return fallback;

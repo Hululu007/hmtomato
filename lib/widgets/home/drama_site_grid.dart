@@ -715,7 +715,7 @@ class _MixedBannerCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _MixedCover(cover: item.cover),
+              _MixedCover(cover: item.cover, title: item.title),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -793,7 +793,7 @@ class _MixedRowCard extends StatelessWidget {
                 aspectRatio: 3 / 4,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: _MixedCover(cover: item.cover),
+                  child: _MixedCover(cover: item.cover, title: item.title),
                 ),
               ),
             ),
@@ -859,7 +859,7 @@ class _MixedTextRow extends StatelessWidget {
                 child: SizedBox(
                   width: 34,
                   height: 34,
-                  child: _MixedCover(cover: item.cover),
+                  child: _MixedCover(cover: item.cover, title: item.title),
                 ),
               ),
               const SizedBox(width: 10),
@@ -889,21 +889,40 @@ class _MixedTextRow extends StatelessWidget {
   }
 }
 
-/// 混排段的封面:有地址就加载,没有/加载失败退成一块暗色占位,
-/// 卡片形状不塌。
+/// 混排段的封面:有地址就加载,没有/加载失败退成名字首字占位
+/// （照演员库头像口径）,卡片形状不塌、不留空白块。
 class _MixedCover extends StatelessWidget {
-  const _MixedCover({required this.cover});
+  const _MixedCover({required this.cover, this.title = ''});
 
   final String cover;
+  final String title;
+
+  Widget _placeholder() {
+    final name = title.trim();
+    return ColoredBox(
+      color: const Color(0xFF1E2030),
+      child: name.isEmpty
+          ? const SizedBox.expand()
+          : Center(
+              child: Text(
+                name.characters.first,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontSize: 40,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (cover.isEmpty) return const ColoredBox(color: Color(0xFF1E2030));
+    if (cover.isEmpty) return _placeholder();
     return Image.network(
       cover,
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stack) =>
-          const ColoredBox(color: Color(0xFF1E2030)),
+      errorBuilder: (context, error, stack) => _placeholder(),
     );
   }
 }
