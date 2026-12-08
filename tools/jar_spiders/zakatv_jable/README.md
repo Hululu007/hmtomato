@@ -31,3 +31,13 @@ javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d /tmp/jable_selftest \
   src/com/github/catvod/spider/ZakaJable.java selftest/SelfTest.java
 java -cp /tmp/jable_selftest:$ANDROID_JAR SelfTest
 ```
+
+## stub 签名铁律（2026-12-09 真机「分类只有一个」定根）
+
+`stubs/` 签名必须与 jar 真类逐字一致，改前 baksmali 核对。曾把
+`ZakaGate.guard/detail` 写成 `(Spider,String)`（真类是 `(Object,String)`）、
+`ZakaProxy.ok` 写成 `(String,Object)`（真类只有 `(String,String)` 与
+`(String,byte[])`），编译出的描述符真机不存在，homeContent 第一行
+NoSuchMethodError，壳回落只剩一颗「全部」分类（homeVideoContent 无
+guard 所以列表还在），分类/详情/搜索/播放/代理全挂。重编后须把
+classes132.dex 全部 Zaka* 调用描述符与 classes.dex 真类定义逐条对账。
