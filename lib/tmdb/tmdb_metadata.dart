@@ -427,6 +427,11 @@ int? episodeNumberFromTitle(String title) {
       return int.tryParse(ep.group(1)!);
     }
   }
+  // 「播放线路 1-01」「线路2_03」：线路号-集号，取后段集号。
+  final line = RegExp(
+    r'(?:播放)?线路\s*\d+\s*[-_]\s*0*(\d+)',
+  ).firstMatch(text);
+  if (line != null) return int.tryParse(line.group(1)!);
   final pure = RegExp(r'^0*(\d+)$').firstMatch(text);
   if (pure != null) return int.tryParse(pure.group(1)!);
   final leading = RegExp(r'^0*(\d+)\s*(?:[.、:：]\s*|\s+)(?=\S)')

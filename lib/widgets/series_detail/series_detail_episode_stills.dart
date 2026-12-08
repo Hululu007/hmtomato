@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -13,7 +15,8 @@ import 'series_detail_theme.dart';
 ///
 /// 1. 集自带图（海阔条目 `pic`、TVBox 目录 `pic`）：最准，就是这一集的画面；
 /// 2. 刮削到的该集剧照（TMDB 季/集 `still_path`，按集号对齐）；
-/// 3. 本片剧照池 / 封面按集号轮流：源和刮削都不给图时，至少让选集有画面，
+/// 3. 该集视频第一帧（懒截、落盘缓存）：无 TMDB 集图时截真画面；
+/// 4. 本片剧照池 / 封面按集号轮流：截帧完成前/失败时的临时画面，
 ///    而不是一排灰格；同一部剧只有一张封面时，这就是「封面 + 集号角标」。
 ///
 /// 三档都拿不到就返回空串，调用方退回只画集名的旧版式——绝不拿空地址去
@@ -29,6 +32,8 @@ class EpisodeStillResolver {
     this.seriesStills = const <String>[],
     this.seriesCover = '',
     this.tmdbStills = const <int, String>{},
+    this.frameFiles = const <int, String>{},
+    this.captureEnabled = false,
     this.absoluteUrl,
   });
 
@@ -42,6 +47,13 @@ class EpisodeStillResolver {
 
   /// 集下标 → 该集剧照（**绝对**地址）。刮削回来之前是空表。
   final Map<int, String> tmdbStills;
+
+  /// 集下标 → 该集视频第一帧的本地文件路径（无 TMDB 集图时懒截）。
+  final Map<int, String> frameFiles;
+
+  /// 本机可截第一帧：无任何图时也撑起剧照版式等截帧，封面只作
+  /// 截帧完成前的临时画面，不再冒充每集剧照挡住截帧触发。
+  final bool captureEnabled;
 
   /// 相对地址转绝对（详情页传 `ApiClient.absoluteUrl`）。
   final String Function(String raw)? absoluteUrl;
@@ -72,14 +84,30 @@ class EpisodeStillResolver {
     if (own.isNotEmpty) return own;
     final scraped = tmdbStills[index];
     if (scraped != null && scraped.isNotEmpty) return scraped;
+    final frame = frameFiles[index];
+    if (frame != null && frame.isNotEmpty) return frame;
     final images = pool;
     if (images.isEmpty) return '';
     return images[index % images.length];
   }
 
   /// 至少一集有图才值得切剧照版式；一集都没有就保留集名小格。
+  /// 这一集还缺真剧照、值得截第一帧：无自带图、无 TMDB 集图、
+  /// 未截好。封面/剧照池兜底不算真剧照，不挡截帧。
+  bool needsFrame(int index) {
+    if (!captureEnabled || index < 0 || index >= episodes.length) {
+      return false;
+    }
+    if (episodes[index].disabled) return false;
+    if (_abs(episodes[index].pic).isNotEmpty) return false;
+    if ((tmdbStills[index] ?? '').isNotEmpty) return false;
+    if ((frameFiles[index] ?? '').isNotEmpty) return false;
+    return true;
+  }
+
   bool get hasAnyImage {
-    if (tmdbStills.isNotEmpty) return true;
+    if (captureEnabled && episodes.length > 1) return true;
+    if (tmdbStills.isNotEmpty || frameFiles.isNotEmpty) return true;
     if (pool.isNotEmpty) return true;
     return episodes.any((episode) => _abs(episode.pic).isNotEmpty);
   }
@@ -262,6 +290,14 @@ class EpisodeStillTile extends StatelessWidget {
         ),
       );
     }
+    if (imageUrl.startsWith('/') || imageUrl.startsWith('file:')) {
+      return Image.file(
+        File(imageUrl.startsWith('file:') ? Uri.parse(imageUrl).toFilePath() : imageUrl),
+        fit: BoxFit.cover,
+        cacheWidth: 360,
+        errorBuilder: (_, _, _) => ColoredBox(color: palette.soft),
+      );
+    }
     return CachedNetworkImage(
       imageUrl: imageUrl,
       fit: BoxFit.cover,
@@ -290,6 +326,7 @@ class EpisodeStillGrid extends StatelessWidget {
     required this.watched,
     required this.onSelect,
     this.episodeMeta = const {},
+    this.onNeedStill,
   });
 
   /// 要显示的集下标（已按倒序 / 分段排好）。
@@ -299,6 +336,9 @@ class EpisodeStillGrid extends StatelessWidget {
   final Set<int> watched;
   final ValueChanged<int> onSelect;
   final Map<int, TmdbEpisode> episodeMeta;
+
+  /// 瓦片进入可见区且缺真剧照时回调（宿主懒截第一帧）。
+  final ValueChanged<int>? onNeedStill;
 
   static const double _spacing = 12;
 
@@ -317,6 +357,11 @@ class EpisodeStillGrid extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: _spacing),
         itemBuilder: (context, position) {
           final index = order[position];
+          if (onNeedStill != null && resolver.needsFrame(index)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              onNeedStill!(index);
+            });
+          }
           final episode = resolver.episodes[index];
           return SizedBox(
             width: tileWidth,

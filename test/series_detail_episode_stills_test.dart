@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/episode_still_preferences.dart';
 import 'package:fqapp/widgets/series_detail/series_detail_episode_stills.dart';
+import 'package:fqapp/tmdb/tmdb_metadata.dart' show episodeNumberFromTitle;
 import 'package:fqapp/widgets/series_detail/series_detail_episodes.dart';
 
 /// 影视区详情页的选集剧照（照 tvbox-silicon 的 `TMDBEpisodeTile`）：
@@ -282,5 +283,39 @@ void main() {
       find.byKey(const ValueKey('series-episode-still-grid')),
       findsNothing,
     );
+  });
+
+  group('第一帧截帧（12.69）', () {
+    test('TMDB 集图优先于第一帧，第一帧优先于封面池', () {
+      final resolver = EpisodeStillResolver(
+        episodes: [ep(0), ep(1), ep(2)],
+        seriesCover: 'cover.jpg',
+        tmdbStills: const {0: 'https://img/tmdb0.jpg'},
+        frameFiles: const {0: '/tmp/f0.jpg', 1: '/tmp/f1.jpg'},
+        captureEnabled: true,
+      );
+      expect(resolver.urlFor(0), 'https://img/tmdb0.jpg');
+      expect(resolver.urlFor(1), '/tmp/f1.jpg');
+      expect(resolver.urlFor(2), 'cover.jpg');
+    });
+
+    test('只有封面时仍需截帧，封面不冒充真剧照挡触发', () {
+      final resolver = EpisodeStillResolver(
+        episodes: [ep(0), ep(1, pic: 'own.jpg')],
+        seriesCover: 'cover.jpg',
+        tmdbStills: const {},
+        captureEnabled: true,
+      );
+      expect(resolver.urlFor(0), 'cover.jpg');
+      expect(resolver.needsFrame(0), isTrue);
+      expect(resolver.needsFrame(1), isFalse);
+      expect(resolver.hasAnyImage, isTrue);
+    });
+
+    test('播放线路集名解析集号', () {
+      expect(episodeNumberFromTitle('播放线路 1-01'), 1);
+      expect(episodeNumberFromTitle('播放线路 1-08'), 8);
+      expect(episodeNumberFromTitle('线路2_03'), 3);
+    });
   });
 }

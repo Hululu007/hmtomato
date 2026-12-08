@@ -21,8 +21,10 @@ import '../models/playlet_comment.dart';
 import '../models/series_detail.dart'
     show CastMember, SeriesDetail, SeriesRelateBook;
 import '../models/related_series.dart';
+import '../services/episode_frame_capture.dart';
 import '../services/episode_source_cache.dart' show EpisodeSource;
 import '../services/tmdb_detail_fill.dart';
+import '../tmdb/tmdb_config.dart' show TmdbConfig;
 import '../tmdb/tmdb_metadata.dart' show TmdbEpisode;
 import '../widgets/watch_together_entry.dart';
 import '../widgets/player/related_series_sheet.dart';
@@ -298,6 +300,17 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   TmdbDetailFill? _tmdbFill;
   bool _tmdbFillStarted = false;
 
+  /// 未填 TMDB key：选集区给可感知提示，不静默全同封面。
+  bool _tmdbKeyMissing = false;
+
+  /// 集下标 → 第一帧本地文件；无 TMDB 集图时懒截可见集。
+  final Map<int, String> _frameStills = {};
+  final Map<int, DateTime> _frameTriedAt = {};
+  bool _frameCaptureEnabled = false;
+  int _frameStartedThisPage = 0;
+  static const Duration _frameTriedCooldown = Duration(minutes: 1);
+  static const int _framePageCap = 24;
+
   /// 影视区头区演员行匹配结果（番号 → 演员与导演）：站详情回来后按
   /// 番号查三站元数据 + who's 索引（与 CodeMetaSection 同一份匹配，
   /// 见 actress/code_meta_section.dart）。null = 未匹配到或尚未查完，
@@ -382,6 +395,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     unawaited(_loadEpisodes());
     unawaited(_loadComments());
     if (_isFilmSite) unawaited(_loadFilmDetail());
+    unawaited(_probeFrameCapture());
   }
 
   @override
@@ -1381,6 +1395,10 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     onSelect: _isFilmSite ? _playInline : _play,
     stillResolver: _episodeStillResolver,
     episodeMeta: _tmdbEpisodeMeta,
+    onNeedStill: _requestFrameStill,
+    stillHint: _tmdbKeyMissing
+        ? '未填 TMDB key：选集剧照先截每集第一帧，填 key 后出 TMDB 集剧照（网盘刮削设置）'
+        : null,
   );
 
   /// 选集剧照解析器：只在影视区给。
@@ -1394,6 +1412,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       seriesStills: _effectiveStills(),
       seriesCover: _effectiveCover(),
       tmdbStills: _tmdbFill?.episodeStillsFor(_episodeTitles) ?? const {},
+      frameFiles: _frameStills,
+      captureEnabled: _frameCaptureEnabled && widget.contentLoader != null,
       absoluteUrl: ApiClient.instance.absoluteUrl,
     );
   }
@@ -1404,6 +1424,59 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
 
   Map<int, TmdbEpisode> get _tmdbEpisodeMeta =>
       _tmdbFill?.episodeMetaFor(_episodeTitles) ?? const {};
+
+  Future<void> _probeFrameCapture() async {
+    if (!_isFilmSite) return;
+    final ok = await EpisodeFrameCapture.instance.isSupported();
+    if (!mounted || !ok || _frameCaptureEnabled) return;
+    setState(() => _frameCaptureEnabled = true);
+  }
+
+  /// 可见瓦片缺真剧照时排截第一帧：封面兜底不挡触发，截好换真画面。
+  /// 并发闸在 EpisodeFrameCapture（2 路），本页再封顶 24 集防拉流风暴。
+  void _requestFrameStill(int index) {
+    if (!_isFilmSite || !_frameCaptureEnabled || widget.contentLoader == null) {
+      return;
+    }
+    if (_frameStartedThisPage >= _framePageCap) return;
+    if (index < 0 || index >= _episodes.length) return;
+    final resolver = _episodeStillResolver;
+    if (resolver == null || !resolver.needsFrame(index)) return;
+    final triedAt = _frameTriedAt[index];
+    if (triedAt != null &&
+        DateTime.now().difference(triedAt) < _frameTriedCooldown) {
+      return;
+    }
+    _frameTriedAt[index] = DateTime.now();
+    _frameStartedThisPage++;
+    unawaited(_captureFrameStill(index, _episodes[index]));
+  }
+
+  Future<void> _captureFrameStill(int index, Chapter episode) async {
+    final loader = widget.contentLoader;
+    if (loader == null) return;
+    final key = '${widget.shelfSiteId}|${widget.seriesId}|${episode.itemId}';
+    try {
+      final remembered = EpisodeFrameCapture.instance.cachedPath(key);
+      if (remembered != null) {
+        if (mounted) setState(() => _frameStills[index] = remembered);
+        return;
+      }
+      final payload = await loader(episode.itemId, 'video');
+      final source = EpisodeSource.fromResponse(payload);
+      if (source.url.isEmpty && source.originalUrl.isEmpty) return;
+      final path = await EpisodeFrameCapture.instance.capture(
+        key: key,
+        url: source.url,
+        headers: source.headers,
+        originalUrl: source.originalUrl,
+      );
+      if (!mounted || path == null || path.isEmpty) return;
+      setState(() => _frameStills[index] = path);
+    } catch (_) {
+      // 截帧失败保持封面/集号兜底，不挡选集。
+    }
+  }
 
   /// TMDB 详情补全只跑一次。等站详情回来再查，才能拿到年份/地区/
   /// 分类做匹配，并先排除番号与成人内容；站详情失败时仍可按标题查。
@@ -1420,6 +1493,12 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         isAdultTmdbDetailTitle(widget.engineSiteId);
     if (adult) return;
     try {
+      if (widget.tmdbDetailLoader == null) {
+        final config = await TmdbConfig.load();
+        if (!config.configured && mounted) {
+          setState(() => _tmdbKeyMissing = true);
+        }
+      }
       final loader = widget.tmdbDetailLoader;
       final fill = loader != null
           ? await loader()

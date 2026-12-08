@@ -35,6 +35,8 @@ class SeriesDetailEpisodes extends StatefulWidget {
     required this.onSelect,
     this.stillResolver,
     this.episodeMeta = const {},
+    this.onNeedStill,
+    this.stillHint,
   });
 
   /// 一段先展示的格子数（版式稿 4 行 × 6 列）。
@@ -62,6 +64,12 @@ class SeriesDetailEpisodes extends StatefulWidget {
   /// [EpisodeStillResolver]）。为空或一集都取不到图时照旧画集名小格。
   final EpisodeStillResolver? stillResolver;
   final Map<int, TmdbEpisode> episodeMeta;
+
+  /// 可见瓦片缺真剧照时回调集下标（宿主懒截第一帧）。
+  final ValueChanged<int>? onNeedStill;
+
+  /// 剧照降级提示（如未填 TMDB key）：选集区下方小字，不静默全同图。
+  final String? stillHint;
 
   @override
   State<SeriesDetailEpisodes> createState() => _SeriesDetailEpisodesState();
@@ -212,10 +220,20 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
                 watched: widget.watched,
                 onSelect: widget.onSelect,
                 episodeMeta: widget.episodeMeta,
+                onNeedStill: widget.onNeedStill,
               )
             : _grid(palette, order),
         if (!_stillMode && !_expanded && end - start > _collapsed)
           _expandLink(palette, start, end),
+        if (widget.stillHint != null && widget.stillHint!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              widget.stillHint!,
+              key: const ValueKey('series-episode-still-hint'),
+              style: TextStyle(fontSize: 11, color: palette.muted),
+            ),
+          ),
       ],
     );
   }
