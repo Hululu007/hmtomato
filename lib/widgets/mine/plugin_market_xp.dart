@@ -227,7 +227,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       _installed.containsKey(entry.pluginId);
 
   Future<void> _install(MarketPluginEntry entry) async {
-    if (_busyId.isNotEmpty) return;
+    if (_busyId.isNotEmpty || _bulkBusy) return;
     setState(() => _busyId = entry.pluginId);
     final progress = ValueNotifier<double>(0);
     final label = ValueNotifier<String>('准备安装…');
@@ -274,7 +274,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   }
 
   Future<void> _uninstall(MarketPluginEntry entry) async {
-    if (_busyId.isNotEmpty) return;
+    if (_busyId.isNotEmpty || _bulkBusy) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => _XpConfirmDialog(
@@ -1295,6 +1295,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     width: 52,
                     height: 24,
                     fontSize: 11,
+                    // 一键安装正在后台跑：单卡的装/卸先置灰，别两个装包
+                    // 抢同一个解压目录（批量装完立刻恢复）。
+                    enabled: !_bulkBusy,
                     onTap: !supported
                         ? () => _showUnsupported(entry)
                         : installed
