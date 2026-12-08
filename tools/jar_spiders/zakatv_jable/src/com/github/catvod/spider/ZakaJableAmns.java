@@ -405,7 +405,9 @@ public class ZakaJableAmns extends Spider {
                 Pattern.CASE_INSENSITIVE).matcher(ctx);
         String[][] imgAttrs = {
             {"data-src", "120"}, {"data-original", "115"}, {"data-lazy-src", "110"},
-            {"data-lazy", "105"}, {"data-url", "100"}, {"data-image", "95"},
+            {"data-lazy", "105"}, {"data-lazyload", "109"}, {"data-echo", "104"},
+            {"data-avatar", "118"}, {"data-photo", "101"}, {"data-thumb", "102"},
+            {"data-url", "100"}, {"data-image", "95"},
             {"data-bg", "90"}, {"data-background", "90"},
         };
         while (tags.find()) {
@@ -432,7 +434,7 @@ public class ZakaJableAmns extends Spider {
         }
         String unescaped = ctx.replace("\\/", "/");
         Matcher json = Pattern.compile(
-                "https?://[^\\s\"'<>\\\\]+/(?:contents/models|models|avatars?|actress)/[^\\s\"'<>\\\\]+?\\.(?:jpe?g|png|webp)(?:\\?[^\\s\"'<>\\\\]*)?",
+                "https?://[^\\s\"'<>\\\\]+/(?:contents/(?:models|avatars?)|models|avatars?|actress)/[^\\s\"'<>\\\\]+?\\.(?:jpe?g|png|webp)(?:\\?[^\\s\"'<>\\\\]*)?",
                 Pattern.CASE_INSENSITIVE).matcher(unescaped);
         while (json.find()) addPic(cands, json.group(), 82);
         PicCand best = null;
@@ -530,7 +532,7 @@ public class ZakaJableAmns extends Spider {
             String path = hits.get(k)[0];
             String slug = hits.get(k)[1];
             if (slug.length() == 0 || !seen.add(slug.toLowerCase())) continue;
-            if (isLangSlug(slug)) continue;
+            if (isLangSlug(slug) || isJunkSlug(slug)) continue;
             // Card context: from the card container before this href to the
             // next card's container, so a neighbour's photo/name cannot leak.
             int hrefPos = spans.get(k)[0];
@@ -545,7 +547,7 @@ public class ZakaJableAmns extends Spider {
             }
             String ctx = html.substring(start, Math.max(start, end));
             String name = folderName(ctx, slug, hrefPos - start);
-            if (name.length() == 0 || isLangName(name)) continue;
+            if (name.length() == 0 || isLangName(name) || isJunkName(name)) continue;
             String pic = picOf(ctx);
             String remark = "";
             Matcher cm = Pattern.compile("([\\d,]+)\\s*部(?:影片|作品|视频)?").matcher(strip(ctx));
@@ -607,6 +609,25 @@ public class ZakaJableAmns extends Spider {
                 "簡體中文", "한국어", "韩文", "english", "japanese", "chinese", "korean",
                 "language", "languages", "语言", "語言"};
         for (String l : langs) if (l.equalsIgnoreCase(name)) return true;
+        return false;
+    }
+
+    private static boolean isJunkSlug(String slug) {
+        String s = slug == null ? "" : slug.toLowerCase();
+        String[] junk = {"login", "signin", "sign-in", "register", "signup",
+                "sign-up", "logout", "home", "search", "upload", "premium",
+                "vip", "member", "members", "account", "profile"};
+        for (String j : junk) if (j.equals(s)) return true;
+        return false;
+    }
+
+    private static boolean isJunkName(String name) {
+        String[] junk = {"登入", "登录", "登陆", "註冊", "注册", "login",
+                "log in", "sign in", "signin", "register", "sign up",
+                "signup", "登出", "退出", "logout", "首頁", "首页", "home",
+                "搜尋", "搜索", "search", "上傳", "上传", "upload",
+                "會員", "会员", "premium", "vip"};
+        for (String j : junk) if (j.equalsIgnoreCase(name)) return true;
         return false;
     }
 

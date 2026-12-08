@@ -40,12 +40,15 @@ public class SelfTest {
             + "<div class=\"model-box\"><script>{\"avatar\":\"https:\\/\\/cdn.example.com\\/contents\\/models\\/e5.jpg\"}</script>"
             + "<a href=\"/models/actress-e/\"><h6>三上悠亜</h6></a></div>"
             + "<div class=\"model-box\"><a href=\"/models/actress-f/\"><h6>無写真子</h6><span>3 部</span></a></div>"
+            + "<div class=\"model-box\"><a href=\"/models/login/\"><img src=\"https://cdn.example.com/logo-a.png\"></a><h6>登入</h6></div>"
+            + "<div class=\"model-box\"><img data-lazyload=\"https://cdn.example.com/contents/avatars/g6.jpg\">"
+            + "<a href=\"/models/actress-g/\"><h6>橋本ありな</h6></a></div>"
             + "<a href=\"/ja/models/actress-a/\">日本語</a>";
         Method pf = ZakaJableAmns.class.getDeclaredMethod(
                 "parseFolders", String.class, String.class, String.class);
         pf.setAccessible(true);
         JSONArray folders = (JSONArray) pf.invoke(sp, models, "model", "/models/");
-        check("models count 6 (lang filtered)", folders.length() == 6, folders.length());
+        check("models count 7 (lang+login filtered)", folders.length() == 7, folders.length());
         JSONObject a = folders.getJSONObject(0);
         check("name dedupe", "仲間あずみ".equals(a.optString("vod_name")), a.optString("vod_name"));
         check("avatar container data-bg + referer",
@@ -66,6 +69,9 @@ public class SelfTest {
         check("json embed avatar",
                 folders.getJSONObject(4).optString("vod_pic").contains("e5.jpg"),
                 folders.getJSONObject(4).optString("vod_pic"));
+        check("avatar data-lazyload contents/avatars",
+                folders.getJSONObject(6).optString("vod_pic").contains("contents/avatars/g6.jpg"),
+                folders.getJSONObject(6).optString("vod_pic"));
         JSONObject f = folders.getJSONObject(5);
         check("no-photo actress pic_empty + marker",
                 f.optBoolean("pic_empty") && f.optString("vod_remarks").contains("封面空"),

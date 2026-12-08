@@ -104,6 +104,11 @@ class MediaItem {
   /// 优先显示它，空时回落 kind 的 zone 名（影视/短剧）。
   final String categoryLabel;
 
+  /// 女优 folder 卡的女优名（站点女优列表）：封面为空/加载失败时
+  /// 按名走头像候选链补图（导入库同名→JavDB→潮流名册）。空 =
+  /// 普通卡，不补头像。
+  final String actressAvatarName;
+
   MediaItem({
     required this.id,
     required this.title,
@@ -127,6 +132,7 @@ class MediaItem {
     this.source = 'fanqie',
     this.coverHeaders = const {},
     this.categoryLabel = '',
+    this.actressAvatarName = '',
   });
 
   /// Copy with selected fields replaced.
@@ -160,6 +166,7 @@ class MediaItem {
     String? source,
     Map<String, String>? coverHeaders,
     String? categoryLabel,
+    String? actressAvatarName,
   }) => MediaItem(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -183,6 +190,7 @@ class MediaItem {
     source: source ?? this.source,
     coverHeaders: coverHeaders ?? this.coverHeaders,
     categoryLabel: categoryLabel ?? this.categoryLabel,
+    actressAvatarName: actressAvatarName ?? this.actressAvatarName,
   );
 
   factory MediaItem.fromRaw(Map<String, dynamic> item) {
@@ -1559,8 +1567,7 @@ extension MediaItemJson on MediaItem {
     if (followerCount > 0) 'followerCount': followerCount,
     if (categories.isNotEmpty) 'categories': categories,
     if (rankTags.isNotEmpty) 'rankTags': rankTags,
-    if (recTags.isNotEmpty)
-      'recTags': [for (final t in recTags) t.toJson()],
+    if (recTags.isNotEmpty) 'recTags': [for (final t in recTags) t.toJson()],
     if (episodeListText.isNotEmpty) 'episodeListText': episodeListText,
     if (aiGenerated) 'aiGenerated': true,
     // The promotional badge must survive a round-trip; the keys reuse

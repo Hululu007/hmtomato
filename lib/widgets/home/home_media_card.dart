@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
+import '../../actress/actress_avatar.dart' show ActressAvatarImage;
 import '../../models/media_item.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/poster_cache.dart';
@@ -73,10 +74,7 @@ class StoryCover extends StatefulWidget {
     required this.cacheWidth,
     this.alignment = Alignment.center,
     this.fit = BoxFit.cover,
-    this.retryDelays = const [
-      Duration(seconds: 2),
-      Duration(seconds: 6),
-    ],
+    this.retryDelays = const [Duration(seconds: 2), Duration(seconds: 6)],
   });
 
   @override
@@ -147,7 +145,19 @@ class _StoryCoverState extends State<StoryCover> {
               ),
       ),
     );
-    if (widget.item.cover.isEmpty) return fallback;
+    // 女优 folder 卡封面为空：按名走头像候选链（上次成功→JavDB
+    // 同名→潮流同名，成功账/黑名单与演员库共用），全失败才首字
+    // 占位。补图只进缓存账，不写导入库（只读口径）。
+    final avatarName = widget.item.actressAvatarName.trim();
+    Widget avatarFallback() => avatarName.isEmpty
+        ? fallback
+        : ActressAvatarImage(
+            name: avatarName,
+            candidates: const [],
+            placeholder: fallback,
+            fit: widget.fit,
+          );
+    if (widget.item.cover.isEmpty) return avatarFallback();
     // 蜘蛛给的封面形态不止一种：旧壳代理地址（127.0.0.1/proxy?p=）、
     // proxy://do=py 形态（danai 加密图）、http 明文图（系统禁明文直取）、
     // 回环 proxy 不透明形态（蜘蛛写死 9978 端口）。只解 p= 包的
@@ -172,7 +182,8 @@ class _StoryCoverState extends State<StoryCover> {
           ? Duration.zero
           : const Duration(milliseconds: 220),
       placeholder: (_, _) => fallback,
-      errorWidget: (_, _, _) => fallback,
+      // 站方封面死了也按名补头像（女优卡），普通卡仍首字占位。
+      errorWidget: (_, _, _) => avatarFallback(),
       errorListener: _onLoadError,
     );
   }

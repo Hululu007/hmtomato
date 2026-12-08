@@ -54,6 +54,14 @@ class DramaSiteItem {
   /// 映射层整字段丢弃，卡片只能显示通用「影视」。
   final String category;
 
+  /// 女优 folder 卡判定：目录卡 + 分类声明女优（女优/女優/演员/
+  /// actress/model）。这类卡封面为空时壳按标题（女优名）走头像
+  /// 候选链补图，不停在首字占位。
+  bool get isActressFolder =>
+      kind == 'folder' &&
+      RegExp(r'女优|女優|演员|演員|actress|model', caseSensitive: false)
+          .hasMatch(category);
+
   const DramaSiteItem({
     required this.id,
     required this.title,
