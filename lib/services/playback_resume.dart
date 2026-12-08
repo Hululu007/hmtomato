@@ -136,6 +136,33 @@ class PlaybackResume {
     return resumePositionFromEntry(saved);
   }
 
+  /// 书架 / 收藏入口的起播点（2026-12-08：书架保存的视频打开要「马上
+  /// 定位播放」）。
+  ///
+  /// 集号按本地历史认（先认集 id 再认下标），位置只在历史确实停在该集、
+  /// 且没过「看完线」时才给——两者一起交给播放器当初始集与初始位置，
+  /// 原生在 prepare() 之前应用，入页第一帧就在上次看到的地方，不再
+  /// 「先从头放一下、再 seek 回去」。
+  ///
+  /// 历史里认不出集（老记录只有下标、集表换过）就退回 [fallbackIndex]，
+  /// 位置也不套过去（别把别集的秒数安到这一集上）。
+  static ({int index, Duration? position}) shelfEntry({
+    required Map<String, dynamic>? saved,
+    required List<Chapter> episodes,
+    required int fallbackIndex,
+  }) {
+    final index = resumeEpisodeIndex(saved, episodes);
+    if (index == null) return (index: fallbackIndex, position: null);
+    return (
+      index: index,
+      position: resumePositionForEpisode(
+        saved: saved,
+        episodes: episodes,
+        episodeIndex: index,
+      ),
+    );
+  }
+
   /// 单片作品的可续播位置：条目按作品键存、只有一条，集 id 是当次
   /// 线路 id 会变，不做集匹配，只判位置本身。
   static Duration? resumePositionFromEntry(Map<String, dynamic>? saved) {

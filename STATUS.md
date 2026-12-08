@@ -1,3 +1,53 @@
+## 2026.12.66（插件市场一键安装后台化 / 书架视频打开即定位播放）
+
+### 1. 插件市场「一键安装」：后台自动装、装完才弹窗
+（用户令：「更新插件市场一键安装站点 后台运行自动安装 安装完在弹窗，一键安装要一个图标按钮」）
+
+- `plugin_market_xp.dart`：
+  - 页头原来那颗低调的 `download_done` 换成 **⚡ 图标按钮**（key
+    `mine-market-install-all`，带底色描边，tooltip「一键安装站点」）。
+  - 点击后**不再弹确认框、不再弹进度窗**：直接后台串行装当前筛选下所有
+    「可装且未装」的插件；按钮原地变成小转圈 + `已装/总数`
+    （key `mine-market-install-all-progress`），页面照常可用。
+  - 装完弹 **`MarketBulkInstallResultDialog`**：装好几个、新增几个内置站点、
+    没装上的清单（最多列 6 个 + 「等」），有失败时给「重试没装上的」
+    （只在那几项上再跑一遍，不重装已装好的）。
+  - 人在装的过程中离开这一页也照样装完：`_pendingBulkSummary` 存结果，
+    下次进市场 initState 补弹一次，不吞掉。
+  - 单个插件的装/卸流程（带进度窗）保持不变。
+- 测试 `test/market_bulk_install_dialog_test.dart` 3 条（全成功只有「知道了」、
+  有失败列名字且重试 pop(true)、失败清单截断到 6 个）。
+
+### 2. 书架收藏的影视：打开即定位播放
+（用户令：「优化书架保存的视频打开不能马上定位播放」）
+
+根因：书架入口只把「上次打开的集号」（`EngineReadingStore.lastIndex`）带进播放页，
+秒数要等播放页取完流、`prepare()` 完再 seek 一次——点开先从头放一下才跳回原处，
+看着就是没定位。
+
+- `PlaybackResume.shelfEntry`（新，纯函数）：按本地历史（`PlayerHistory`，集 id
+  优先、下标兜底）算出「哪一集 + 第几秒」；历史认不出集就退回调用方给的集号且
+  不套别集的位置；位置过短（<5s）/越界/看完（剩 <5s）一律不续。
+- `drama_site_play.dart`：`openDramaSitePlayback` / `_openDramaSitePlayback` 新增
+  `resumeFromHistory`，只由书架入口（`openEngineShelfItem`、书架旧 `adultdrama:`
+  收藏）传 true；拿到目录后先算起播点，视频分支把 `startIndex` + `startPosition`
+  一起交给 `KernelPlayerPage`——原生在 `prepare()` 前应用，入页第一帧就在上次看到
+  的地方，一次开流就够。详情页手点某集、换源另开一页不传这个开关，不会被历史顶掉。
+- 取流前就用续播集号（`chapters[resumeIndex]`），老条目也不会白取错一集的流。
+- 测试 `test/playback_resume_test.dart` 新增 `shelfEntry` 组 6 条（历史集+秒、
+  集 id 优先、老记录按下标、无历史退调用方集号、看完重播、集表变了退兜底）。
+
+### 3. 验证
+- `flutter analyze lib`：0 error / 0 warning（398 info，全是既有的 material 废弃提示）。
+- 本轮新增 9 条测试全过；`resume_play_memory` / `player_first_frame_history` /
+  `library_shelf` / `series_detail_episode_stills` 回归全过。
+- `playback_guest_regression_test.dart` 8 条失败：git stash 对照基线一样挂
+  （快进步长 10s→5s 后测试仍断言 seek:10），与本次改动无关。
+
+### 4. 出包
+- 本地：`build-local-1266.sh` → arm64 release `2026.12.66+20261266`（签名 CN=Hmtomato）。
+- 云端：tag `v2026.12.66` 走发布页（签名 CN=Hongmeng Tomato，频道鉴权帖第一行）。
+
 ## 2026.12.57（一键检测 / 记忆补齐 / 删导入数据库入口 / 书架再提速）
 
 ### 1. 站源管理删「导入数据库」入口

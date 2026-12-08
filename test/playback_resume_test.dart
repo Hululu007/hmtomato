@@ -167,4 +167,69 @@ void main() {
       expect(progress.updatedAtMs, 1000);
     });
   });
+  // 2026-12-08 用户报「书架保存的视频打开不能马上定位播放」：书架入口现在
+  // 用本地历史直接把「哪一集 + 第几秒」交给播放器当初始位置（prepare 前应用），
+  // 不再先从头起播再 seek。这组用例钉住这个起播点的口径。
+  group('PlaybackResume.shelfEntry', () {
+    test('history episode and second become the shelf start point', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: localSaved(),
+        episodes: episodes(),
+        fallbackIndex: 0,
+      );
+      expect(entry.index, 1);
+      expect(entry.position, const Duration(seconds: 30));
+    });
+
+    test('history episode id wins over the fallback index', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: localSaved(episodeId: '1003', episode: 0, position: 40),
+        episodes: episodes(),
+        fallbackIndex: 0,
+      );
+      expect(entry.index, 2);
+      expect(entry.position, const Duration(seconds: 40));
+    });
+
+    test('legacy record without episode id falls back to its index', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: {'episode': 2, 'position': 75.0, 'duration': 120.0},
+        episodes: episodes(),
+        fallbackIndex: 0,
+      );
+      expect(entry.index, 2);
+      expect(entry.position, const Duration(seconds: 75));
+    });
+
+    test('no history keeps the caller index and starts from zero', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: null,
+        episodes: episodes(),
+        fallbackIndex: 2,
+      );
+      expect(entry.index, 2);
+      expect(entry.position, isNull);
+    });
+
+    test('finished record keeps the episode but restarts it', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: localSaved(position: 118, duration: 120),
+        episodes: episodes(),
+        fallbackIndex: 0,
+      );
+      expect(entry.index, 1);
+      expect(entry.position, isNull);
+    });
+
+    test('episode that no longer exists falls back to the caller index', () {
+      final entry = PlaybackResume.shelfEntry(
+        saved: {'episodeId': 'gone', 'episode': 9, 'position': 30.0},
+        episodes: episodes(),
+        fallbackIndex: 0,
+      );
+      expect(entry.index, 0);
+      expect(entry.position, isNull);
+    });
+  });
+
 }

@@ -30,8 +30,10 @@ import 'hongguo_danmaku.dart';
 import 'hongguo_seasons.dart';
 import 'library_store.dart';
 import 'midnight_gate.dart';
+import 'player_history.dart';
 import 'player_kernel.dart';
 import 'player_preferences.dart';
+import 'playback_resume.dart';
 import 'reader_history.dart';
 import 'episode_source_cache.dart';
 import 'drama_detail_cache.dart';
@@ -493,6 +495,7 @@ Future<void> openEngineShelfItem(
     cover: item.cover,
     startIndex: startIndex,
     preferKind: preferKind,
+    resumeFromHistory: true,
   );
 }
 
@@ -512,6 +515,7 @@ Future<void> openDramaSitePlayback(
   int startIndex = 0,
   SeriesDetail? initialDetail,
   PlayUrlKind? preferKind,
+  bool resumeFromHistory = false,
 }) {
   // 自建源按登记表里的 id 原样用（用户自己起的 id 可能跟内置站只差
   // 一个字母，不能被归一改写成内置站）；只有登记表里已经没有的 id 才
@@ -529,6 +533,7 @@ Future<void> openDramaSitePlayback(
     startIndex: startIndex,
     initialDetail: initialDetail,
     preferKind: preferKind,
+    resumeFromHistory: resumeFromHistory,
   );
 }
 
@@ -542,6 +547,7 @@ Future<void> _openDramaSitePlayback(
   int startIndex = 0,
   SeriesDetail? initialDetail,
   PlayUrlKind? preferKind,
+  bool resumeFromHistory = false,
 }) async {
   // 影视区看片扣费：只对影视区成人站收（短剧站一律不扣，判据与影视区共用
   // 同一份短剧判据）。扣费点在进详情页，每部 20 元宝、不分档；
@@ -795,11 +801,44 @@ Future<void> _openDramaSitePlayback(
       } ??
       (engineReadingKindOf(siteId) == 'audio' ? PlayUrlKind.audio : null);
 
+  // 书架入口的续播点（2026-12-08 用户报「书架保存的视频打开不能马上定位播放」）。
+  //
+  // 以前这里只把「上次打开的集号」带进来，秒数得等播放页取完流、prepare
+  // 完再 seek 一次——点开先从头放一下才跳回原处，看着就是「没定位」。
+  // 现在开页之前就把本地播放历史（集 + 秒）算成起播点，视频分支把它当
+  // startPosition 交给播放器：原生在 prepare() 之前应用，入页第一帧就在
+  // 上次看到的地方，一次开流就够。
+  //
+  // 只对书架 / 续播入口生效（[resumeFromHistory]）：详情页里手点第几集、
+  // 换源另开一页时不能拿历史把用户选的那一集顶掉。
+  var resumeIndex = safeIndex;
+  Duration? resumePosition;
+  final wantResume =
+      resumeFromHistory &&
+      (predictedKind == null || predictedKind == PlayUrlKind.video);
+  if (wantResume) {
+    try {
+      final savedHistory = await PlayerHistory(
+        LibraryStore.instance,
+      ).load(seriesId);
+      final entry = PlaybackResume.shelfEntry(
+        saved: savedHistory,
+        episodes: chapters,
+        fallbackIndex: resumeIndex,
+      );
+      resumeIndex = entry.index;
+      resumePosition = entry.position;
+    } catch (_) {
+      // 历史读不出来就按调用方给的集号起播，绝不因此打不开。
+    }
+    if (!context.mounted) return;
+  }
+
   DramaPlaySource? first;
   PlayUrlKind? firstKind;
   if (predictedKind == null) {
     try {
-      final resolvedFirst = await resolveAdapted(chapters[safeIndex]);
+      final resolvedFirst = await resolveAdapted(chapters[resumeIndex]);
       first = resolvedFirst.source;
       firstKind = resolvedFirst.kind;
     } catch (error) {
@@ -1006,7 +1045,9 @@ Future<void> _openDramaSitePlayback(
             title: title,
             cover: cover,
             eps: chapters,
-            startIndex: safeIndex,
+            startIndex: resumeIndex,
+            // 起播点直接进内核（prepare 前应用）：不先播一下再 seek。
+            startPosition: resumePosition,
             shortSeries: true,
             forceKernel: forcedKernel,
             onAddToShelf: () => addToShelf(kind: shelfKind('video')),
@@ -1564,6 +1605,9 @@ Future<bool> openOrphanedVideoShelfItem(
           seriesId: seriesId,
           title: item.title,
           cover: item.cover,
+          // 书架旧收藏（adultdrama: 前缀）也算书架入口：照样按本地历史
+          // 直接定位到上次那一集那一秒。
+          resumeFromHistory: true,
         );
         return true;
       }

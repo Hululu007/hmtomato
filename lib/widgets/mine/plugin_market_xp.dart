@@ -120,11 +120,31 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   int _pageSize = 24;
   static const int _pageStep = 24;
 
+  // ===== 一键安装（2026-12-08 用户令：后台自动装、装完再弹窗）=====
+  /// 后台批量安装正在跑。
+  bool _bulkBusy = false;
+  /// 本轮要装的个数 / 已处理个数。
+  int _bulkTotal = 0;
+  int _bulkDone = 0;
+  /// 当前正在装的插件名（页头按钮旁的小字用）。
+  String _bulkLabel = '';
+  /// 本轮装失败的条目：结果窗里「重试没装上的」还用得上。
+  List<MarketPluginEntry> _bulkFailedEntries = const <MarketPluginEntry>[];
+  /// 上一次一键安装的结果。页面被关掉也不丢，下次进市场先弹一次。
+  static MarketBulkInstallSummary? _pendingBulkSummary;
+
   @override
   void initState() {
     super.initState();
     unawaited(_load());
     unawaited(_core.refreshState());
+    // 后台装完时人已经离开这一页：结果留到下次进来再弹，不吞掉。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = _pendingBulkSummary;
+      if (pending == null || !mounted) return;
+      _pendingBulkSummary = null;
+      unawaited(_showBulkSummary(pending));
+    });
   }
 
   @override
@@ -278,9 +298,14 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   /// 一键安装：把当前筛选下所有「可装且未装」的插件串行装完。
   ///
   /// 串行是刻意的——每个包都要解压落盘、再把里面的站点注册进站点列表，
-  /// 并发装会抢同一个解压目录；一次一个，进度条也说得清是第几个。
+  /// 并发装会抢同一个解压目录；一次一个，进度也说得清是第几个。
+  ///
+  /// 2026-12-08 用户令「后台运行自动安装，安装完再弹窗」：点一下就不再管，
+  /// 不弹确认框、不弹进度窗，页头那颗图标按钮原地显示 `已装/总数`；
+  /// 装完才弹一张结果窗（成功数 / 新增站点 / 没装上的清单，可一键重试）。
+  /// 离开这一页也照样装完——结果存到 [_pendingBulkSummary]，下次进来补弹。
   Future<void> _installAll() async {
-    if (_busyId.isNotEmpty) return;
+    if (_busyId.isNotEmpty || _bulkBusy) return;
     final targets = _visible
         .where((entry) => entry.installable && !_isInstalled(entry))
         .toList(growable: false);
@@ -293,78 +318,85 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       );
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => _XpConfirmDialog(
-        title: '全部安装',
-        message: '将安装「$_category」下 ${targets.length} 个插件，'
-            '装完这些插件带的站点会直接出现在站点列表里。',
-        confirmText: '开始安装',
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    await _runBulkInstall(targets, reset: true);
+  }
 
-    setState(() => _busyId = 'all');
-    final progress = ValueNotifier<double>(0);
-    final label = ValueNotifier<String>('准备安装…');
-    var dialogOpen = true;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => XpInstallProgressDialog(
-          title: '正在安装 ${targets.length} 个插件',
-          progress: progress,
-          label: label,
-        ),
-      ).then((_) => dialogOpen = false),
-    );
-
+  /// 批量安装本体：界面只更新页头进度，不占屏、不拦操作。
+  ///
+  /// [reset] 为 true 时清空上一轮计数（新的一键安装）；
+  /// 为 false 时是结果窗里的「重试没装上的」，只在这几个条目上再跑一遍。
+  Future<void> _runBulkInstall(
+    List<MarketPluginEntry> targets, {
+    required bool reset,
+  }) async {
+    if (_bulkBusy || targets.isEmpty) return;
+    if (mounted) {
+      setState(() {
+        _bulkBusy = true;
+        _bulkTotal = targets.length;
+        _bulkDone = 0;
+        if (reset) {
+          _bulkFailedEntries = const <MarketPluginEntry>[];
+        }
+        _bulkLabel = '准备安装…';
+      });
+    }
     var ok = 0;
-    final failed = <String>[];
+    var addedSiteCount = 0;
+    final failed = <MarketPluginEntry>[];
     for (var i = 0; i < targets.length; i++) {
-      if (!mounted) break;
       final entry = targets[i];
-      label.value = '第 ${i + 1}/${targets.length} 个：${entry.name}';
+      if (mounted) {
+        setState(() => _bulkLabel = entry.name);
+      }
       MarketInstallOutcome outcome;
       try {
-        outcome = await _store.install(
-          entry,
-          onProgress: (value, text) {
-            progress.value = (i + value) / targets.length;
-            label.value = '第 ${i + 1}/${targets.length} 个：${entry.name} · $text';
-          },
-        );
+        // 不接 onProgress：后台装，界面只显示「第几个 / 共几个」。
+        outcome = await _store.install(entry);
       } catch (error) {
         outcome = MarketInstallOutcome(ok: false, message: '$error');
       }
       if (outcome.ok) {
         ok++;
+        addedSiteCount += outcome.addedSites;
       } else {
-        failed.add(entry.name);
+        failed.add(entry);
       }
-      progress.value = (i + 1) / targets.length;
+      if (mounted) setState(() => _bulkDone = i + 1);
     }
-    label.value = failed.isEmpty ? '全部装好了：$ok 个' : '装好 $ok 个，${failed.length} 个没装上';
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (dialogOpen && mounted) Navigator.of(context, rootNavigator: true).pop();
-    progress.dispose();
-    label.dispose();
-    if (!mounted) return;
-    setState(() => _busyId = '');
+    final summary = MarketBulkInstallSummary(
+      ok: ok,
+      failed: [for (final entry in failed) entry.name],
+      addedSites: addedSiteCount,
+    );
+    if (!mounted) {
+      _pendingBulkSummary = summary;
+      _bulkBusy = false;
+      _bulkFailedEntries = failed;
+      _bulkDone = targets.length;
+      return;
+    }
+    setState(() {
+      _bulkBusy = false;
+      _bulkFailedEntries = failed;
+      _bulkLabel = '';
+    });
     await _load();
     if (!mounted) return;
-    final head = failed.take(3).join('、');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failed.isEmpty
-              ? '全部安装完成：$ok 个'
-              : '装好 $ok 个；没装上：$head${failed.length > 3 ? ' 等' : ''}',
-        ),
-        duration: const Duration(seconds: 3),
-      ),
+    await _showBulkSummary(summary);
+  }
+
+  /// 结果窗：装完才出，关掉就结束；有失败时可原地再跑一遍。
+  Future<void> _showBulkSummary(MarketBulkInstallSummary summary) async {
+    if (!mounted) return;
+    final retry = await showDialog<bool>(
+      context: context,
+      builder: (_) => MarketBulkInstallResultDialog(summary: summary),
     );
+    if (retry != true || !mounted) return;
+    final targets = _bulkFailedEntries;
+    if (targets.isEmpty) return;
+    await _runBulkInstall(targets, reset: false);
   }
 
   @override
@@ -896,6 +928,68 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       );
   }
 
+  /// 一键安装的图标按钮（2026-12-08 用户令）。
+  ///
+  /// 以前是 Header 里一颗低调的 download_done 图标、点了先弹确认框再弹
+  /// 进度窗，装的时候还挡着页面。现在：⚡ 图标按钮带底色描边、一眼能认；
+  /// 点一下直接在后台开装，按钮原地变成「已装/总数」的小转圈，不弹窗、
+  /// 不拦操作；装完才弹结果窗。
+  Widget _installAllButton() {
+    final busy = _bulkBusy;
+    final disabled = _loading || _busyId.isNotEmpty || busy;
+    return Tooltip(
+      message: busy ? '后台安装中：$_bulkLabel' : '一键安装站点（后台自动装完再提示）',
+      child: InkWell(
+        key: const Key('mine-market-install-all'),
+        borderRadius: BorderRadius.circular(9),
+        onTap: disabled ? null : () => unawaited(_installAll()),
+        child: Container(
+          height: 26,
+          padding: EdgeInsets.symmetric(horizontal: busy ? 6 : 7),
+          decoration: BoxDecoration(
+            color: busy
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFF7C5CFF).withValues(alpha: 0.24),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: busy
+                  ? Colors.white.withValues(alpha: 0.16)
+                  : const Color(0xFF9C86FF).withValues(alpha: 0.55),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.6,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                  ),
+                )
+              else
+                Icon(
+                  Icons.bolt,
+                  size: 15,
+                  color: disabled ? Colors.white38 : const Color(0xFFC7B8FF),
+                ),
+              if (busy) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '$_bulkDone/$_bulkTotal',
+                  key: const Key('mine-market-install-all-progress'),
+                  style: const TextStyle(fontSize: 10.5, color: Colors.white70),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _header(int installedCount) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 6, 2),
@@ -939,16 +1033,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             onPressed: _openSearch,
             icon: const Icon(Icons.search, size: 18, color: Colors.white70),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            padding: EdgeInsets.zero,
-            tooltip: '全部安装',
-            onPressed: _loading || _busyId.isNotEmpty
-                ? null
-                : () => unawaited(_installAll()),
-            icon: const Icon(Icons.download_done, size: 18, color: Colors.white70),
-          ),
+          _installAllButton(),
           IconButton(
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -1437,6 +1522,125 @@ class _XpInputDialog extends StatelessWidget {
                     label: confirmText,
                     width: 84,
                     onTap: () => Navigator.of(context).pop(controller.text),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 一键安装的结果（2026-12-08 用户令「安装完再弹窗」）。
+class MarketBulkInstallSummary {
+  const MarketBulkInstallSummary({
+    required this.ok,
+    required this.failed,
+    this.addedSites = 0,
+  });
+
+  final int ok;
+  final List<String> failed;
+  final int addedSites;
+}
+
+/// 一键安装装完之后的结果窗：不挡装的过程，只在结束时说清结果。
+///
+/// 有失败项时给一颗「重试没装上的」，点了原地再跑一遍那几项；
+/// 全部成功就只剩「知道了」。样式与其他 XP 弹窗同一套（[XpWindowFrame]）。
+class MarketBulkInstallResultDialog extends StatelessWidget {
+  const MarketBulkInstallResultDialog({required this.summary});
+
+  final MarketBulkInstallSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = summary.failed;
+    final allOk = failed.isEmpty;
+    final lines = <String>[
+      '装好 ${summary.ok} 个插件',
+      if (summary.addedSites > 0) '新增 ${summary.addedSites} 个内置站点',
+      if (!allOk) '没装上 ${failed.length} 个',
+    ];
+    return XpDialogHost(
+      child: XpWindowFrame(
+        maxWidth: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            XpTitleBar(title: allOk ? '安装完成' : '安装完成（有失败）'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: CustomPaint(painter: XpFileIconPainter()),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final line in lines)
+                          Text(
+                            line,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF1B1B18),
+                            ),
+                          ),
+                        if (allOk) ...[
+                          const SizedBox(height: 6),
+                          const Text(
+                            '站点已经在站点列表里了，去影视区看看。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF5A564A),
+                            ),
+                          ),
+                        ],
+                        if (!allOk) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '没装上的：${failed.take(6).join('、')}'
+                            '${failed.length > 6 ? ' 等' : ''}',
+                            key: const Key('mine-market-install-all-failed'),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF5A564A),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (!allOk) ...[
+                    XpSilverButton(
+                      label: '重试没装上的',
+                      width: 118,
+                      onTap: () => Navigator.of(context).pop(true),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  XpSilverButton(
+                    label: '知道了',
+                    width: 84,
+                    onTap: () => Navigator.of(context).pop(false),
                   ),
                 ],
               ),
