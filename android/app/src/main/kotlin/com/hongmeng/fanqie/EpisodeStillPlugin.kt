@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
  * - HLS/MP4 由系统解复用支持，个别加密源或需要特殊头的源可能取不到，
  *   那种就保持集号格。
  */
-class EpisodeStillPlugin : FlutterPlugin, MethodCallHandler {
+class EpisodeStillPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var channel: MethodChannel? = null
     private var executor: java.util.concurrent.ExecutorService? = null
     private val main = Handler(Looper.getMainLooper())
