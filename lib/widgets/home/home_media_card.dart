@@ -366,7 +366,9 @@ class HomeMediaCard extends StatelessWidget {
           item.recTags.isEmpty &&
           score == null &&
           item.kind != 'book')
-        homeKindLabel(item.kind),
+        item.categoryLabel.isNotEmpty
+            ? item.categoryLabel
+            : homeKindLabel(item.kind),
     ].join(' · ');
   }
 }

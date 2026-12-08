@@ -722,6 +722,47 @@ bool _haikuoIsDeclaredClassNav(
   return false;
 }
 
+/// 条目的 folder/分类元信息：目录卡认 `kind=folder` / `vod_tag=folder`
+/// / `extra.kind=folder`，下钻 id 认 `folder_id`/`drill_id`/
+/// `extra.folderId`/`extra.drillId`，缺失回落条目 url 本身（@rule
+/// 子页地址即下钻址）。真实分类优先级与 TVBox 路一致：
+/// `type_name` > `category` > `vod_class`（extra 内同名键兜底）。
+({String kind, String folderId, String category}) _haikuoItemFolderMeta(
+  Map raw,
+  String url,
+) {
+  final extra = raw['extra'];
+  final extraMap = extra is Map ? extra : const {};
+  String pick(List<Object?> values) {
+    for (final v in values) {
+      final s = '${v ?? ''}'.trim();
+      if (s.isNotEmpty) return s;
+    }
+    return '';
+  }
+
+  final rawKind = pick([raw['kind'], raw['vod_tag'], extraMap['kind']]);
+  final kind = rawKind == 'folder' ? 'folder' : '';
+  var folderId = pick([
+    raw['folder_id'],
+    raw['drill_id'],
+    raw['folderId'],
+    extraMap['folderId'],
+    extraMap['folder_id'],
+    extraMap['drillId'],
+  ]);
+  if (folderId.isEmpty && kind == 'folder') folderId = url;
+  final category = pick([
+    raw['type_name'],
+    raw['category'],
+    raw['vod_class'],
+    extraMap['type_name'],
+    extraMap['category'],
+    extraMap['vod_class'],
+  ]);
+  return (kind: kind, folderId: folderId, category: category);
+}
+
 /// 列表条目 → 壳卡片。纯 UI 行（标题行/分割/输入框等）与站内
 /// 导航模板（hiker://empty 分段址）不进网格；@rule= 子页条目
 /// 保留（点开走 detail 的子页脚本路）。已声明分类的同名导航项
@@ -816,6 +857,7 @@ List<DramaSiteItem> haikuoMapCatalogItems(
     }
     final id = '${fromSearch ? '\u0002' : ''}$url';
     if (!seen.add(id)) continue;
+    final meta = _haikuoItemFolderMeta(raw, url);
     items.add(
       DramaSiteItem(
         id: id,
@@ -824,6 +866,9 @@ List<DramaSiteItem> haikuoMapCatalogItems(
         remark: haikuoItemDesc(raw),
         colType: col,
         picHeaders: haikuoItemPicHeaders(raw),
+        kind: meta.kind,
+        folderId: meta.folderId,
+        category: meta.category,
       ),
     );
   }
@@ -918,6 +963,9 @@ DramaSiteDetail haikuoMapDetailItems(
               remark: haikuoItemDesc(item),
               colType: col,
               picHeaders: haikuoItemPicHeaders(item),
+              kind: _haikuoItemFolderMeta(item, url).kind,
+              folderId: _haikuoItemFolderMeta(item, url).folderId,
+              category: _haikuoItemFolderMeta(item, url).category,
             ),
           );
         }
@@ -1396,6 +1444,43 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   /// 带筛选的列表：每次选择都把筛选值回灌进规则请求——分段序
   /// MY_URL（##分类##页##排序##地区##年份）、fyarea/fyyear/
   /// fysort 全局与模板代入三路同源（haikuoCatalogUrl＋组装脚本）。
+  /// folder 下钻的 @rule 子页：folderId 是条目自带的 @rule 地址，
+  /// 求值结果按目录网格映射，而不是进 detail 把作品列表误当单片
+  /// 选集（点女优卡「暂无剧集」根因）。分页占位 fypage 在此替换。
+  Future<DramaSiteCatalogPage> _catalogRuleSubpage(
+    String categoryId,
+    int page,
+  ) async {
+    final ruleIdx = categoryId.indexOf('@rule=');
+    final base = categoryId.substring(0, ruleIdx).replaceAll('fypage', '$page');
+    var code = categoryId.substring(ruleIdx + '@rule='.length);
+    if (code.startsWith('.js:')) code = code.substring(4);
+    if (code.startsWith('js:')) code = code.substring(3);
+    code = code.replaceAll('＆', '&');
+    final looksJs =
+        haikuoIsJsScript(code) ||
+        code.contains('function') ||
+        code.contains('=>') ||
+        code.contains('return') ||
+        RegExp(r'\$\.\w+\s*\(').hasMatch(code);
+    final script = code.contains('&&') && !looksJs
+        ? '__hkRunDeclarative(${jsonEncode(code)}, "catalog")'
+        : code;
+    final envelope = await _runScript(
+      script: script,
+      myUrl: base,
+      page: page,
+      cls: '',
+      timeoutMs: 45000,
+    );
+    final items = haikuoMapCatalogItems(
+      _itemsOf(envelope),
+      fromSearch: false,
+      declaredClasses: rule.classes,
+    );
+    return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
+  }
+
   Future<DramaSiteCatalogPage> catalogFiltered(
     String categoryId,
     int page,
@@ -1403,6 +1488,9 @@ class HaikuoSiteContentClient extends DramaSiteContentClient {
   ) async {
     if (rule.isHghubx) {
       return const DramaSiteCatalogPage(items: [], hasMore: false);
+    }
+    if (categoryId.contains('@rule=')) {
+      return _catalogRuleSubpage(categoryId, page);
     }
     // 顶部多 tab 的小程序页：`page:<path>` 直接跑那一页自己的脚本，
     // 不套分类取数（那一页有自己的 myUrl 与 exports 方法）。

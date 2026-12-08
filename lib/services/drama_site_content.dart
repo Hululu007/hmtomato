@@ -41,6 +41,19 @@ class DramaSiteItem {
   /// 不带额外头，与历史行为一致。
   final Map<String, String> picHeaders;
 
+  /// 条目类型：空为普通视频卡；`folder` 为目录卡（女优、分类、标签
+  /// 等），点击应以 [folderId] 再次请求 catalog 出作品网格，不能把
+  /// 目录页当单片详情（真机证据：点女优卡进详情「暂无剧集」+ folder
+  /// 标签）。py/Java 的 `vod_tag`/`kind=folder` 与海阔
+  /// `extra.kind=folder` 都归一到这里。
+  final String kind;
+  final String folderId;
+
+  /// 蜘蛛/规则给这一条声明的真实分类名（最新更新/热门/女优等）。
+  /// 网格卡标签优先显示它，缺失才回落 zone 名（影视/短剧）；以前
+  /// 映射层整字段丢弃，卡片只能显示通用「影视」。
+  final String category;
+
   const DramaSiteItem({
     required this.id,
     required this.title,
@@ -48,7 +61,19 @@ class DramaSiteItem {
     this.remark = '',
     this.colType = '',
     this.picHeaders = const {},
+    this.kind = '',
+    this.folderId = '',
+    this.category = '',
   });
+
+  bool get isFolder => kind == 'folder';
+  String get drillId => folderId.isNotEmpty ? folderId : id;
+
+  /// [category] 的 TVBox 叫法别名，蜘蛛侧字段名对照用。
+  String get typeName => category;
+
+  /// [picHeaders] 别名：与 MediaItem.coverHeaders 同名，透传时不混淆。
+  Map<String, String> get coverHeaders => picHeaders;
 }
 
 class DramaSiteEpisode {
@@ -154,6 +179,38 @@ abstract class DramaSiteContentClient {
   /// 全局搜索：各站按自家搜索接口实现，未实现的站返回空，
   /// 搜索页只展示有结果的站，不把未实现当成失败。
   Future<List<DramaSiteItem>> search(String query) async => const [];
+}
+
+/// 通用 folder 下钻客户端：把原站客户端钉在某个目录条目上。
+/// 分类表只有这一目录本身，catalog 以 folderId 回原站取作品网格；
+/// 作品点开后的 detail/play/search 仍走原站。女优卡因此先出作品
+/// 网格、再进作品详情；海阔 @rule 子页则由海阔客户端在
+/// catalog(folderId) 内求值成同一网格。
+class FolderDrillContentClient extends DramaSiteContentClient {
+  FolderDrillContentClient(this.delegate, this.rootId, this.rootName);
+
+  final DramaSiteContentClient delegate;
+  final String rootId;
+  final String rootName;
+
+  @override
+  Future<List<DramaSiteCategory>> categories() async => [
+    DramaSiteCategory(rootId, rootName),
+  ];
+
+  @override
+  Future<DramaSiteCatalogPage> catalog(String categoryId, int page) =>
+      delegate.catalog(categoryId.isEmpty ? rootId : categoryId, page);
+
+  @override
+  Future<DramaSiteDetail> detail(String seriesId) => delegate.detail(seriesId);
+
+  @override
+  Future<DramaPlaySource> playSource(DramaSiteEpisode episode) =>
+      delegate.playSource(episode);
+
+  @override
+  Future<List<DramaSiteItem>> search(String query) => delegate.search(query);
 }
 
 /// 按名在站分类表里找分类 id：先精确匹配 `name` / `displayName`，

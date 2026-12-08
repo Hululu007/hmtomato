@@ -498,6 +498,8 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                   badge: '',
                   ep: item.remark,
                   kind: _cardKind,
+                  coverHeaders: item.picHeaders,
+                  categoryLabel: item.category,
                 ),
                 coverWidth: cardWidth,
                 onTap: () => openDramaSiteItem(context, widget.siteId, item),
@@ -639,6 +641,8 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                       badge: '',
                       ep: item.remark,
                       kind: _cardKind,
+                      coverHeaders: item.picHeaders,
+                      categoryLabel: item.category,
                     ),
                     coverWidth: width,
                     onTap: () =>

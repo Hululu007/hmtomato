@@ -100,6 +100,10 @@ class MediaItem {
   /// 977 条规则靠它才拿得到图）。空表 = 不带额外头。
   final Map<String, String> coverHeaders;
 
+  /// 蜘蛛/规则声明的真实分类名（最新更新/热门/女优等）。卡片标签
+  /// 优先显示它，空时回落 kind 的 zone 名（影视/短剧）。
+  final String categoryLabel;
+
   MediaItem({
     required this.id,
     required this.title,
@@ -122,6 +126,7 @@ class MediaItem {
     this.aiGenerated = false,
     this.source = 'fanqie',
     this.coverHeaders = const {},
+    this.categoryLabel = '',
   });
 
   /// Copy with selected fields replaced.
@@ -154,6 +159,7 @@ class MediaItem {
     bool? aiGenerated,
     String? source,
     Map<String, String>? coverHeaders,
+    String? categoryLabel,
   }) => MediaItem(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -176,6 +182,7 @@ class MediaItem {
     aiGenerated: aiGenerated ?? this.aiGenerated,
     source: source ?? this.source,
     coverHeaders: coverHeaders ?? this.coverHeaders,
+    categoryLabel: categoryLabel ?? this.categoryLabel,
   );
 
   factory MediaItem.fromRaw(Map<String, dynamic> item) {

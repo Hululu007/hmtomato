@@ -10,6 +10,7 @@ import 'js_bridge.dart';
 import 'js_catvod_runtime.dart';
 import 'js_spider_package.dart';
 import 'py_bridge.dart';
+import 'shell_proxy_url.dart';
 
 String _text(Object? value) => '${value ?? ''}'.trim();
 
@@ -40,16 +41,46 @@ List<DramaSiteCategory> parseTvboxCategories(Map<String, dynamic> home) {
   return categories;
 }
 
+/// TVBox/py/Java 列表项映射。分类标签字段优先级：
+/// `type_name` > `category` > `vod_class` > `vod_type_name`/`typeName`
+/// （蜘蛛写任一即可，推荐写 `type_name`，与 class 表同名）。
+/// folder 目录卡认 `kind=folder` 或 `vod_tag=folder`，下钻 id 认
+/// `folder_id`/`drill_id`/`folderId`，缺失回落 vod_id 本身。
+/// 封面老式头后缀（`@Referer=` 等）拆进 picHeaders、地址剥干净，
+/// 不再把后缀原样当 URL 请求（女优封面大面积占位根因之一）。
 List<DramaSiteItem> parseTvboxItems(Map<String, dynamic> json) {
-  return [
-    for (final row in _rows(json['list']))
+  final items = <DramaSiteItem>[];
+  for (final row in _rows(json['list'])) {
+    final id = _text(row['vod_id']);
+    if (id.isEmpty) continue;
+    final pic = splitHikerPicSuffix(_text(row['vod_pic']));
+    final rawKind = _text(row['kind']).isNotEmpty
+        ? _text(row['kind'])
+        : _text(row['vod_tag']);
+    final kind = rawKind == 'folder' ? 'folder' : '';
+    var folderId = _text(row['folder_id']);
+    if (folderId.isEmpty) folderId = _text(row['drill_id']);
+    if (folderId.isEmpty) folderId = _text(row['folderId']);
+    if (folderId.isEmpty && kind == 'folder') folderId = id;
+    var category = _text(row['type_name']);
+    if (category.isEmpty) category = _text(row['category']);
+    if (category.isEmpty) category = _text(row['vod_class']);
+    if (category.isEmpty) category = _text(row['vod_type_name']);
+    if (category.isEmpty) category = _text(row['typeName']);
+    items.add(
       DramaSiteItem(
-        id: _text(row['vod_id']),
+        id: id,
         title: _text(row['vod_name']),
-        cover: _text(row['vod_pic']),
+        cover: pic.url,
         remark: _text(row['vod_remarks']),
+        picHeaders: pic.headers,
+        kind: kind,
+        folderId: folderId,
+        category: category,
       ),
-  ].where((item) => item.id.isNotEmpty).toList();
+    );
+  }
+  return items;
 }
 
 DramaSiteCatalogPage parseTvboxCatalog(Map<String, dynamic> json) {

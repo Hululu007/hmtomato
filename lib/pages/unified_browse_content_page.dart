@@ -392,6 +392,7 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
                                       section.siteName,
                                     ),
                                     coverHeaders: item.picHeaders,
+                                    categoryLabel: item.category,
                                   ),
                                   coverWidth: cardWidth,
                                   onTap: () => openDramaSiteItem(

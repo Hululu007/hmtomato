@@ -1179,6 +1179,10 @@ bool isCloudFolderDrillDown(String siteId, DramaSiteItem item) =>
     siteId.startsWith('cloud:') &&
     CloudDriveContentClient.isFolderItemId(item.id);
 
+/// 通用 folder 条目（py/Java `vod_tag=folder`、海阔 `extra.kind=folder`）
+/// 点按是否走作品网格下钻（纯判定，可单测）：不走 detail、不扣看片费。
+bool isGenericFolderDrillDown(DramaSiteItem item) => item.isFolder;
+
 Future<void> openDramaSiteItem(
   BuildContext context,
   String siteId,
@@ -1211,6 +1215,25 @@ Future<void> _openDramaSiteItem(
       : await SourceRegistry.instance.clientFor(siteId);
   if (!context.mounted) return;
   if (client == null) return;
+  // 通用 folder 下钻：女优/分类卡先进入作品网格，作品卡再走
+  // 本函数进标准详情。folderId 对 py/Java 是目录 URL
+  // （categoryContent 取作品），对海阔是 @rule 子页地址
+  // （catalog 内求值成网格）。
+  if (isGenericFolderDrillDown(item)) {
+    final rooted = FolderDrillContentClient(client, item.drillId, item.title);
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SiteBrowsePage(
+          siteId: siteId,
+          siteName: item.title,
+          client: rooted,
+          initialCategoryId: item.drillId,
+        ),
+      ),
+    );
+    return;
+  }
   // 网盘文件夹下钻：文件夹条目不走详情/扣费，进钉死在该文件夹
   // 上的浏览页（rooted 客户端），标题用文件夹名，分类直接选中
   // 该文件夹；文件夹里的文件条目再点按走回本函数正常详情链。
