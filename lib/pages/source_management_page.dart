@@ -20,6 +20,15 @@ import 'source_detect_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import '../widgets/xp/xp_window_kit.dart';
 
+/// 站源管理「添加」失败提示：接口链抛的中文原因直接给，别让
+/// `FormatException: ` / `Bad state: ` 这种英文壳挡在前面。
+String plainAddSourceError(Object error) {
+  final text = error.toString().trim();
+  return text
+      .replaceFirst(RegExp(r'^(Bad state|FormatException|Exception): '), '')
+      .trim();
+}
+
 /// 站源管理的一级技术分组：按技术分，空组也保留（页里显示“暂无…”）。
 /// 预置内置站（extra['builtin'] == true）不在此表里，页里另起 jar 内置组；
 /// 混合技术组不按类型再拆组，行内类型标区分。
@@ -235,7 +244,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   controller: addressController,
                   decoration: const InputDecoration(
                     labelText: '地址',
-                    hintText: 'MacCMS 站点地址或远程 JSON 配置地址',
+                    hintText: 'MacCMS 站点地址 / 配置地址 / 猫源 js 地址',
                     border: OutlineInputBorder(
                       borderSide: BorderSide(color: XpPalette.panelBorder),
                     ),
@@ -259,7 +268,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                     ),
                     DropdownMenuItem(
                       value: SourceKind.remoteJson,
-                      child: Text('远程 JSON 配置'),
+                      child: Text('远程配置 / 猫源 js'),
                     ),
                     DropdownMenuItem(
                       value: SourceKind.legadoImport,
@@ -272,7 +281,8 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 ),
                 const Text(
                   'MacCMS 站点按通用模板解析，个别模板可能不全；'
-                  '远程 JSON 配置展开为影视站；远程阅读书源 JSON 展开为小说源。',
+                  '远程配置支持 TVBox config.json，也支持猫源 js / .js.md5 / .zip；'
+                  '远程阅读书源 JSON 展开为小说源。',
                   style: TextStyle(fontSize: 12),
                 ),
               ],
@@ -306,11 +316,12 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         );
         message = '已导入 ${entries.length} 个书源';
       } else {
-        final entry = await SourceRegistry.instance.addRemoteJson(
-          nameController.text,
-          addressController.text,
+        final result = await installInterfaceAddress(
+          registry: SourceRegistry.instance,
+          name: nameController.text,
+          rawUrl: addressController.text,
         );
-        message = '已添加远程配置：${entry.detail}';
+        message = '已添加：${result.name}（${result.summary}）';
       }
       await _refresh();
       if (mounted) {
@@ -322,7 +333,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(plainAddSourceError(e))));
       }
     }
   }

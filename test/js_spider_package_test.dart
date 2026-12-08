@@ -284,6 +284,42 @@ var B=(function(){
       );
       expect(result.entries.length, 2);
     });
+
+    test('「添加接口」贴猫源 .js.md5 地址也能装（不再当成 JSON）', () async {
+      final jsBytes = utf8.encode(multiSite);
+      final digest = md5.convert(jsBytes).toString();
+      final result = await installInterfaceAddress(
+        registry: SourceRegistry.instance,
+        name: '猫源测试',
+        rawUrl: 'https://example.com/dist/index.js.md5',
+        fetch: (url) async {
+          if (url.endsWith('.md5')) {
+            return Uint8List.fromList(utf8.encode(digest));
+          }
+          return Uint8List.fromList(jsBytes);
+        },
+      );
+      expect(result.ok, isTrue);
+      expect(result.name, '猫源测试');
+      expect(result.ids.length, 2, reason: '一个文件里两个站要按站分别登记');
+      expect(result.summary, contains('2 个站'));
+    });
+
+    test('「添加接口」选本地 js 文件同样按站展开', () async {
+      final result = await installInterfaceLocalFile(
+        registry: SourceRegistry.instance,
+        content: multiSite,
+        fileName: 'xptv.js',
+      );
+      expect(result.ok, isTrue);
+      expect(result.ids.length, 2);
+      expect(result.name, '甲站');
+      final entries = [
+        for (final id in result.ids)
+          SourceRegistry.instance.custom.firstWhere((e) => e.id == id),
+      ];
+      expect(entries.map((e) => e.name), ['甲站', '乙站']);
+    });
   });
 }
 

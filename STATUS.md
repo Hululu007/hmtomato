@@ -1,3 +1,47 @@
+## 2026.12.67（「添加接口」认猫源：js / .js.md5 / .zip 直接装）
+
+### 1. 「添加接口」不再只按 TVBox JSON 解析（用户报「远程 JSON 不是有效的 JSON」）
+用户把猫源索引地址 `…/XPTV/main/dist/index.js.md5` 贴进「添加接口」，
+被 `addRemoteJson` 的 jsonDecode 打成「远程 JSON 不是有效的 JSON」——
+这条通道原来只认 config.json。
+
+- `js_interface_install.dart`：
+  - 新增 `installInterfaceAddress`：按地址形态自动分流——
+    `.json` → `addRemoteJson` 整批展开；`.js` / `.js.md5` / `.md5` /
+    `.zip` / 目录 / 裸域名 → `installJsInterface`（猫源 js，按 `meta.key`
+    逐站登记）；认不出扩展名的先按配置试一次，失败再按 js 试。
+  - 新增 `installInterfaceLocalFile`：本地选的 JSON / js 源码按内容认，
+    js 走 `installJsInterfaceSource` 按站展开（原来本地只吃 JSON）。
+  - `installJsInterface` 的后半段（形态分析 + 按站登记）抽成
+    `installJsInterfaceSource`，地址版与本地文件版共用同一条链。
+  - 新增 `InterfaceImportResult`（站 id 在前、配置容器兜底 + 汇总 + 警告）。
+- `site_import_flow.dart`：`_RemoteConfigDialog` 提交改走上面两个入口；
+  选文件放开 `json/txt/js/md5`；底部说明重写成「config.json / 猫源 js /
+  index.js.md5 / .zip / 本地 JSON 与 js」；成功弹窗带形态与站数、警告逐条列。
+  失败原因改走 `_interfaceFailureZh`——`importFailureZh` 对 FormatException
+  一律回「文件内容有损坏或编码不对」，会把「接口文件下载失败」「md5 校验
+  不通过」这些中文原因吞掉。
+- `source_management_page.dart`：站源管理页「添加」的远程配置一路同样走
+  `installInterfaceAddress`；下拉项改「远程配置 / 猫源 js」，说明与占位符
+  同步；失败提示 `plainAddSourceError` 去掉 `FormatException: ` 英文壳。
+
+### 2. 验证
+- 真地址实测（真网络，非 mock）：`…/XPTV/main/dist/index.js.md5` →
+  md5 文件 200、js 200（2396378 字节）、md5 校验通过、识别为
+  「路由型 js 接口」、按 `meta.key` 拆出 **19 个站**
+  （kanav / taiav / rou / madou / avdb / pornhub / kbjfan / ppp / missav /
+  jable / qrcode / xvideos / xxxfollow / chigua / hanime / spankbang /
+  huangdou / huangguo / heitao）。
+  该包 `analyzeJsSpider` 会带一条运行时提醒（内含 `node:crypto` / `cheerio`
+  引用），弹窗里如实列出来。
+- `flutter analyze lib`：0 error（398 info 全是既有的 material 废弃提示）。
+- `js_spider_package_test.dart` 20 条全过，新增 2 条：`.js.md5` 地址走
+  「添加接口」装出 2 站且名称用用户填的；本地 js 文件按站展开。
+
+### 3. 出包
+- 本地：`build-local-1267.sh` → arm64 release `2026.12.67+20261267`（签名 CN=Hmtomato）。
+- 云端：tag `v2026.12.67` 走发布页（签名 CN=Hongmeng Tomato）。
+
 ## 2026.12.66（插件市场一键安装后台化 / 书架视频打开即定位播放）
 
 ### 1. 插件市场「一键安装」：后台自动装、装完才弹窗

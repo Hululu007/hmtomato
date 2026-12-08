@@ -10,6 +10,7 @@ import '../hiker/haikuo_program.dart';
 import '../hiker/haikuo_store.dart';
 import '../hiker/hiker_sites.dart';
 import '../services/file_text_picker.dart';
+import '../services/js_interface_install.dart';
 import '../services/local_file_import.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart' show importFailureZh;
@@ -95,7 +96,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
             ),
             title: const Text('添加远程配置', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
-              '填 TVBox 配置地址或选本地配置文件',
+              '填 TVBox 配置或猫源 js 地址，也能选本地文件',
               style: TextStyle(fontSize: 12),
             ),
             onTap: () => Navigator.pop(dialogContext, 'remote'),
@@ -469,14 +470,19 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
 Future<SiteImportFlowResult> _importRemoteConfigFlow(
   BuildContext context,
 ) async {
-  final outcome = await showDialog<({List<String> ids, String name})>(
-    context: context,
-    builder: (_) => const _RemoteConfigDialog(),
-  );
+  final outcome =
+      await showDialog<
+        ({List<String> ids, String name, String summary, List<String> warnings})
+      >(context: context, builder: (_) => const _RemoteConfigDialog());
   if (outcome == null || !context.mounted) {
     return const SiteImportFlowResult([]);
   }
-  await _showImportMessageDialog(context, '导入完成', '已导入「${outcome.name}」');
+  final lines = <String>[
+    '已导入「${outcome.name}」',
+    if (outcome.summary.isNotEmpty) outcome.summary,
+    for (final warning in outcome.warnings) '· $warning',
+  ];
+  await _showImportMessageDialog(context, '导入完成', lines.join('\n'));
   return SiteImportFlowResult(outcome.ids);
 }
 
@@ -505,10 +511,28 @@ Future<void> _showImportMessageDialog(
   );
 }
 
+/// 「添加接口」专用的失败原因：接口这条链抛的 FormatException /
+/// StateError 里带的就是给人看的中文（「接口文件下载失败」「md5 校验
+/// 不通过」…），不能过 [importFailureZh]——那个对 FormatException 一律
+/// 回「文件内容有损坏或编码不对」，用户贴个网址看到这句只会更懵。
+String _interfaceFailureZh(Object error) {
+  if (error is FormatException) {
+    final message = error.message.toString().trim();
+    if (message.isNotEmpty) return message;
+  }
+  if (error is StateError) {
+    final message = error.message.trim();
+    if (message.isNotEmpty) return message;
+  }
+  return importFailureZh(error);
+}
+
 /// 「添加接口」框（远程配置）：三口——配置名称（选填）、接口
 /// 地址、选择本地文件（与地址二选一，选后显示文件名）；底部
-/// 说明「支持在线配置链接或本地 JSON 文件」。提交走登记表的
-/// TVBox 配置导入器整批展开登记。
+/// 说明同时讲清四种能用的地址（JSON 配置 / 猫源 js / .js.md5 /
+/// 本地 JSON 与 js 文件）。提交走 [installInterfaceAddress] /
+/// [installInterfaceLocalFile] 自动认形态：JSON 配置按站展开，
+/// js 猫源按 `meta.key` 逐站登记，不再一律按 JSON 解析。
 class _RemoteConfigDialog extends StatefulWidget {
   const _RemoteConfigDialog();
 
@@ -520,7 +544,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
   final _nameController = TextEditingController();
   final _urlController = TextEditingController();
 
-  /// 选到的本地配置文件（与接口地址二选一，选了文件就用文件）。
+  /// 选到的本地文件（与接口地址二选一，选了文件就用文件）。
   ({String name, String content})? _pickedFile;
   String _error = '';
   bool _submitting = false;
@@ -535,8 +559,8 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
   Future<void> _pickLocalFile() async {
     try {
       final picked = await pickTextFile(
-        label: '配置文件',
-        extensions: const ['json', 'txt'],
+        label: '配置文件或接口文件',
+        extensions: const ['json', 'txt', 'js', 'md5'],
       );
       if (picked == null || !mounted) return;
       setState(() {
@@ -546,7 +570,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '选文件失败：${importFailureZh(e)}');
+        setState(() => _error = '选文件失败：${_interfaceFailureZh(e)}');
       }
     }
   }
@@ -564,31 +588,31 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
     });
     try {
       final registry = SourceRegistry.instance;
-      final parent = picked != null
-          ? await registry.addLocalTvboxConfig(
-              picked.content,
+      final name = _nameController.text.trim();
+      final result = picked != null
+          ? await installInterfaceLocalFile(
+              registry: registry,
+              name: name,
+              content: picked.content,
               fileName: picked.name,
             )
-          : await registry.addRemoteJson(_nameController.text, url);
-      // 子站才是弹窗里能落区定位的站（父条目是配置容器）：
-      // 子站在前、父条目兜底。
-      final children = [
-        for (final entry in registry.custom)
-          if (entry.extra['remoteConfigId'] == parent.id) entry.id,
-      ];
-      final displayName = _nameController.text.trim().isEmpty
-          ? parent.name
-          : _nameController.text.trim();
+          : await installInterfaceAddress(
+              registry: registry,
+              name: name,
+              rawUrl: url,
+            );
       if (!mounted) return;
       Navigator.pop(context, (
-        ids: [...children, parent.id],
-        name: displayName,
+        ids: result.ids,
+        name: result.name,
+        summary: result.summary,
+        warnings: result.warnings,
       ));
     } catch (e) {
       if (mounted) {
         setState(() {
           _submitting = false;
-          _error = importFailureZh(e);
+          _error = _interfaceFailureZh(e);
         });
       }
     }
@@ -620,7 +644,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
               style: const TextStyle(fontSize: 14),
               decoration: const InputDecoration(
                 labelText: '接口地址',
-                hintText: '在线配置 URL 或本地文件',
+                hintText: '配置地址 / 猫源 js 地址',
               ),
               onChanged: (value) {
                 // 地址与本地文件二选一：手填地址后清掉已选文件。
@@ -648,7 +672,11 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
               ],
             ),
             const SizedBox(height: 8),
-            const Text('支持在线配置链接或本地 JSON 文件', style: TextStyle(fontSize: 12)),
+            const Text(
+              '在线可填 TVBox 配置（config.json）、猫源 js 地址（index.js）、'
+              '校验地址（index.js.md5）或整包 .zip；也能选本地 JSON、js 文件。',
+              style: TextStyle(fontSize: 12),
+            ),
             if (_error.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(

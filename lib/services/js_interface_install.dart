@@ -110,10 +110,36 @@ Future<JsInterfaceInstallResult> installJsInterface({
     source = utf8.decode(jsBytes, allowMalformed: true);
   }
 
+  return installJsInterfaceSource(
+    registry: registry,
+    source: source,
+    fallbackName: _nameFromUrl(jsUrl),
+    interfaceUrl: rawUrl.trim(),
+    expectedMd5: expectedMd5,
+    contentType: contentType,
+    warnings: warnings,
+  );
+}
+
+/// 一份 js 接口源码登记成站源：地址取回来的、本地文件读进来的共用这一条。
+///
+/// 路由型接口（一个文件里打多个站）按 `meta.key` 逐站注册，名字取
+/// `meta.name`；其余形态只登记一条，名字优先 `meta.name`，没有就用
+/// [fallbackName]（地址推出来的目录名 / 文件名）。
+Future<JsInterfaceInstallResult> installJsInterfaceSource({
+  required SourceRegistry registry,
+  required String source,
+  String fallbackName = '',
+  String interfaceUrl = '',
+  String? expectedMd5,
+  ContentType contentType = ContentType.video,
+  List<String> warnings = const [],
+}) async {
   if (source.trim().isEmpty) {
     throw const FormatException('接口文件是空的');
   }
 
+  final notes = List<String>.of(warnings);
   final analyzed = analyzeJsSpider(source);
   final sites = analyzed.sites;
   final summaryBits = <String>[
@@ -122,10 +148,10 @@ Future<JsInterfaceInstallResult> installJsInterface({
     if (expectedMd5 != null) 'md5 已校验',
   ];
   if (analyzed.runtimeNote.isNotEmpty) {
-    warnings.add(analyzed.runtimeNote);
+    notes.add(analyzed.runtimeNote);
   }
   if (analyzed.form == JsSpiderForm.websiteBundle) {
-    warnings.add('这份文件是网页应用包，不是接口，装上也不会出分类列表');
+    notes.add('这份文件是网页应用包，不是接口，装上也不会出分类列表');
   }
 
   final entries = <SourceEntry>[];
@@ -137,22 +163,22 @@ Future<JsInterfaceInstallResult> installJsInterface({
         contentType: contentType,
         siteKey: site.key,
         form: analyzed.form,
-        interfaceUrl: rawUrl.trim(),
+        interfaceUrl: interfaceUrl,
         md5: expectedMd5 ?? '',
       );
       entries.add(entry);
     }
   } else {
-    final fallbackName = sites.isNotEmpty
+    final name = sites.isNotEmpty
         ? sites.first.name
-        : _nameFromUrl(target.jsUrl);
+        : (fallbackName.trim().isEmpty ? 'js 接口' : fallbackName.trim());
     final entry = await registry.addJsImport(
-      fallbackName,
+      name,
       source,
       contentType: contentType,
       siteKey: sites.isNotEmpty ? sites.first.key : '',
       form: analyzed.form,
-      interfaceUrl: rawUrl.trim(),
+      interfaceUrl: interfaceUrl,
       md5: expectedMd5 ?? '',
     );
     entries.add(entry);
@@ -161,8 +187,183 @@ Future<JsInterfaceInstallResult> installJsInterface({
   return JsInterfaceInstallResult(
     entries: entries,
     summary: summaryBits.join(' · '),
-    warnings: warnings,
+    warnings: notes,
   );
+}
+
+/// 一个「添加接口」导入完的结果：远程 JSON 配置、猫源 js、压缩包都
+/// 走这一种返回，UI 只认它（站 id 在前、配置容器兜底）。
+class InterfaceImportResult {
+  const InterfaceImportResult({
+    required this.ids,
+    required this.name,
+    required this.summary,
+    this.warnings = const [],
+  });
+
+  /// 可落区定位的站 id：js 接口按站给的在前，配置容器兜底在最后。
+  final List<String> ids;
+
+  /// 落区提示用的展示名（用户填的名称优先）。
+  final String name;
+
+  /// 一行给人看的结论。
+  final String summary;
+
+  final List<String> warnings;
+
+  bool get ok => ids.isNotEmpty;
+}
+
+/// 按「接口地址」装一个接口，自己认形态，不管用户贴的是哪种：
+/// - `…/config.json` → TVBox 远程配置，按站整批展开；
+/// - `…/index.js` / `…/index.js.md5` / `…/xxx.zip` / 目录 / 裸域名 →
+///   猫源 js 接口（见 [installJsInterface]）；
+/// - 认不出扩展名 → 先按远程配置试一次，不行再按 js 接口试。
+///
+/// 原来「添加接口」只吃 JSON，用户贴彩豆猫源那种 `.js.md5` 直接被
+/// jsonDecode 打成「不是有效的 JSON」，就是这里补上分流。
+Future<InterfaceImportResult> installInterfaceAddress({
+  required SourceRegistry registry,
+  String name = '',
+  required String rawUrl,
+  ContentType contentType = ContentType.video,
+  JsInterfaceFetcher fetch = httpJsInterfaceFetcher,
+}) async {
+  final trimmed = rawUrl.trim();
+  if (!trimmed.toLowerCase().startsWith('http')) {
+    throw const FormatException('接口地址要带 http:// 或 https://');
+  }
+  final path = Uri.tryParse(trimmed)?.path.toLowerCase() ?? '';
+  final explicitJson = path.endsWith('.json');
+  final explicitJs =
+      path.endsWith('.js') ||
+      path.endsWith('.md5') ||
+      path.endsWith('.zip');
+
+  if (explicitJson) {
+    return _importTvboxRemoteConfig(registry, name, trimmed);
+  }
+  if (explicitJs) {
+    return _importJsInterface(
+      registry: registry,
+      name: name,
+      rawUrl: trimmed,
+      contentType: contentType,
+      fetch: fetch,
+    );
+  }
+  try {
+    return await _importTvboxRemoteConfig(registry, name, trimmed);
+  } catch (_) {
+    return _importJsInterface(
+      registry: registry,
+      name: name,
+      rawUrl: trimmed,
+      contentType: contentType,
+      fetch: fetch,
+    );
+  }
+}
+
+/// 本地选的文件（JSON 配置 / js 源码）走这条：按文件内容认，不只看扩展名。
+Future<InterfaceImportResult> installInterfaceLocalFile({
+  required SourceRegistry registry,
+  String name = '',
+  required String content,
+  required String fileName,
+  ContentType contentType = ContentType.video,
+}) async {
+  final trimmedName = fileName.split('/').last.split('\\').last;
+  final lower = trimmedName.toLowerCase();
+  final looksJson = content.trimLeft().startsWith('{');
+  final looksJs =
+      !looksJson &&
+      (lower.endsWith('.js') || content.contains('meta:') || content.contains('let rule'));
+
+  if (!looksJson && (looksJs || lower.endsWith('.js'))) {
+    final result = await installJsInterfaceSource(
+      registry: registry,
+      source: content,
+      fallbackName: _nameFromFile(trimmedName),
+      interfaceUrl: trimmedName,
+      contentType: contentType,
+    );
+    return InterfaceImportResult(
+      ids: [for (final entry in result.entries) entry.id],
+      name: name.trim().isEmpty ? result.entries.first.name : name.trim(),
+      summary: result.summary,
+      warnings: result.warnings,
+    );
+  }
+
+  final parent = await registry.addLocalTvboxConfig(
+    content,
+    fileName: trimmedName,
+  );
+  final children = [
+    for (final entry in registry.custom)
+      if (entry.extra['remoteConfigId'] == parent.id) entry.id,
+  ];
+  return InterfaceImportResult(
+    ids: [...children, parent.id],
+    name: name.trim().isEmpty ? parent.name : name.trim(),
+    summary: children.isEmpty
+        ? '已加配置容器（暂无可展开的站）'
+        : '已展开 ${children.length} 个站点',
+  );
+}
+
+Future<InterfaceImportResult> _importTvboxRemoteConfig(
+  SourceRegistry registry,
+  String name,
+  String url,
+) async {
+  final parent = await registry.addRemoteJson(name, url);
+  final children = [
+    for (final entry in registry.custom)
+      if (entry.extra['remoteConfigId'] == parent.id) entry.id,
+  ];
+  return InterfaceImportResult(
+    ids: [...children, parent.id],
+    name: name.trim().isEmpty ? parent.name : name.trim(),
+    summary: children.isEmpty
+        ? '已加配置容器（暂无可展开的站）'
+        : '已展开 ${children.length} 个站点',
+  );
+}
+
+Future<InterfaceImportResult> _importJsInterface({
+  required SourceRegistry registry,
+  required String name,
+  required String rawUrl,
+  required ContentType contentType,
+  required JsInterfaceFetcher fetch,
+}) async {
+  final result = await installJsInterface(
+    registry: registry,
+    rawUrl: rawUrl,
+    contentType: contentType,
+    fetch: fetch,
+  );
+  if (!result.ok) {
+    throw const FormatException('这个接口里没认出站点，检查一下地址对不对');
+  }
+  return InterfaceImportResult(
+    ids: [for (final entry in result.entries) entry.id],
+    name: name.trim().isEmpty ? result.entries.first.name : name.trim(),
+    summary: result.summary,
+    warnings: result.warnings,
+  );
+}
+
+/// 本地文件名取默认站名：`xptv.js` → `xptv`。
+String _nameFromFile(String fileName) {
+  final stem = fileName.contains('.')
+      ? fileName.substring(0, fileName.lastIndexOf('.'))
+      : fileName;
+  final cleaned = stem.trim();
+  return cleaned.isEmpty ? 'js 接口' : cleaned;
 }
 
 /// 从地址里取个像样的默认站名：`.../cat/index.js` → `cat`。
