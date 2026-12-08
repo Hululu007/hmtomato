@@ -111,6 +111,18 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
   /// 横滑起点：先证明横向主导才接管，避免竖着划详情页时误触快进。
   Offset? _swipeOrigin;
 
+  /// 方向档（方向菜单三档）：竖屏档钉死不自动全屏；横屏档/跟随
+  /// 系统时设备转横自动进横屏全屏。默认跟随系统。
+  PlaybackOrientationMode _orientationMode = PlaybackOrientationMode.auto;
+
+  /// 上次窗口是否横屏：只在竖→横的边沿触发自动全屏，横屏里
+  /// 尺寸微调不重复交接；全屏退出回详情时设备若仍横着，不会
+  /// 立刻又被送回去（没有新的边沿）。
+  bool _wasLandscape = false;
+
+  /// 自动全屏交接进行中：防 didChangeMetrics 连发重复销毁会话。
+  bool _autoFullscreenBusy = false;
+
   InlineVideoPlayback get session => _session;
 
   @override
@@ -150,6 +162,30 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     PipWindowService.instance.inPipMode.removeListener(_onSystemPipChanged);
     unawaited(_session.dispose());
     super.dispose();
+  }
+
+  @override
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    final view = views.isEmpty ? null : views.first;
+    if (view == null) return;
+    final size = view.physicalSize / view.devicePixelRatio;
+    final landscape = size.width > size.height;
+    final edge = landscape && !_wasLandscape;
+    _wasLandscape = landscape;
+    if (!edge || _autoFullscreenBusy) return;
+    // 转横自动横屏全屏：只在已起播、有播放器、方向档不钉竖屏时。
+    // 此前转横只是详情页跟着横过来、内嵌舞台还是 16:9 一块，
+    // 用户观感是「无法横屏全屏」；交接走与全屏钮同一条路
+    // （存档进度→整页横屏续播→退出回内嵌续播）。
+    if (_orientationMode == PlaybackOrientationMode.portrait) return;
+    if (!_started || !_hasPlayer || _session.error.value != null) return;
+    _autoFullscreenBusy = true;
+    unawaited(
+      _openFullscreen().whenComplete(() => _autoFullscreenBusy = false),
+    );
   }
 
   @override
@@ -229,9 +265,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
 
   void _pipSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _onPlayingChanged() {
@@ -319,9 +354,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     _armHideTimer();
     Duration? resume;
     try {
-      final saved = await PlayerHistory(
-        LibraryStore.instance,
-      ).load(widget.seriesId);
+      final saved = await PlayerHistory(LibraryStore.instance)
+          .load(widget.seriesId);
       if (!mounted || generation != _generation) return;
       final savedIndex = resumeEpisodeIndex(saved, widget.episodes);
       if (savedIndex == target) {
@@ -391,9 +425,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     final variants = _session.variants;
     if (variants.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已是自动画质')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已是自动画质')));
       }
       return;
     }
@@ -451,6 +484,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
       ],
     ).then((mode) {
       if (mode == null || !mounted) return;
+      _orientationMode = mode;
       switch (mode) {
         case PlaybackOrientationMode.portrait:
           unawaited(

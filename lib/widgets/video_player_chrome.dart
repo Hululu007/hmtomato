@@ -1,5 +1,6 @@
 import '../services/desktop_platform.dart';
 import 'desktop_video_chrome.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -451,6 +452,22 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   bool _entryLandscape = false;
   Size _viewportSize = Size.zero;
 
+  /// 用户手动点全屏时片源尺寸未知、方向请求被扣下：尺寸到达后补发。
+  /// 此前扣下就永不补发（连播切集防翻屏的口径误伤手动全屏），
+  /// 真机症状是点了全屏不转横屏。只记手动意图，连播换播放器不置位。
+  bool _pendingFullscreenOrientation = false;
+
+  /// 借来的全屏页里窗口曾横过：转回竖屏即退出全屏回内嵌面
+  /// （自动旋转两路通：转横进、转竖出）。入场竖屏未横过不触发，
+  /// 免得进页第一帧就把自己退掉。
+  bool _fullscreenWasLandscape = false;
+
+  /// 离场暂停的宽限计时：卓易通容器里转屏会送一串
+  /// inactive→hidden/paused→resumed 瞬态，立刻暂停就是
+  /// 「切换横屏会暂停」。hidden/paused 后宽限一小段时间，
+  /// 期间回前台就取消暂停；真退后台宽限到点照常暂停。
+  Timer? _backgroundPauseTimer;
+
   /// 退出全屏后把窗口钉在竖屏：返回键要回到原来的竖屏分屏页（简介 /
   /// 评论 + 选集）。只放开朝向的话，仍横握的设备会立刻转回横屏右栏，
   /// 看起来像「按返回反而进了横屏选集」。
@@ -790,6 +807,12 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       unawaited(_control((player) => player.setRate(_rate)));
       if (_fullScreen) unawaited(_applySystemUi());
     }
+    // 手动全屏时尺寸未知被扣下的方向请求：尺寸一到就补发。
+    if (_fullScreen &&
+        _pendingFullscreenOrientation &&
+        _fullScreenOrientationsForSource != null) {
+      unawaited(_applySystemUi());
+    }
     if (oldWidget.currentIndex != widget.currentIndex) {
       _ensurePagerOnCurrent();
     }
@@ -805,6 +828,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
+    _backgroundPauseTimer?.cancel();
     _doubleTapGuard?.cancel();
     _lockHideTimer?.cancel();
     _panelDrawerTimer?.cancel();
@@ -873,6 +897,13 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   /// 轮询宿主播放信息：只在控件在屏时取（顶栏信息行才消费它），
   /// 失败静默保持旧值。
   Future<void> _pollPlaybackInfo() async {
+    // 扣下的全屏方向请求靠这里兜底补发：尺寸到达未必伴随
+    // didUpdateWidget，2 秒轮询保证手动全屏最终转过去。
+    if (_fullScreen &&
+        _pendingFullscreenOrientation &&
+        _fullScreenOrientationsForSource != null) {
+      unawaited(_applySystemUi());
+    }
     final player = widget.player;
     if (player == null || !_visible) return;
     try {
@@ -934,9 +965,24 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _endBoost();
       _doubleTapGuard?.cancel();
       _hideTimer?.cancel();
-      if (!floating) unawaited(_control((player) => player.pause()));
+      if (!floating) {
+        // 转屏瞬态宽限（见 _backgroundPauseTimer）：detached 是
+        // 进程将死不宽限；hidden/paused 先等一等，回前台即取消。
+        if (state == AppLifecycleState.detached) {
+          unawaited(_control((player) => player.pause()));
+        } else {
+          _backgroundPauseTimer?.cancel();
+          _backgroundPauseTimer = Timer(const Duration(milliseconds: 700), () {
+            if (mounted && !_appActive) {
+              unawaited(_control((player) => player.pause()));
+            }
+          });
+        }
+      }
     } else if (active && !_appActive) {
       _appActive = true;
+      _backgroundPauseTimer?.cancel();
+      _backgroundPauseTimer = null;
       if (_resumeOnForeground) unawaited(_control((player) => player.play()));
       _resumeOnForeground = false;
       // 回到前台时系统可能已把系统栏放回来；全屏仍在就重新隐藏（#176）。
@@ -2455,6 +2501,10 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       }
       return;
     }
+    if (leavingFullScreen) {
+      _pendingFullscreenOrientation = false;
+      _fullscreenWasLandscape = false;
+    }
     setState(() {
       _fullScreen = !_fullScreen;
       // 全屏里控件会 3 秒收起；退出后回到竖屏浏览态，`_scheduleHide` 的
@@ -2490,7 +2540,12 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
         // 免得把正在看的方向翻一下（issue #59）。
         final orientations = _fullScreenOrientationsForSource;
         if (orientations != null) {
+          _pendingFullscreenOrientation = false;
           await SystemChrome.setPreferredOrientations(orientations);
+        } else {
+          // 尺寸未知先扣下，尺寸到达（didUpdateWidget/_ready）
+          // 后补发，不让手动全屏停在竖屏。
+          _pendingFullscreenOrientation = true;
         }
       } else if (pinPortrait) {
         _portraitPinned = true;
@@ -2656,6 +2711,22 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               final resized = _viewportSize != window;
               _viewportSize = window;
               if (resized) {
+                // 借来的全屏页：横过之后转回竖屏 = 退出全屏回内嵌面
+                // 继续播（与转横自动进全屏成对）。只认 popOnFullscreenExit
+                // 的交接页，普通整页播放转竖仍是竖屏全屏浏览。
+                if (_fullScreen && window.width > window.height) {
+                  _fullscreenWasLandscape = true;
+                } else if (_fullScreen &&
+                    _fullscreenWasLandscape &&
+                    widget.popOnFullscreenExit &&
+                    window.height > window.width) {
+                  _fullscreenWasLandscape = false;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _fullScreen) {
+                      unawaited(_toggleFullScreen(backToPortrait: true));
+                    }
+                  });
+                }
                 // 首帧与每次旋转：`_scheduleHide` 的常驻判据要读窗口宽高，
                 // initState 里 `_viewportSize` 还是 0，只能等布局落地后按
                 // 新朝向重排一次收起计时（横屏底条不能一直压在画面上）。
@@ -3024,9 +3095,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                 // 弹幕不受官方字号档影响（弹幕有自己的字号配置）：
                 // 还原外层 textScaler。
                 child: MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: outerScaler),
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: outerScaler),
                   child: PlayletDanmakuLayer(
                     key: const ValueKey('player-danmaku-layer'),
                     entries: widget.danmaku,
