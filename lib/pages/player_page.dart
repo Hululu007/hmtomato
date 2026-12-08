@@ -3276,6 +3276,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             MaterialPageRoute<void>(
               builder: (_) => PicsViewerPage(
                 seriesTitle: widget.title,
+                cover: widget.cover,
+                bookId: widget.bookId,
                 episodes: widget.eps,
                 startIndex: start,
                 resolve: (chapter) async =>
@@ -3293,6 +3295,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 coverUrl: widget.cover,
                 episodes: widget.eps,
                 initialIndex: start,
+                historyId: widget.bookId,
                 resolveSource: (chapter) async =>
                     EpisodeSource(await resolveUrl(chapter)),
               ),
@@ -3362,6 +3365,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           coverUrl: widget.cover,
           episodes: widget.eps,
           initialIndex: _index,
+          historyId: widget.bookId,
           resolveSource: _resolveSource,
         ),
       ),

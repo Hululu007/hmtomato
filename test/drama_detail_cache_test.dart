@@ -1,7 +1,21 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fqapp/services/drama_detail_cache.dart';
 import 'package:fqapp/services/drama_site_content.dart';
+
+class _MemoryDiskStore implements DramaCatalogDiskStore {
+  final files = <String, String>{};
+
+  @override
+  Future<String?> read(String name) async => files[name];
+
+  @override
+  Future<void> write(String name, String content) async {
+    files[name] = content;
+  }
+}
 
 /// 书架/收藏打开慢的根因之一：每点一次都要现打一次上游目录。
 /// 这份缓存要能真的省掉重复请求，同时又不能把过期目录一直喂给页面。
@@ -143,5 +157,133 @@ void main() {
     cache.invalidate(siteId: 'site', seriesId: 'book-1');
     await cache.resolve(siteId: 'site', seriesId: 'book-1', loader: load);
     expect(calls, 2);
+  });
+
+  group('落盘目录（冷启动点开提速）', () {
+    test('put 之后 peek 同步拿得到，不用等上游', () {
+      final store = _MemoryDiskStore();
+      final cache = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      cache.put(
+        siteId: 'site',
+        seriesId: 'book-1',
+        detail: DramaSiteDetail(
+          id: 'book-1',
+          title: '落盘的',
+          cover: '',
+          episodes: const [
+            DramaSiteEpisode(videoId: 'v1', title: '第一集'),
+            DramaSiteEpisode(videoId: 'v2', title: '第二集'),
+          ],
+        ),
+      );
+
+      final hit = cache.peek(siteId: 'site', seriesId: 'book-1');
+      expect(hit, isNotNull);
+      expect(hit!.title, '落盘的');
+      expect(hit.episodes.map((e) => e.videoId), ['v1', 'v2']);
+    });
+
+    test('flush 写盘,新实例 hydrate 后 peek 直接命中', () async {
+      final store = _MemoryDiskStore();
+      final first = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      first.put(
+        siteId: 'site',
+        seriesId: 'book-1',
+        detail: DramaSiteDetail(
+          id: 'book-1',
+          title: '写盘的那本',
+          cover: 'c.png',
+          synopsis: '简介',
+          episodes: const [DramaSiteEpisode(videoId: 'v1', title: '一')],
+        ),
+      );
+      await first.flush();
+
+      final second = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      await second.hydrate();
+      final hit = second.peek(siteId: 'site', seriesId: 'book-1');
+      expect(hit!.title, '写盘的那本');
+      expect(hit.synopsis, '简介');
+      expect(hit.episodes.single.videoId, 'v1');
+    });
+
+    test('超过 7 天的落盘目录不再用', () async {
+      final store = _MemoryDiskStore();
+      final stale = DateTime.now().subtract(const Duration(days: 8));
+      store.files['drama_catalog_cache.json'] = jsonEncode({
+        'v': 1,
+        'items': {
+          'site|book-1': {
+            'at': stale.toIso8601String(),
+            'title': '太旧了',
+            'episodes': [
+              ['v1', '一'],
+            ],
+          },
+        },
+      });
+      final cache = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      await cache.hydrate();
+      expect(cache.peek(siteId: 'site', seriesId: 'book-1'), isNull);
+    });
+
+    test('坏文件不影响使用', () async {
+      final store = _MemoryDiskStore();
+      store.files['drama_catalog_cache.json'] = '{不是 json';
+      final cache = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      await cache.hydrate();
+      expect(cache.peek(siteId: 'site', seriesId: 'book-1'), isNull);
+    });
+
+    test('revalidate 拿回新目录后覆盖落盘,下次点开是新章节表', () async {
+      final store = _MemoryDiskStore();
+      final cache = DramaSiteDetailCache.forTest(
+        now: () => Duration.zero,
+        store: store,
+      );
+      cache.put(
+        siteId: 'site',
+        seriesId: 'book-1',
+        detail: DramaSiteDetail(
+          id: 'book-1',
+          title: '旧',
+          cover: '',
+          episodes: const [DramaSiteEpisode(videoId: 'v1', title: '一')],
+        ),
+      );
+      cache.revalidate(
+        siteId: 'site',
+        seriesId: 'book-1',
+        loader: () async => DramaSiteDetail(
+          id: 'book-1',
+          title: '新',
+          cover: '',
+          episodes: const [
+            DramaSiteEpisode(videoId: 'v1', title: '一'),
+            DramaSiteEpisode(videoId: 'v2', title: '二'),
+          ],
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        cache.peek(siteId: 'site', seriesId: 'book-1')!.episodes.length,
+        2,
+      );
+    });
   });
 }

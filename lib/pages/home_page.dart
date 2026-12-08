@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../actress/whos_crawl_launcher.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -422,6 +423,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final currentId = _readingSiteIdOf(zone);
     final picked = await showSiteGridDialog(
       context: context,
+      onCrawlSite: (entry) => openWhosCrawlForSite(context, entry),
       sites: entries,
       selectedId: currentId ?? readingZoneMergedSiteId,
       builtinEmptyHint: loadFailureHint,
@@ -655,6 +657,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
     final picked = await showSiteGridDialog(
       context: context,
+      onCrawlSite: (entry) => openWhosCrawlForSite(context, entry),
       sites: entriesWithHiker,
       selectedId: _filmSiteId,
       builtinEmptyHint: loadFailureHint,
@@ -669,7 +672,8 @@ class _HomePageState extends ConsumerState<HomePage> {
       enablePluginZone: true,
       enableHikerInPluginZone: true,
       onUninstallHiker: (entry) => uninstallHikerSite(entry.id),
-      onShareHiker: (entry) => hikerShareCodeForSite(entry.id),
+      onShareHiker: (entry) async =>
+          (await hikerCloudShareCodeForSite(entry.id))?.text,
       onExportHiker: (entry) => exportHikerRuleFile(entry.id),
       onExportHikerBatch: (entries) =>
           exportHikerRulesZip([for (final entry in entries) entry.id]),
@@ -1259,6 +1263,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
     final picked = await showSiteGridDialog(
       context: context,
+      onCrawlSite: (entry) => openWhosCrawlForSite(context, entry),
       sites: entries,
       selectedId: _dramaSiteId,
       initialZone: landing?.zone ?? zoneFor(_dramaSiteId),

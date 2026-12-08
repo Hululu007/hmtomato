@@ -1572,6 +1572,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
             coverUrl: series.cover,
             episodes: episodes,
             initialIndex: index,
+            // feed 里一部剧一条记忆，跨来源换集也认同一部剧。
+            historyId: 'feed:${item.seriesId ?? item.id}',
             resolveSource: _inline.resolveListenSource,
           ),
         ),

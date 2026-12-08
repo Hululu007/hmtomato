@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/hiker/haikuo_clipboard.dart';
+import 'package:fqapp/hiker/haikuo_cloud6.dart';
 import 'package:fqapp/hiker/haikuo_codec.dart';
 import 'package:fqapp/hiker/haikuo_play_bridge.dart';
 import 'package:fqapp/hiker/haikuo_program.dart';
@@ -84,6 +85,52 @@ void main() {
       final restored = (await other.list()).single;
       expect(restored.id, stored.id);
       expect(restored.name, stored.name);
+    });
+
+    test('分享短口令：云剪贴板 6 短码两行（官方同款，非长 ￥ 口令）', () async {
+      await store.importText(_realRuleJson(), origin: '测试');
+      final stored = (await store.list()).single;
+      final siteId = hikerSiteIdOf(stored);
+
+      String? uploaded;
+      final short = await hikerCloudShareCodeForSite(
+        siteId,
+        store: store,
+        upload: (content) async {
+          uploaded = content;
+          return const HaikuoCloud6Upload(
+            path: 'cocmel73udir3ubr',
+            password: '',
+          );
+        },
+      );
+      // 上传的内容仍是导入链认的 ￥ 口令，短码只是外包装。
+      expect(uploaded, contains('￥home_rule￥'));
+      expect(short, isNotNull);
+      expect(short!.shortForm, isTrue);
+      expect(short.text.split('\n').first, '云6oooole/xxxxxx/cocmel73udir3ubr');
+      expect(short.text, contains('小程序：${stored.name}'));
+      // 短码形态能被导入侧认回来（cloudApiUrl 出云 6 取回地址）。
+      expect(
+        HaikuoCodec.cloudApiUrl(short.text),
+        'https://pasteme.tyrantg.com/api/getContent/cocmel73udir3ubr',
+      );
+    });
+
+    test('分享短口令：上传不通回落长口令，分享不断', () async {
+      await store.importText(_realRuleJson(), origin: '测试');
+      final stored = (await store.list()).single;
+
+      final fallback = await hikerCloudShareCodeForSite(
+        hikerSiteIdOf(stored),
+        store: store,
+        upload: (content) async =>
+            throw const HaikuoFormatException('云剪贴板 6 上传超时，请稍后重试'),
+      );
+      expect(fallback, isNotNull);
+      expect(fallback!.shortForm, isFalse);
+      expect(fallback.text, contains('￥home_rule￥'));
+      expect(fallback.text, contains('小程序'));
     });
 
     test('长按卸载真删：条目消失且换新仓库实例重读也不复活', () async {

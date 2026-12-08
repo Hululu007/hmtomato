@@ -15,6 +15,7 @@ import 'whos_fetch.dart';
 import 'whos_library_builder.dart';
 import 'whos_parse.dart';
 import 'whos_spider_crawl.dart';
+import 'whos_webview_fetch.dart';
 
 /// 爬取阶段（弹窗阶段序与本枚举一致）。
 enum WhosCrawlPhase {
@@ -135,7 +136,9 @@ class WhosCrawlService {
     ImportForegroundBridge? foreground,
     WhosSpiderClientResolver? spiderClientResolver,
     this.workerCount = 3,
-  }) : _fetcher = fetcher ?? MultiChannelWhosFetcher(),
+  }) : _fetcher =
+           fetcher ??
+           MultiChannelWhosFetcher(webViewFetch: whosWebViewFetch),
        _executorFactory = executorFactory ?? sqfliteWhosDbExecutorFactory,
        _exportStoreFactory =
            exportStoreFactory ?? sqfliteWhosExportStoreFactory,
@@ -463,6 +466,8 @@ class WhosCrawlService {
       final gate = _pauseGate;
       _pauseGate = null;
       gate?.complete();
+      // 这轮爬完了：把兜底浏览器会话摘掉，不留一个常驻离屏页。
+      unawaited(WhosWebViewFetchBridge.instance.dispose());
       _setState(
         state.value.copyWith(
           hasResumableWork: await store.hasWork(),

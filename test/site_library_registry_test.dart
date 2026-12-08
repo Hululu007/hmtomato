@@ -427,10 +427,16 @@ void unimportedGroup() {
       expect(find.text('未激活（站点库未导入）'), findsNothing);
       expect(find.textContaining('未激活'), findsNothing);
       expect(find.textContaining('站点库未导入'), findsNothing);
-      // 顶部统一导入入口在（用户口径：站源管理页必须有明确
-      // 导入入口，不用翻到长列表页尾）。
+      // 2026-12-08 用户令：「导入数据库」入口整套摘掉（导入统一走
+      // 数据库管理页与页尾逐文件导入），这里必须找不到。
       expect(
         find.byKey(const ValueKey('source-management-unified-import')),
+        findsNothing,
+      );
+      expect(find.text('导入数据库'), findsNothing);
+      // 「导入」节里留的是源检测入口。
+      expect(
+        find.byKey(const ValueKey('source-management-detect')),
         findsOneWidget,
       );
       expect(find.textContaining('Exception'), findsNothing);
@@ -456,7 +462,7 @@ void unimportedGroup() {
       // 用首节「导入」验折叠机制（各节同一套 _section 实现；
       // 本机测试环境里本页长列表滚动定位不可靠——基线同败的
       // source_management_test 滚动用例即此症，故不靠滚动）。
-      const importKey = ValueKey('source-management-unified-import');
+      const importKey = ValueKey('source-management-detect');
       const importHeaderKey = ValueKey('source-management-section-import');
       // 默认展开：导入卡在。
       expect(find.byKey(importKey), findsOneWidget);

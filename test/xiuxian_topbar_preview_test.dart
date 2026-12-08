@@ -149,10 +149,16 @@ void main() {
     expect(tester.takeException(), isNull);
     await _capture(tester, const ValueKey('preview-topbar-full'), 'home_topbar_new');
 
-    // ② 点头像弹出站点列表框。
+    // ② 点头像弹出站点列表框。推荐 tab 下头像不挂站点入口
+    // （homeAvatarSiteActionForTabLabel 给 none），先进影视 tab 再点。
+    final filmTab = find.byKey(const ValueKey('home_category_3'));
+    await tester.ensureVisible(filmTab);
+    await tester.pumpAndSettle();
+    await tester.tap(filmTab);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('home_brand_avatar')));
     await tester.pumpAndSettle();
-    expect(find.text('切换站点'), findsOneWidget);
+    expect(find.text('选择站点'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _capture(
       tester,

@@ -254,8 +254,9 @@ void main() {
 
       await tester.longPress(find.text('内置影视'));
       await tester.pumpAndSettle();
-      expect(find.text('隐藏内置站'), findsOneWidget);
-      expect(find.text('隐藏'), findsOneWidget);
+      // 2026-12-08：内置站已是可装卸模块，确认框写「卸载内置站点」。
+      expect(find.text('卸载内置站点'), findsOneWidget);
+      expect(find.text('卸载'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('site-grid-delete-confirm-ok')),

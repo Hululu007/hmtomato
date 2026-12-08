@@ -25,6 +25,12 @@ abstract class WhosSourceFetcher {
   Future<String?> fetch(String targetUrl, {required int minLength});
 }
 
+/// 真浏览器兜底取页（App 侧＝离屏 WebView 会话，见
+/// `WebViewSiteSession`）。纯 HTTP 通道全灭时才会用到——
+/// Cloudflare 托管挑战只有真浏览器指纹过得去。
+typedef WhosWebViewFetch =
+    Future<String?> Function(String targetUrl, {required int minLength});
+
 /// 取页失败原因分类（给界面翻中文提示用）。
 enum WhosFetchFailureKind {
   /// 一次都没连上/超时：多半是本机没网或没梯子。
@@ -55,6 +61,8 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
     Future<void> Function(Duration)? sleep,
     this.timeout = const Duration(seconds: 60),
     this.triesPerChannel = 2,
+    this.webViewFetch,
+    this.channelCooldown = const Duration(minutes: 5),
   }) : _client = client ?? http.Client(),
        _sleep = sleep ?? Future.delayed;
 
@@ -70,6 +78,19 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
   final Future<void> Function(Duration) _sleep;
   final Duration timeout;
   final int triesPerChannel;
+
+  /// 真浏览器兜底（可空：测试/桌面无 WebView 时不给）。
+  final WhosWebViewFetch? webViewFetch;
+
+  /// 某通道连续失败后的休息时长。
+  final Duration channelCooldown;
+
+  /// 通道冷却表（host → 休息到何时）。2026-12-08 用户真机实况：
+  /// 三条通道同时哑（validator.nu 502 / w3 取不到 / 直连被 CF 挡），
+  /// 不给冷却就变成每页 6 次白等 + 2 秒退避，整轮爬取被拖死，
+  /// 界面上只剩「第 N 次没取到」刷屏——冷却让坏通道自动让位。
+  final Map<String, DateTime> _cooldownUntil = {};
+  final Map<String, int> _failStreak = {};
 
   /// 最近一次取页失败的原因（成功后清零）。服务层据此在连续
   /// 失败时给中文提示，单个页失败不打扰。
@@ -96,14 +117,46 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
     return body.length >= minLength && !body.contains('Just a moment');
   }
 
+  /// 通道是否在休息期。
+  bool _inCooldown(String key) {
+    final until = _cooldownUntil[key];
+    if (until == null) return false;
+    if (DateTime.now().isAfter(until)) {
+      _cooldownUntil.remove(key);
+      _failStreak.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  void _noteFailure(String key) {
+    final streak = (_failStreak[key] ?? 0) + 1;
+    _failStreak[key] = streak;
+    if (streak >= triesPerChannel) {
+      _cooldownUntil[key] = DateTime.now().add(channelCooldown);
+    }
+  }
+
   @override
   Future<String?> fetch(String targetUrl, {required int minLength}) async {
     // 通道序与 who's.py 蜘蛛一致：代取入口一 → 代取入口二 → 直连。
-    final channels = <({String url, bool viaProxyJson})>[
-      (url: validatorUrlFor(targetUrl), viaProxyJson: true),
-      (url: w3ValidatorUrlFor(targetUrl), viaProxyJson: true),
-      (url: targetUrl, viaProxyJson: false),
+    final all = <({String url, bool viaProxyJson, String key})>[
+      (url: validatorUrlFor(targetUrl), viaProxyJson: true, key: 'validator.nu'),
+      (
+        url: w3ValidatorUrlFor(targetUrl),
+        viaProxyJson: true,
+        key: 'validator.w3.org',
+      ),
+      (
+        url: targetUrl,
+        viaProxyJson: false,
+        key: Uri.parse(targetUrl).host,
+      ),
     ];
+    final live = all.where((c) => !_inCooldown(c.key)).toList();
+    // 全在休息期也别干等一页都不试：留直连这一条探路，网络/挑战
+    // 一恢复就能立刻发现并全员复活。
+    final channels = live.isEmpty ? [all.last] : live;
     WhosFetchFailure? bestFailure;
     var attempt = 0;
     final totalAttempts = channels.length * triesPerChannel;
@@ -124,6 +177,8 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
                 : resp.body;
             if (code != null && looksRealPage(code, minLength: minLength)) {
               lastFailure = null;
+              _failStreak.remove(channel.key);
+              _cooldownUntil.remove(channel.key);
               return code;
             }
             failure = const WhosFetchFailure(
@@ -144,6 +199,7 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
         }
         bestFailure = _worse(bestFailure, failure);
         lastFailure = bestFailure;
+        _noteFailure(channel.key);
         if (attempt < totalAttempts) {
           onAttemptLog?.call(
             '取页第 $attempt 次没取到（${failure.detail}），'
@@ -153,6 +209,36 @@ class MultiChannelWhosFetcher implements WhosSourceFetcher {
         }
       }
     }
+    // 三通道全灭：真浏览器兜底（Cloudflare 托管挑战只有浏览器过得去）。
+    final browserPage = await _tryWebView(targetUrl, minLength: minLength);
+    if (browserPage != null) return browserPage;
+    return null;
+  }
+
+  /// 浏览器通道：慢但能过挑战，只在 HTTP 通道全灭后接手。
+  Future<String?> _tryWebView(
+    String targetUrl, {
+    required int minLength,
+  }) async {
+    final fetchPage = webViewFetch;
+    if (fetchPage == null || _inCooldown('webview')) return null;
+    onAttemptLog?.call('取页通道都没取到，改用浏览器通道重取：$targetUrl');
+    try {
+      final page = await fetchPage(targetUrl, minLength: minLength);
+      if (page != null && looksRealPage(page, minLength: minLength)) {
+        lastFailure = null;
+        _failStreak.remove('webview');
+        return page;
+      }
+    } catch (_) {
+      // 浏览器通道起不来（平台不支持/会话没就绪）＝这条也哑，
+      // 照下面留断点处理，不当作页面没数据。
+    }
+    onAttemptLog?.call('浏览器通道也没取到，这页留到下一轮：$targetUrl');
+    // 只短暂休息：下一页可能就恢复了，别把浏览器通道整体关死。
+    _cooldownUntil['webview'] = DateTime.now().add(
+      const Duration(seconds: 20),
+    );
     return null;
   }
 

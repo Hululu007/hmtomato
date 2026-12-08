@@ -53,7 +53,7 @@ void main() {
 
   test('顶栏顺序：影视在短剧与漫剧之间', () {
     final labels = [for (final c in homeCategories) c.label];
-    expect(labels, ['推荐', '小说', '短剧', '影视', '漫剧', '漫画', '听书']);
+    expect(labels, ['推荐', '小说', '短剧', '影视', '漫剧', '漫画', '听书', '网盘']);
     expect(
       labels.indexOf('影视'),
       labels.indexOf('短剧') + 1,
@@ -117,7 +117,7 @@ void main() {
     // 点头像弹出影视站切换器（站表来自影视区统一表）。
     await tester.tap(find.byKey(const Key('home_brand_avatar')));
     await tester.pumpAndSettle();
-    expect(find.text('切换站点'), findsOneWidget);
+    expect(find.text('选择站点'), findsOneWidget);
     expect(find.text('测试影视'), findsWidgets);
     expect(tester.takeException(), isNull);
   });

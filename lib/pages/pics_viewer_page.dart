@@ -4,8 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/media_item.dart';
+import '../services/library_store.dart';
+import '../services/media_history_store.dart';
+import '../services/reader_history.dart';
 
-
+/// 简易看图页（图集/漫画的兜底阅览面）。
+///
+/// 2026.12.57：补上阅读记忆——以前这个面完全不存进度，退出后再进来
+/// 永远从第 1 章第 1 张开始（用户口径「所有播放/阅读全部要有记忆」）。
+/// 口径与 [ComicReaderPage] 完全一致：同一个 `manga` 历史作用域、
+/// 同一套字段（`chapterId` / `episode` / `position` / `positionUnit:
+/// comic-page` / `maxScroll`），所以看图面与漫画阅读器之间互通进度，
+/// 书架/历史里也能看到这本书继续读。
 class PicsViewerPage extends StatefulWidget {
   const PicsViewerPage({
     super.key,
@@ -13,6 +23,9 @@ class PicsViewerPage extends StatefulWidget {
     required this.episodes,
     required this.startIndex,
     required this.resolve,
+    this.bookId,
+    this.cover = '',
+    this.readerStore,
     this.onIndexChanged,
     this.onAddToShelf,
     this.onSwitchSource,
@@ -22,6 +35,14 @@ class PicsViewerPage extends StatefulWidget {
   final List<Chapter> episodes;
   final int startIndex;
   final Future<List<String>> Function(Chapter episode) resolve;
+
+  /// 记忆身份（`engine:<siteId>:<seriesId>`）。为空时本页不存进度——
+  /// 没有稳定身份时存了也对不上，只会污染历史。
+  final String? bookId;
+  final String cover;
+
+  /// 测试/多库注入；生产用 [LibraryStore.instance]。
+  final ReaderStore? readerStore;
   final void Function(int index)? onIndexChanged;
   final VoidCallback? onAddToShelf;
   final void Function(int index)? onSwitchSource;
@@ -30,7 +51,8 @@ class PicsViewerPage extends StatefulWidget {
   State<PicsViewerPage> createState() => _PicsViewerPageState();
 }
 
-class _PicsViewerPageState extends State<PicsViewerPage> {
+class _PicsViewerPageState extends State<PicsViewerPage>
+    with WidgetsBindingObserver {
   late int _index = widget.startIndex.clamp(0, widget.episodes.length - 1);
   List<String> _urls = [];
   String? _error;
@@ -40,19 +62,90 @@ class _PicsViewerPageState extends State<PicsViewerPage> {
   bool _chrome = false;
   final PageController _controller = PageController();
 
+  /// 记忆：与漫画阅读器同一个 `manga` 作用域，两处互通。
+  late final ReaderStore _readerStore = scopedHistoryStore(
+    widget.readerStore ?? LibraryStore.instance,
+    'manga',
+  );
+  late final _history = ReaderHistory(_readerStore);
+  Timer? _saveTimer;
+
+  bool get _remembers => (widget.bookId ?? '').isNotEmpty;
+
   @override
   void initState() {
     super.initState();
     // 看图要的是整块屏幕：系统状态栏和导航栏都收走，退出时还原。
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (_remembers) WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 退到后台就落盘：看图过程被系统杀掉也不丢位置。
+    if (state != AppLifecycleState.resumed) {
+      _saveTimer?.cancel();
+      unawaited(_saveProgress());
+    }
+  }
+
+  @override
   void dispose() {
+    if (_remembers) WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
+    unawaited(_saveProgress());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 上一次看到哪儿（本章内的第几张 + 是否同一章）。
+  Future<({int chapter, double page})?> _loadSaved() async {
+    if (!_remembers) return null;
+    try {
+      final saved = await _history.load(widget.bookId!);
+      if (saved?['positionUnit'] != 'comic-page') return null;
+      final chapter = saved?['episode'];
+      final page = saved?['position'];
+      if (chapter is! num || page is! num || !page.isFinite) return null;
+      return (chapter: chapter.toInt(), page: page.toDouble());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 落盘当前章 + 张位置。翻页时防抖，切章/退出/进后台立即写。
+  Future<void> _saveProgress() async {
+    if (!_remembers || _urls.isEmpty) return;
+    final chapter = widget.episodes.isEmpty ? null : widget.episodes[_index];
+    if (chapter == null) return;
+    final position = _page.toDouble().clamp(0.0, _urls.length.toDouble());
+    await _history.save({
+      'id': widget.bookId!,
+      'bookId': widget.bookId!,
+      'kind': 'manga',
+      'title': widget.seriesTitle,
+      'cover': widget.cover,
+      'chapterId': chapter.itemId,
+      'episode': _index,
+      'position': position,
+      'maxScroll': _urls.length.toDouble(),
+      'positionUnit': 'comic-page',
+      'progress': widget.episodes.isEmpty
+          ? 0.0
+          : ((_index + position / _urls.length) / widget.episodes.length)
+                .clamp(0.0, 1.0),
+      'time': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  void _scheduleSave() {
+    if (!_remembers) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), () {
+      unawaited(_saveProgress());
+    });
   }
 
   /// 按屏幕宽度降采样解码：条漫长图原尺寸解码会超过 GPU 纹理上限
@@ -68,17 +161,30 @@ class _PicsViewerPageState extends State<PicsViewerPage> {
       _error = null;
       _page = 0;
     });
+    // 历史读与取图并行，别把网络又串在恢复后面。
+    final savedFuture = _loadSaved();
     try {
       final urls = await widget.resolve(widget.episodes[_index]);
       if (!mounted) return;
+      final saved = await savedFuture;
+      if (!mounted) return;
+      // 只有「同一章」才恢复本章内的张位置；换了章就从第 1 张看。
+      final restore = saved != null &&
+              saved.chapter == _index &&
+              urls.isNotEmpty
+          ? saved.page.floor().clamp(0, urls.length - 1).toInt()
+          : 0;
       setState(() {
         _urls = urls;
+        _page = restore;
         _loading = false;
       });
-      if (_controller.hasClients) _controller.jumpToPage(0);
-      // 首屏第 0 页不会触发 onPageChanged，之前下 1–2 页要等用户
-      // 翻到第 1 页才开始预取；开章就把第 1–2 页也预取上。
-      for (var i = 1; i <= 2 && i < _urls.length; i++) {
+      if (_controller.hasClients) _controller.jumpToPage(restore);
+      // 首屏这一页不会触发 onPageChanged，之前下 1–2 页要等用户
+      // 翻到下一页才开始预取；开章就把下面 1–2 页也预取上。
+      for (var i = restore + 1;
+          i <= restore + 2 && i < _urls.length;
+          i++) {
         unawaited(
           precacheImage(
             _providerFor(context, _urls[i]),
@@ -98,6 +204,8 @@ class _PicsViewerPageState extends State<PicsViewerPage> {
   void _jump(int delta) {
     final next = _index + delta;
     if (next < 0 || next >= widget.episodes.length) return;
+    _saveTimer?.cancel();
+    unawaited(_saveProgress());
     setState(() => _index = next);
     widget.onIndexChanged?.call(next);
     _load();
@@ -166,6 +274,7 @@ class _PicsViewerPageState extends State<PicsViewerPage> {
                       itemCount: _urls.length,
                       onPageChanged: (page) {
                         setState(() => _page = page);
+                        _scheduleSave();
                         // 看到当前页就预取下 1–2 页的图片字节，
                         // 翻页不再现下现等；失败静默，不管它。
                         for (var i = 1; i <= 2; i++) {

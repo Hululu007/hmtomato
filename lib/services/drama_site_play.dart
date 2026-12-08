@@ -616,6 +616,32 @@ Future<void> _openDramaSitePlayback(
   }
 
   var resolvedEpisodes = episodes;
+  // 落盘目录优先（2026-12-05 用户再报「书架保存的打开还是慢」）：上次取
+  // 到的章节表已经存在本地时，点开立刻开页，不再站在原地点着转圈等整本
+  // 章节表。上游刷新改到开页之后在后台跑（[DramaSiteDetailCache.revalidate]），
+  // 拿回新章节表就直接覆盖缓存，下次点开就是最新的。
+  if (resolvedEpisodes == null) {
+    final snapshot = DramaSiteDetailCache.instance.peek(
+      siteId: siteId,
+      seriesId: seriesId,
+    );
+    if (snapshot != null) {
+      cachedDetail = snapshot;
+      resolvedEpisodes = [
+        for (final episode in snapshot.episodes)
+          Chapter(
+            itemId: episode.videoId,
+            title: episode.title,
+            volumeName: '',
+          ),
+      ];
+      DramaSiteDetailCache.instance.revalidate(
+        siteId: siteId,
+        seriesId: seriesId,
+        loader: () => client.detail(seriesId),
+      );
+    }
+  }
   if (resolvedEpisodes == null) {
     try {
       final loaded = await loadSiteDetail();

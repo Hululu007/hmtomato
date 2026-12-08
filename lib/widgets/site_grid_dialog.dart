@@ -8,11 +8,13 @@ import '../hiker/hiker_sites.dart';
 import '../services/cultivation.dart';
 import '../services/idj_plugin_store.dart';
 import '../services/playlet_share.dart';
+import '../services/site_detect_batch.dart';
 import '../services/site_health.dart';
 import '../services/site_thumb_cache.dart';
 import '../services/source_registry.dart';
 import 'plugin_zone_view.dart';
 import 'series_detail/moyi_detail_theme.dart';
+import 'site_detect_report.dart';
 import 'site_thumb_image.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'xp/xp_window_kit.dart';
@@ -200,6 +202,12 @@ Future<String?> showSiteGridDialog({
   /// 批量导出选中的海阔规则（打成 zip），返回提示语；null = 失败。
   /// 不传则批量条里不出现「导出」钮。
   Future<String?> Function(List<SiteGridEntry> entries)? onExportHikerBatch,
+
+  /// 长按单个站「爬取数据」（2026-12-08 用户令：选择站点也要能
+  /// 直接把这个站的数据爬进本地库）。只在非内置区条目上挂——
+  /// 内置站是 App 自带源，不涉及爬取。不传则菜单不出现该项
+  /// （行为不变）。
+  Future<void> Function(SiteGridEntry entry)? onCrawlSite,
 }) async {
   if (sites.isEmpty && !enablePluginZone) return null;
   final screenHeight = MediaQuery.of(context).size.height;
@@ -226,6 +234,7 @@ Future<String?> showSiteGridDialog({
         onShareHiker: onShareHiker,
         onExportHiker: onExportHiker,
         onExportHikerBatch: onExportHikerBatch,
+        onCrawlSite: onCrawlSite,
       );
     },
   );
@@ -253,6 +262,7 @@ class SiteGridDialog extends StatefulWidget {
     this.onShareHiker,
     this.onExportHiker,
     this.onExportHikerBatch,
+    this.onCrawlSite,
   });
 
   final List<SiteGridEntry> sites;
@@ -292,6 +302,9 @@ class SiteGridDialog extends StatefulWidget {
   /// 批量导出海阔规则（见 [showSiteGridDialog] 同名参数）。
   final Future<String?> Function(List<SiteGridEntry> entries)?
   onExportHikerBatch;
+
+  /// 长按站「爬取数据」（见 [showSiteGridDialog] 同名参数）。
+  final Future<void> Function(SiteGridEntry entry)? onCrawlSite;
 
   @override
   State<SiteGridDialog> createState() => _SiteGridDialogState();
@@ -361,8 +374,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     // 靠 revision / pickerSort 监听重画状态点与排序。
     unawaited(SiteHealthPrefs.instance.load());
     unawaited(SiteHealthStore.instance.load());
+    // 一键检测结果（2026-12-08 用户令）：进弹窗把上次结果取回来，
+    // 站卡上的「失效」角标与「有效置顶」排序立刻生效；检测过程中
+    // 每站落一条就 revision+1，这里跟着重画。
+    unawaited(SiteDetectResults.instance.load());
     SiteHealthStore.instance.revision.addListener(_onHealthChanged);
     SiteHealthPrefs.instance.pickerSort.addListener(_onHealthChanged);
+    SiteDetectResults.instance.revision.addListener(_onHealthChanged);
     if (widget.focusSiteId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToFocus();
@@ -377,12 +395,99 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
   void dispose() {
     SiteHealthStore.instance.revision.removeListener(_onHealthChanged);
     SiteHealthPrefs.instance.pickerSort.removeListener(_onHealthChanged);
+    SiteDetectResults.instance.revision.removeListener(_onHealthChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   void _onHealthChanged() {
     if (mounted) setState(() {});
+  }
+
+  /// 一键检测（2026-12-08 用户令）：点了就后台静默扫，不弹确认框、
+  /// 不挡操作；每站出结果立刻落盘（角标一个个亮起来），全部跑完
+  /// 从根导航弹一份报告——用户中途关掉本弹窗也照样弹得到。
+  Future<void> _runDetectAll() async {
+    if (SiteDetectResults.instance.running.value) return;
+    final targets = detectTargetsFor(_entries.map((entry) => entry.id));
+    if (targets.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('这里没有可检测的站')),
+      );
+      return;
+    }
+    // 2026-12-08 用户令第二版：用户点了不知道这是检测、也不知道在后台跑，
+    // 这里先明确一句（不弹确认框、不挡操作）。
+    _snackHere(
+      '后台检测 ${targets.length} 个站（结构·可达·取样），不影响你操作，跑完出报告',
+    );
+    unawaited(_runDetectBatch(targets));
+  }
+
+  Future<void> _runDetectBatch(List<SourceEntry> targets) async {
+    final outcomes = await SiteDetectBatch.run(targets);
+    if (outcomes.isEmpty) return;
+    await SiteDetectReportPresenter.instance.show(
+      outcomes,
+      fallbackContext: mounted ? context : null,
+    );
+  }
+
+  /// 左上角「一键检测」钮（2026-12-08 用户令第二版）：
+  /// 用户反馈原来那个钮看着像刷新、跑起来只剩个「3/12」猜不出在干嘛。
+  /// 现在缩小成 30×30 的小图标（18px，诊断图标），跑起来写成
+  /// 「检测中 3/12」，一眼能认这是检测进度，不是加载转圈。
+  Widget _detectAllButton() {
+    final results = SiteDetectResults.instance;
+    return ValueListenableBuilder<bool>(
+      valueListenable: results.running,
+      builder: (context, running, _) {
+        if (!running) {
+          return SizedBox(
+            width: 30,
+            height: 30,
+            child: IconButton(
+              key: const ValueKey('site-grid-detect-all'),
+              tooltip: '一键检测：后台跑，跑完出报告',
+              iconSize: 18,
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(
+                width: 30,
+                height: 30,
+              ),
+              icon: const Icon(Icons.troubleshoot, color: moyiCyan),
+              onPressed: _runDetectAll,
+            ),
+          );
+        }
+        return ValueListenableBuilder<({int done, int total, String name})>(
+          valueListenable: results.progress,
+          builder: (context, progress, _) => SizedBox(
+            height: 30,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: moyiCyan,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '检测中 ${progress.done}/${progress.total}',
+                  key: const ValueKey('site-grid-detect-progress'),
+                  style: const TextStyle(fontSize: 12, color: moyiCyan),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// 切区：点区签或左右滑触发；记下翻页方向给滑动动画用。
@@ -512,9 +617,18 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       isHikerSiteId(entry.id) &&
       (widget.onUninstallHiker != null || widget.onShareHiker != null);
 
-  /// 海阔条目长按菜单：卸载（确认后真删、列表当场摘行）/ 分享
-  /// （编海阔口令复制到剪切板 + 中文提示）。
-  Future<void> _showHikerMenu(SiteGridEntry entry) async {
+  /// 非内置区条目的长按菜单：爬取数据（调用方给了回调时）、
+  /// 海阔站的分享/导出/卸载、导入站的删除。内置区长按仍是原来的
+  /// 隐藏确认，行为不变。
+  bool _canSiteMenu(SiteGridEntry entry) =>
+      _canHikerMenu(entry) ||
+      (widget.onCrawlSite != null && entry.zone != SiteGridZone.builtin);
+
+  /// 单个站长按菜单：爬取数据 / 分享 / 导出规则 / 卸载 / 删除。
+  Future<void> _showSiteMenu(SiteGridEntry entry) async {
+    final canCrawl =
+        widget.onCrawlSite != null && entry.zone != SiteGridZone.builtin;
+    final hikerMenu = _canHikerMenu(entry);
     final action = await showDialog<String>(
       context: context,
       builder: (menuContext) => XpAlertDialog(
@@ -526,6 +640,20 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (canCrawl)
+              ListTile(
+                key: const ValueKey('site-grid-site-crawl'),
+                leading: const Icon(
+                  Icons.download_for_offline_outlined,
+                  color: XpPalette.iconAccent,
+                ),
+                title: const Text('爬取数据', style: TextStyle(fontSize: 15)),
+                subtitle: const Text(
+                  '把这个站的内容爬进本地库，断了能续跑',
+                  style: TextStyle(fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(menuContext, 'crawl'),
+              ),
             if (widget.onShareHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-share'),
@@ -554,6 +682,27 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 ),
                 onTap: () => Navigator.pop(menuContext, 'export'),
               ),
+            if (!hikerMenu && _canDelete(entry))
+              ListTile(
+                key: const ValueKey('site-grid-site-delete'),
+                leading: Icon(
+                  entry.zone == SiteGridZone.import
+                      ? Icons.delete_outline
+                      : Icons.visibility_off_outlined,
+                  color: XpPalette.destructiveInk,
+                ),
+                title: Text(
+                  entry.zone == SiteGridZone.import ? '删除' : '隐藏',
+                  style: const TextStyle(fontSize: 15),
+                ),
+                subtitle: Text(
+                  entry.zone == SiteGridZone.import
+                      ? '从站点列表移除这个导入站'
+                      : '从列表藏起来，站不删',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(menuContext, 'delete'),
+              ),
             if (widget.onUninstallHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-uninstall'),
@@ -580,7 +729,15 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       ),
     );
     if (!mounted || action == null) return;
-    if (action == 'share') {
+    if (action == 'crawl') {
+      final handler = widget.onCrawlSite;
+      if (handler == null) return;
+      // 先关掉选择站点弹窗，爬取窗口在干净的上层开。
+      Navigator.of(context).pop();
+      await handler(entry);
+    } else if (action == 'delete') {
+      await _confirmDelete(entry);
+    } else if (action == 'share') {
       await _shareHiker(entry);
     } else if (action == 'export') {
       await _exportHiker(entry);
@@ -895,14 +1052,33 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             children: [
               Row(
                 children: [
+                  // 左上角一键检测（2026-12-08 用户令）：批量模式下
+                  // 不显示，避免和勾选语义打架。
+                  if (!_batchMode) _detectAllButton(),
+                  const SizedBox(width: 4),
                   Text(
-                    _batchMode ? '批量管理' : '切换站点',
+                    // 2026-12-08 用户令：这里的标题原来写「切换站点」，
+                    // 会被读成「已进入切换模式」，改成直白的「选择站点」；
+                    // 批量模式下仍是「批量管理」。
+                    _batchMode ? '批量管理' : '选择站点',
+                    key: const ValueKey('site-grid-title'),
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
                   ),
+                  if (!_batchMode) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '共 ${_entries.length} 站',
+                      key: const ValueKey('site-grid-count'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: moyiMutedOnDark,
+                      ),
+                    ),
+                  ],
                   const Spacer(),
                   if (_batchMode)
                     TextButton(
@@ -1228,10 +1404,22 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
         for (final entry in filtered)
           if (entry.group == group) entry,
       ];
-      if (!healthSort) return entries;
-      return stableHealthSort(
-        entries,
-        (entry) => SiteHealthStore.instance.scoreOf(entry.id),
+      // 一键检测排序（2026-12-08 用户令）：检测出来的有效站置顶、
+      // 失效站沉底，没检测过的居中；同档保健康排序/原序——所以
+      // 健康排序先做，检测分档最后套。
+      final healthSorted = healthSort
+          ? stableHealthSort(
+              entries,
+              (entry) => SiteHealthStore.instance.scoreOf(entry.id),
+            )
+          : entries;
+      final hasDetect = entries.any(
+        (entry) => SiteDetectResults.instance.recordOf(entry.id) != null,
+      );
+      if (!hasDetect) return healthSorted;
+      return stableDetectSort(
+        healthSorted,
+        (entry) => SiteDetectResults.instance.rankOf(entry.id),
       );
     }
 
@@ -1302,8 +1490,8 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           : () => Navigator.pop(context, entry.id),
       onLongPress: _batchMode
           ? null
-          : _canHikerMenu(entry)
-          ? () => _showHikerMenu(entry)
+          : _canSiteMenu(entry)
+          ? () => _showSiteMenu(entry)
           : _canDelete(entry)
           ? () => _confirmDelete(entry)
           : null,
@@ -1363,6 +1551,33 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                           color: _healthTierColor(tier),
                           shape: BoxShape.circle,
                           border: Border.all(color: moyiSheetFill, width: 1.5),
+                        ),
+                      ),
+                    ),
+                  // 一键检测判死的站打个「失效」角标（2026-12-08 用户令），
+                  // 和健康点分两角放，不互相盖。
+                  if (SiteDetectResults.instance.isDead(entry.id))
+                    Positioned(
+                      left: 5,
+                      bottom: 5,
+                      child: Container(
+                        key: ValueKey('site-grid-detect-dead-${entry.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD64541),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          '失效',
+                          style: TextStyle(
+                            fontSize: 9,
+                            height: 1.3,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),

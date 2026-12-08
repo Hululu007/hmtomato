@@ -9,6 +9,8 @@ import '../services/app_theme.dart';
 import '../services/audio_floating_routes.dart';
 import '../services/audio_preferences.dart';
 import '../services/episode_source_cache.dart';
+import '../services/library_store.dart';
+import '../services/media_history_store.dart';
 import '../services/native_player.dart';
 import '../services/player_preferences.dart';
 import '../widgets/home/home_design.dart';
@@ -32,6 +34,8 @@ class ListenModePage extends StatefulWidget {
     required this.episodes,
     required this.initialIndex,
     required this.resolveSource,
+    this.historyId,
+    this.historyStore,
     this.playerFactory,
     this.onAddToShelf,
   });
@@ -40,6 +44,15 @@ class ListenModePage extends StatefulWidget {
   final String coverUrl;
   final List<Chapter> episodes;
   final int initialIndex;
+
+  /// 记忆身份（剧 id）。非空时本页自己按集 + 集内秒数记忆：以前只在
+  /// 退出把位置回传宿主，进程被杀 / 直接返回桌面就全丢了（用户口径
+  /// 「所有播放/阅读全部要有记忆」）。这里用自己的 `listen` 历史作用域
+  /// 落盘，不碰宿主那套（宿主的站点卡片续播仍按原 kind 记录）。
+  final String? historyId;
+
+  /// 测试/多库注入；生产用 [LibraryStore.instance]。
+  final ReaderStore? historyStore;
 
   /// 解析某集的播放地址（宿主传 [EpisodeSourceCache] 的取流链路）。
   final Future<EpisodeSource?> Function(Chapter episode) resolveSource;
@@ -78,6 +91,18 @@ class _ListenModePageState extends State<ListenModePage>
   /// 页面位置流不再整页 setState，所以它也必须有自己的通知。
   final ValueNotifier<Duration> _duration = ValueNotifier(Duration.zero);
 
+  /// 记忆作用域 `listen:<剧id>`：与宿主（站点卡片续播）那套历史分开存，
+  /// 各写各的，互不覆盖。
+  late final ReaderStore? _historyStore = (widget.historyId ?? '').isEmpty
+      ? null
+      : scopedHistoryStore(
+          widget.historyStore ?? LibraryStore.instance,
+          'listen',
+        );
+
+  /// 播放中每 5 秒落一次盘（一次 Hive 写，不堵播放）。
+  Timer? _persistTimer;
+
   // Official listen mode is ShortSeriesActivity, which hides the capsule.
   @override
   void didChangeDependencies() {
@@ -94,13 +119,80 @@ class _ListenModePageState extends State<ListenModePage>
       onAction: _handleRemoteAction,
       onBecomingNoisy: _handleBecomingNoisy,
     );
-    unawaited(_load(_index, autoplay: true));
+    unawaited(_startWithResume());
+    _persistTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_player?.playWhenReady ?? false) unawaited(_savePosition());
+    });
     PlayerPreferences.loadPlaybackRate().then((rate) {
       if (!mounted) return;
       _rate = _rates.contains(rate) ? rate : 1.0;
       unawaited(_player?.setRate(_rate));
       if (mounted) setState(() {});
     });
+  }
+
+  /// 起播：先读上次听到哪儿，再交给 [_load]。
+  ///
+  /// 只恢复「同一集里的秒数」：宿主传进来的 [ListenModePage.initialIndex]
+  /// 是用户当场点的集，属于明确的起播点，不拿历史去抢它。
+  Future<void> _startWithResume() async {
+    final startAt = await _loadSavedPosition();
+    if (!mounted || _popped) return;
+    await _load(_index, autoplay: true, startAt: startAt);
+  }
+
+  Future<Duration> _loadSavedPosition() async {
+    final store = _historyStore;
+    if (store == null || widget.episodes.isEmpty) return Duration.zero;
+    try {
+      final saved = await store.historyEntry(widget.historyId!);
+      if (saved == null) return Duration.zero;
+      final episode = saved['episode'];
+      final position = saved['position'];
+      if (episode is! num || position is! num || !position.isFinite) {
+        return Duration.zero;
+      }
+      if (episode.toInt() != _index) return Duration.zero;
+      if (saved['chapterId'] != widget.episodes[_index].itemId) {
+        return Duration.zero;
+      }
+      final seconds = position.toDouble();
+      if (seconds <= 0) return Duration.zero;
+      return Duration(milliseconds: (seconds * 1000).round());
+    } catch (_) {
+      return Duration.zero;
+    }
+  }
+
+  /// 把「第几集 + 本集听到多少秒」写进 `listen` 历史。
+  ///
+  /// 调用点：起播后巡检（5 秒一次）、切集前、退出、进后台。
+  Future<void> _savePosition() async {
+    final store = _historyStore;
+    final player = _player;
+    if (store == null || player == null || widget.episodes.isEmpty) return;
+    if (_index < 0 || _index >= widget.episodes.length) return;
+    final episode = widget.episodes[_index];
+    final position = player.position;
+    final duration = player.duration;
+    try {
+      await store.addHistory({
+        'id': widget.historyId!,
+        'kind': 'listen',
+        'title': widget.seriesTitle,
+        'cover': widget.coverUrl,
+        'chapterId': episode.itemId,
+        'episode': _index,
+        'position': position.inMilliseconds / 1000,
+        'duration': duration.inMilliseconds / 1000,
+        // 单集有声没有「页」，progress 只给列表页兜底排序用。
+        'progress': 0.0,
+        'maxScroll': 0.0,
+        'time': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      // 存储失败不影响播放。
+    }
   }
 
   void _handleRemoteAction(String action) {
@@ -128,6 +220,10 @@ class _ListenModePageState extends State<ListenModePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 进后台先落一次盘：进程被系统回收也不丢进度。
+    if (state != AppLifecycleState.resumed) {
+      unawaited(_savePosition());
+    }
     if (state != AppLifecycleState.resumed &&
         !AudioPreferences.instance.backgroundPlayback.value) {
       unawaited(_player?.pause());
@@ -139,6 +235,9 @@ class _ListenModePageState extends State<ListenModePage>
   @override
   void dispose() {
     _popped = true;
+    _persistTimer?.cancel();
+    // 顺序要紧：先按还没释放的播放器读一次位置，再释放。
+    unawaited(_savePosition());
     WidgetsBinding.instance.removeObserver(this);
     NativePlayer.clearRemoteCommandHandler();
     _completedSub?.cancel();
@@ -151,13 +250,19 @@ class _ListenModePageState extends State<ListenModePage>
     super.dispose();
   }
 
-  Future<void> _load(int index, {required bool autoplay}) async {
+  Future<void> _load(
+    int index, {
+    required bool autoplay,
+    Duration startAt = Duration.zero,
+  }) async {
     if (_switching || widget.episodes.isEmpty) return;
     _switching = true;
     // messenger 要等首个 await 之后再取：initState 的同步前缀里
     // dependOnInheritedWidget 会触发框架断言。
     ScaffoldMessengerState? messenger;
     try {
+      // 切集前先把上一集的进度落盘（_index 此时还是旧集）。
+      unawaited(_savePosition());
       final source = await widget.resolveSource(widget.episodes[index]);
       if (!mounted || _popped) return;
       messenger = ScaffoldMessenger.maybeOf(context);
@@ -187,6 +292,10 @@ class _ListenModePageState extends State<ListenModePage>
         created = player;
         await player.create(url, keyHex);
         await player.setRate(_rate);
+        // 续听：同一集接着上次的秒数播；跨集由宿主卡片续播另管。
+        if (startAt > Duration.zero) {
+          await player.seek(startAt);
+        }
         if (autoplay) unawaited(player.play());
         _completedSub?.cancel();
         _completedSub = player.completedStream.listen((completed) {

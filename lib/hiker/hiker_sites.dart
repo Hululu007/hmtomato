@@ -7,6 +7,7 @@ import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 import '../services/drama_site_content.dart';
 import '../widgets/site_grid_dialog.dart';
 import 'haikuo_clipboard.dart';
+import 'haikuo_cloud6.dart';
 import 'haikuo_codec.dart';
 import 'haikuo_export.dart';
 import 'haikuo_program.dart';
@@ -115,6 +116,52 @@ Future<String?> hikerShareCodeForSite(
   final program = await hikerProgramForSiteId(siteId, store: store);
   if (program == null) return null;
   return HaikuoCodec.buildShareCode(program);
+}
+
+/// 长按分享（官方短口令版，2026-12-08 用户令）：官方 App 分享出来
+/// 的是**云剪贴板短码**，不是几百字的 ￥ 长口令——
+///
+/// ```
+/// 云6oooole/xxxxxx/cocmel73udir3ubr
+/// 小程序：看看鸭
+/// ```
+///
+/// 所以这里照同一形态走：先把规则的 ￥ 口令文本真上传到云剪贴板 6
+/// （[uploadCloud6ShareCode]，与官方同一个服务端），再把返回的短码
+/// 拼成上面两行。上传失败（离线 / 服务端抽风）回落到本地 ￥ 长口令，
+/// 分享不因此断掉，只是变长。
+///
+/// [upload] 仅供测试注入假传输，默认走真上传。
+Future<HikerShareCode?> hikerCloudShareCodeForSite(
+  String siteId, {
+  HaikuoStore? store,
+  Future<HaikuoCloud6Upload> Function(String content)? upload,
+}) async {
+  final program = await hikerProgramForSiteId(siteId, store: store);
+  if (program == null) return null;
+  final content = HaikuoCodec.buildShareCode(program);
+  try {
+    final uploaded = await (upload ?? uploadCloud6ShareCode)(content);
+    return HikerShareCode(
+      text: buildCloud6ShareText(
+        path: uploaded.path,
+        password: uploaded.password,
+        title: program.name,
+      ),
+      shortForm: true,
+    );
+  } catch (_) {
+    // 上传不通就退回长口令：能导就行，不让用户空手。
+    return HikerShareCode(text: content, shortForm: false);
+  }
+}
+
+/// 分享结果：口令文本 + 是不是官方那种云短码（决定提示怎么说）。
+class HikerShareCode {
+  const HikerShareCode({required this.text, required this.shortForm});
+
+  final String text;
+  final bool shortForm;
 }
 
 /// 导出单条海阔规则文件（2026-12-07 用户令：要官方那种分享和导出）。

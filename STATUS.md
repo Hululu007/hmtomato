@@ -1,3 +1,47 @@
+## 2026.12.57（一键检测 / 记忆补齐 / 删导入数据库入口 / 书架再提速）
+
+### 1. 站源管理删「导入数据库」入口
+- `source_management_page.dart`：删掉 `_section('import')` 里 key
+  `source-management-unified-import` 那行统一导入入口（连 `_startUnifiedImport`、
+  `ActressDbImportService` 装配、`sql_text_stream` / `file_selector` 等只为它服务的 import 一并删）。
+- 保留：同分组的「源检测」入口、页尾逐文件「导入 Python / Jar / JS / XBPQ」、数据库管理页自己那套导入。
+
+### 2. 站点库弹窗左上角「一键检测」
+- `site_detect_batch.dart`（新）：`SiteDetectResults` 按 siteId 记最后一次结果
+  （state / 通过步数 / 说明 / 时间），落 SharedPreferences（键 `site_detect_results_v1`），
+  重启后「失效」角标与置顶顺序还在；`SiteDetectBatch.run` 后台静默批量扫，
+  口径 = 结构 + 可达 + 取样（不扫风险、不试播放，那是源检测页的深检），
+  单站 30 秒超时按「无法判定」记（不打失效），并发 4，每站出结果立刻落盘 + revision+1。
+- `site_grid_dialog.dart`：标题行最左加按钮（key `site-grid-detect-all`），
+  **不弹确认框**、不挡操作，跑起来原地转圈显示 `3/12` 进度；订阅 `revision` 实时重画。
+  站卡左上角 `site-grid-detect-dead-<id>` 打「失效」角标（与健康点在两侧，不互盖）。
+  排序：先按健康分，最后套检测分档——有效置顶 / 没测过的居中 / 失效沉底，同档保原序。
+- `site_detect_report.dart`（新）：跑完从**根导航**弹报告（main.dart 首帧后 bind，
+  中途关掉站点库弹窗照样弹得到），列出可用/部分/失效数、失效站逐条说明、
+  有效置顶名单，可「清掉失效标记」。
+- 测试：`test/site_detect_batch_test.dart` 12 条（记录落盘/读回、失效与可用判定、
+  三档排序稳定性、目标映射去重、清失效）。
+
+### 3. 书架/收藏点开再提速
+- `drama_detail_cache.dart` 增落盘层：目录按站点+条目写到 `drama_catalog_cache.json`，
+  冷启动 `DramaSiteDetailCache.instance.hydrate()`（main.dart 启动链）读回内存，
+  点开立刻有目录可开页，上游刷新退到后台；读坏/读不到只按空缓存处理，不挡启动。
+- 打开链保持 12.56 的口径：形态能判就不取流、离线直读只对小说。
+
+### 4. 播放/阅读记忆补齐
+- 图片浏览（`pics_viewer_page.dart`）：改记 PlaybackResume 口径——按条目记
+  `position`（第几张）+ 每章页码，重开续到原图；退出/切图即落盘。
+- 听书（`listen_mode_page.dart`）：补上恢复位置与原位置保存两处（此前只记集号）。
+- 短剧内嵌（`inline_video_playback.dart` / `player_page`）：进页先恢复原集原秒，
+  保存时机与全屏播放器同一套（暂停/切集/完播/退出）。
+- 漫画 / 小说 / 影视：沿用 `comic_reader_session`（manga 作用域）、`reader_history`、
+  `PlaybackResume`（mdk/mpv/exo 三内核各自内部读同一份历史）。
+
+### 出包
+- `build-local-1257.sh` → `app-release.apk`（82.8MB，arm64，release，2026.12.57+20261257）。
+- 单测：新加 12 条全绿；`site_library_registry_test.dart` 里两条 `syncSqlSites` 用例
+  在 HEAD 12.56 上就红（已 git stash 复核确认与本次改动无关），未动。
+
 ## 2026.12.56（源检测搬进壳 / 书架打开提速 / 同步上游 EPUB 结构化块）
 
 ### 1. 源检测（照「源检测」0.1.35 的口径搬）
@@ -1463,3 +1507,23 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 ## 5. 未验
 - 真机未验：拖动预览帧在手感上是否够跟手（200 ms 节流）、影视区空态提示、
   市场装「影视站点合集」后站点是否立刻回来（只有单测覆盖对账口径）。
+
+## 2026.12.58（2026-12-08 用户令三件 + 爬虫修复）
+- 站点库弹窗（`lib/widgets/site_grid_dialog.dart`）：标题「切换站点」→「选择站点」
+  （会被读成"已进入切换模式"），标题旁灰字「共 N 站」；`key: site-grid-title`
+  / `site-grid-count`。
+- 一键检测按钮：静止态 30×30 小图标（18px `Icons.troubleshoot`，cyan），
+  运行态换成「检测中 X/Y」+ 12px spinner；不再只显示光秃秃的 `18/396`。
+- whos 整站爬取取页：`lib/actress/whos_webview_fetch.dart` / `lib/services/web_page_fetch.dart`
+  多通道（CF 专用页 → WebView cookie 复用 → 隐藏窗口 → 直连）逐级降级，
+  502/挑战页/空页都算失败换下一条；冷却与「第 N 次没取到」中文短句，
+  不带服务名/英文原文。
+- 「选择站点」也支持爬取：弹窗新增 `onCrawlSite` 回调；非内置区站长按出菜单，
+  第一项「爬取数据」→ 关弹窗、把目标站写进 `WhosCrawlSettings` 并进数据库管理页
+  直接开爬取窗口（`lib/actress/whos_crawl_launcher.dart`）。内置站长按行为不变。
+- 测试：新增 `test/site_grid_dialog_crawl_entry_test.dart`（3 条）；`site_grid_dialog_test`
+  的「隐藏内置站」断言跟到现在的「卸载内置站点」文案。
+- 既有失败（与本版改动无关，基线同样）：`site_grid_batch_test` 批量/插件区海阔站
+  两条（后者 260s 不返回）、`video_zone_site_entries_test`「修为不到时成人站不列出」
+  （jar 成人站漏出门禁，待查）、`home_film_tab_test` 点影视 tab 与
+  `xiuxian_topbar_preview_test` 的 pumpAndSettle 超时（影视区有常驻动画/加载态）。

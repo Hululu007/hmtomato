@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../actress/whos_crawl_launcher.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -603,6 +604,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
     if (!mounted) return;
     final picked = await showSiteGridDialog(
       context: context,
+      onCrawlSite: (entry) => openWhosCrawlForSite(context, entry),
       sites: entriesWithHiker,
       selectedId: _videoZoneId,
       initialZone: initialZone,
@@ -611,7 +613,8 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
       enablePluginZone: true,
       enableHikerInPluginZone: true,
       onUninstallHiker: (entry) => uninstallHikerSite(entry.id),
-      onShareHiker: (entry) => hikerShareCodeForSite(entry.id),
+      onShareHiker: (entry) async =>
+          (await hikerCloudShareCodeForSite(entry.id))?.text,
       onExportHiker: (entry) => exportHikerRuleFile(entry.id),
       onExportHikerBatch: (entries) =>
           exportHikerRulesZip([for (final entry in entries) entry.id]),

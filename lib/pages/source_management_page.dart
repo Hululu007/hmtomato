@@ -1,15 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
-import '../actress/actress_db_import.dart';
-import '../actress/actress_db_source.dart';
-import '../actress/actress_mytv_bind.dart';
 import '../actress/all_files_access_prompt.dart';
 import '../actress/import_job_service.dart';
-import '../actress/unified_import_page.dart';
 import '../services/file_text_picker.dart';
 import '../services/import_failure_record.dart';
 import '../services/live_sources.dart';
@@ -17,7 +11,6 @@ import '../services/local_file_import.dart';
 import '../services/builtin_site_modules.dart';
 import '../services/site_library.dart';
 import '../services/source_registry.dart';
-import '../services/sql_text_stream.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'builtin_site_modules_page.dart';
 import 'local_html_viewer_page.dart';
@@ -113,13 +106,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
   /// 报障，不再依赖翻日志文件。
   ImportFailureRecord? _lastFailure;
 
-  /// 统一导入流的导入服务（与数据库管理页同款缺省装配）：
-  /// 本页顶部的「导入数据库」入口直接托管既有统一导入流，
-  /// 不另造导入器。
-  late final ActressDbImportService _dbImportService = ActressDbImportService(
-    source: ActressDbSource.instance,
-  );
-
   ImportJobService get _jobService => ImportJobService.instance;
   ImportJobPhase _lastJobPhase = ImportJobPhase.idle;
 
@@ -200,118 +186,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     await SourceRegistry.instance.load();
     _lastFailure = await ImportFailureStore.read();
     if (mounted) setState(() {});
-  }
-
-  /// 顶部「导入数据库」入口（2026-11-29 用户令补齐）：与数据
-  /// 库管理页完全同一条统一导入流——列 MYTV/db 可导文件，
-  /// 选定后由统一分发按内容认库（站点/女优/磁力/合并）并走
-  /// 后台导入任务。此前本页只有页尾的逐文件导入钮，用户在
-  /// 长列表里根本翻不到，等于没有入口。
-  Future<void> _startUnifiedImport() async {
-    if (_jobService.state.value.running) return;
-    final List<({String name, String path, int sizeBytes})> files;
-    try {
-      files = await _dbImportService.listMytvDbImportFiles();
-    } catch (e) {
-      if (!mounted) return;
-      if (isAllFilesAccessDeniedError(e)) {
-        await AllFilesAccessPromptCoordinator.instance.maybeShow(
-          context,
-          scene: AllFilesAccessPromptScene.mytvBind,
-        );
-        return;
-      }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('导入失败：${importFailureZh(e)}')));
-      return;
-    }
-    if (!mounted) return;
-    if (files.isEmpty) {
-      final bind = await ActressMytvBind.instance.ensureBound();
-      if (!mounted) return;
-      if (bind.needsPermission) {
-        await AllFilesAccessPromptCoordinator.instance.maybeShow(
-          context,
-          scene: AllFilesAccessPromptScene.mytvBind,
-        );
-        return;
-      }
-    }
-    final result = await Navigator.of(context).push<Object?>(
-      MaterialPageRoute<Object?>(
-        builder: (_) => UnifiedImportListPage(files: files),
-      ),
-    );
-    if (!mounted || result == null) return;
-    if (result == UnifiedImportListPage.pickOtherFile) {
-      await _pickOtherFileForUnifiedImport();
-      return;
-    }
-    final file = result as ({String name, String path, int sizeBytes});
-    await _runUnifiedImport(
-      path: file.path,
-      sourceName: file.name,
-      deleteAfter: false,
-    );
-  }
-
-  /// 统一导入的次要方式：系统选择器选其他位置的小文件，先
-  /// 拷进收件文件再认库分发（与数据库管理页同款）。
-  Future<void> _pickOtherFileForUnifiedImport() async {
-    if (_jobService.state.value.running) return;
-    final picked = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(label: '数据库文件', extensions: ['db', 'sql', 'gz']),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    File inbox;
-    try {
-      inbox = await _dbImportService.inboxFileFor(picked.name);
-      final sink = inbox.openWrite();
-      try {
-        await sink.addStream(picked.openRead());
-      } finally {
-        await sink.close();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('导入失败：${importFailureZh(e)}')));
-      return;
-    }
-    await _runUnifiedImport(
-      path: inbox.path,
-      sourceName: picked.name,
-      deleteAfter: true,
-    );
-  }
-
-  /// 发起统一导入：认库＋分发在 [UnifiedImportDispatch]，由
-  /// [ImportJobService] 驱动（与页面解绑，切走照常跑完）。
-  Future<void> _runUnifiedImport({
-    required String path,
-    required String sourceName,
-    required bool deleteAfter,
-  }) async {
-    if (_jobService.state.value.running) return;
-    final dispatch = UnifiedImportDispatch(
-      source: ActressDbSource.instance,
-      importService: _dbImportService,
-      siteLibrary: SiteLibraryService.instance,
-    );
-    await _jobService.start(
-      sourceName: sourceName,
-      runner: (onProgress, isCancelled) => dispatch.run(
-        path: path,
-        sourceName: sourceName,
-        deleteAfter: deleteAfter,
-        onProgress: onProgress,
-        isCancelled: isCancelled,
-      ),
-    );
   }
 
   Future<void> _check(String siteId) async {
@@ -792,32 +666,6 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 children: [
                   if (_lastFailure != null) _failureCard(_lastFailure!),
                   ..._section('import', '导入', [
-                    _rowCard(
-                      ListTile(
-                        key: const ValueKey('source-management-unified-import'),
-                        leading: const Icon(
-                          Icons.file_download_outlined,
-                          color: moyiGold,
-                        ),
-                        title: const Text(
-                          '导入数据库',
-                          style: TextStyle(color: moyiBodyOnDark),
-                        ),
-                        subtitle: Text(
-                          _jobService.state.value.running
-                              ? '正在导入：${_jobService.state.value.sourceName ?? ''}'
-                              : '从 MYTV/db 导入站点库 / 女优库 / 磁力库 / 合并库，软件按内容自动认库',
-                          style: const TextStyle(color: moyiMutedOnDark),
-                        ),
-                        trailing: const Icon(
-                          Icons.chevron_right,
-                          color: moyiMutedOnDark,
-                        ),
-                        onTap: _jobService.state.value.running
-                            ? null
-                            : _startUnifiedImport,
-                      ),
-                    ),
                     _rowCard(
                       ListTile(
                         key: const ValueKey('source-management-detect'),

@@ -6,6 +6,7 @@ import 'widgets/desktop_app_frame.dart';
 import 'widgets/reader/reader_material_localizations.dart';
 import 'services/native_player.dart';
 import 'services/desktop_platform.dart';
+import 'services/drama_detail_cache.dart';
 import 'services/drama_site_content.dart';
 import 'services/drama_sites.dart';
 import 'services/web_page_fetch.dart';
@@ -85,6 +86,7 @@ import 'services/system_proxy.dart';
 import 'widgets/editable_bottom_nav_bar.dart';
 import 'widgets/external_intake_presenter.dart';
 import 'widgets/mounted_refill_notice_presenter.dart';
+import 'widgets/site_detect_report.dart';
 import 'widgets/lazy_indexed_stack.dart';
 import 'widgets/cultivation_level_up_dialog.dart';
 import 'widgets/home/home_design.dart';
@@ -132,6 +134,13 @@ Future<void> _prepareRuntime() async {
   // [main] 的 runZonedGuarded 捕获；文件持久化异步开启，失败只退回内存模式。
   AppLog.instance.install();
   unawaited(AppLog.instance.startPersistence());
+  // 书架/收藏点开站内条目要用的目录落盘缓存：冷启动读回内存，
+  // 之后点开立刻能开页（上游刷新退到后台）。文件读失败不影响启动。
+  try {
+    await DramaSiteDetailCache.instance.hydrate();
+  } catch (error, stack) {
+    AppLog.w('main', '目录缓存读回失败，点开时按需再取', error: error, stack: stack);
+  }
   // 启动就自动生成 MYTV/db 与 MYTV/m3u（2026-11-24 用户令，魔蚁 v63
   // 同款）：以前只在进演员库时才建目录，不进演员库文件夹就一直没有；
   // 启动先建一次，不等启动、不抛错，没权限时等用户授权后点“重新绑定”再建。
@@ -450,6 +459,9 @@ class _FqAppState extends State<FqApp> {
       // 挂载库后台补线「补好提醒」：同点位绑定（2 秒浮层、
       // 只报喜、合并、只提醒一次，见呈现器文件头）。
       MountedRefillNoticePresenter.instance.bind(_navigatorKey);
+      // 一键检测报告从根导航出：用户中途关掉站点库弹窗也弹得到
+      // （2026-12-08 用户令）。
+      SiteDetectReportPresenter.instance.bind(_navigatorKey);
       // 海阔口令剪贴板全局监听（二期）：回前台＋冷启首帧各查
       // 一次，任意页面都能弹导入确认（三护栏在检测函数里）。
       HaikuoClipboardMonitor.instance.install(
