@@ -36,6 +36,8 @@ import '../services/swipe_guide_store.dart';
 import '../services/user_facing_error.dart';
 import '../services/media_history_store.dart';
 import '../widgets/drama_pull_refresh_hint.dart';
+import '../widgets/film_strip/drama_film_strip.dart';
+import '../widgets/film_strip/film_strip_preview.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_media_card.dart';
@@ -1918,12 +1920,31 @@ class _DramaPageState extends ConsumerState<DramaPage>
   ) {
     final grid = _gridShape(channel);
     if (grid != null) {
-      return _browseGrid(
-        state,
-        items,
-        columns: grid.columns,
-        gridKey: grid.gridKey,
-        titleMaxLines: grid.titleMaxLines,
+      // 固定区（2026-12-09 用户令「短剧区也加」+分类以上固定）：
+      // 搜索行/频道条本就是悬浮固定层，胶卷带放在频道条正下方、
+      // 网格之外——滑动时分类以上（含胶卷带）全部固定，只有
+      // 下方网格滚动。胶卷带可见卡自动静音预览播放。
+      return Column(
+        children: [
+          SizedBox(
+            height: MediaQuery.paddingOf(context).top + _topChromeHeight,
+          ),
+          DramaFilmStrip(
+            key: ValueKey('drama_film_strip.${channel.label}'),
+            items: items,
+            salt: channel.label,
+            onTap: (item) => unawaited(_openPlayer(item)),
+          ),
+          Expanded(
+            child: _browseGrid(
+              state,
+              items,
+              columns: grid.columns,
+              gridKey: grid.gridKey,
+              titleMaxLines: grid.titleMaxLines,
+            ),
+          ),
+        ],
       );
     }
     if (channel.source == DramaChannelSource.feed) {
@@ -1937,7 +1958,38 @@ class _DramaPageState extends ConsumerState<DramaPage>
           if (mounted) unawaited(_loadAdultDrama());
         });
       }
-      return _adultDramaGrid();
+      // 成人档同口径：胶卷带固定在频道条正下方、网格之外，
+      // 可见卡自动静音预览；本档只在门禁池非空时出现，
+      // 门禁口径不变（池空整档摘掉，见 adultGatedChannels）。
+      final byId = {for (final e in _adultDramaEntries) e.item.id: e};
+      return Column(
+        children: [
+          SizedBox(
+            height: MediaQuery.paddingOf(context).top + _topChromeHeight,
+          ),
+          DramaFilmStrip(
+            key: const ValueKey('drama_film_strip.adult'),
+            items: [for (final e in _adultDramaEntries) e.item],
+            salt: '成人',
+            onTap: (item) {
+              final entry = byId[item.id];
+              if (entry != null) unawaited(_openAdultDramaItem(entry));
+            },
+            resolvePreview: (item) async {
+              final entry = byId[item.id];
+              if (entry == null) return null;
+              final source = await resolveSitePreviewSource(
+                entry.siteId,
+                entry.siteItem,
+              );
+              return source == null
+                  ? null
+                  : FilmStripSource(source.url, keyHex: source.keyHex);
+            },
+          ),
+          Expanded(child: _adultDramaGrid()),
+        ],
+      );
     }
     return _LocalList(
       channel: channel,
@@ -2021,7 +2073,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
         12,
-        MediaQuery.paddingOf(context).top + _topChromeHeight + 12,
+        // 固定区含胶卷带（188），预览与真页同高不跳。
+        MediaQuery.paddingOf(context).top + _topChromeHeight + 188 + 12,
         12,
         _effectiveBottomInset(context) + 20,
       ),
@@ -2099,12 +2152,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
       onNotification: _onGridScroll,
       child: GridView.builder(
         key: Key(gridKey),
-        padding: EdgeInsets.fromLTRB(
-          12,
-          MediaQuery.paddingOf(context).top + _topChromeHeight + 12,
-          12,
-          bottomInset + 20,
-        ),
+        // 顶部留白由固定区（频道条+胶卷带）承担，网格只留 12。
+        padding: EdgeInsets.fromLTRB(12, 12, 12, bottomInset + 20),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           crossAxisSpacing: 8,
@@ -2152,12 +2201,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
       onNotification: _onAdultGridScroll,
       child: GridView.builder(
         key: const Key('drama_adult_grid'),
-        padding: EdgeInsets.fromLTRB(
-          12,
-          MediaQuery.paddingOf(context).top + _topChromeHeight + 12,
-          12,
-          bottomInset + 20,
-        ),
+        // 顶部留白由固定区（频道条+胶卷带）承担，网格只留 12。
+        padding: EdgeInsets.fromLTRB(12, 12, 12, bottomInset + 20),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           crossAxisSpacing: 8,
