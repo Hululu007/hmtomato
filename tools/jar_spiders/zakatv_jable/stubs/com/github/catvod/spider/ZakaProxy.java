@@ -14,6 +14,10 @@ public class ZakaProxy {
         return m;
     }
     public static Object[] err(int code, String msg) { return new Object[]{code, "text/plain", msg}; }
-    public static Object[] ok(String mime, Object body) { return new Object[]{200, mime, body}; }
+    // Real jar signatures (baksmali-verified 2026-12-09): ok(String,String)
+    // and ok(String,byte[]) only — an ok(String,Object) stub compiles to a
+    // missing descriptor and proxy playback dies with NoSuchMethodError.
+    public static Object[] ok(String mime, String body) { return new Object[]{200, mime, body}; }
+    public static Object[] ok(String mime, byte[] body) { return new Object[]{200, mime, body}; }
     public static String resolve(String base, String rel) { return rel; }
 }

@@ -108,6 +108,21 @@ public class SelfTest {
         check("clean dedupe", "大橋未久".equals(clean.invoke(null, "大 大 大橋未久")),
                 clean.invoke(null, "大 大 大橋未久"));
 
+        // homeContent class table (2026-12-09 device bug: single 全部
+        // category). Stub ZakaHttp returns "" so the live /categories/
+        // flattening cannot run; the fallback table must still return
+        // all 9 flat first-level rows incl. chinese-subtitle direct.
+        String homeJson = sp.homeContent(true);
+        int classRows = homeJson.split("\"type_id\"").length - 1;
+        check("home class count 9 fallback", classRows == 9, classRows);
+        check("home class chinese-subtitle direct",
+                homeJson.contains("\"/categories/chinese-subtitle/\""), homeJson);
+        check("home class models row",
+                homeJson.contains("\"/models/\""), homeJson);
+        check("home class no folder entry",
+                !homeJson.contains("\"type_id\":\"/categories/\""), homeJson);
+        System.out.println("home json: " + homeJson);
+
         System.out.println("{\"pass\":" + pass + ",\"fail\":" + fail + "}");
         if (fail > 0) System.exit(1);
     }

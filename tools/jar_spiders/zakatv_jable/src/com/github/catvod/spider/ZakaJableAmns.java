@@ -206,7 +206,15 @@ public class ZakaJableAmns extends Spider {
             }
         }
         out.put("class", classes);
-        out.put("list", parseCards(fetch("/latest-updates/"), "最新更新"));
+        // The class table must survive a failed home list fetch: if this
+        // throws, the shell loses every category and shows only 全部.
+        JSONArray list;
+        try {
+            list = parseCards(fetch("/latest-updates/"), "最新更新");
+        } catch (Throwable ignored) {
+            list = new JSONArray();
+        }
+        out.put("list", list);
         return out.toString();
     }
 
