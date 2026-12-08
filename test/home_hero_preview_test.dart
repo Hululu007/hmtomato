@@ -145,6 +145,25 @@ void main() {
       expect(opened?.id, 'a');
     });
 
+    testWidgets('首张取流失败快速跳下一张并播放', (tester) async {
+      final fake = await pumpCarousel(
+        tester,
+        resolve: (item) async =>
+            item.id == 'a' ? null : const FilmStripSource('https://x/v.m3u8'),
+      );
+      await tester.pump(kHeroPreviewSettle + const Duration(milliseconds: 50));
+      await tester.pump();
+      expect(fake.playing, isFalse);
+      // 失败 800ms 跳张 + 滑页动画 + 停稳取流，远早于 5 秒海报翻页。
+      await tester.pump(kHeroPreviewFailAdvance);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(kHeroPreviewSettle + const Duration(milliseconds: 50));
+      await tester.pump();
+      expect(find.text('片b'), findsWidgets);
+      expect(fake.playing, isTrue);
+      expect(fake.volume, 0);
+    });
+
     testWidgets('开关关不预览', (tester) async {
       await FilmStripPreviewPreferences.instance.set(false);
       var resolved = false;
