@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -17,15 +15,18 @@ import 'series_detail_theme.dart';
 ///    而不是一排灰格；同一部剧只有一张封面时，这就是「封面 + 集号角标」。
 ///
 /// 三档都拿不到就返回空串，调用方退回只画集名的旧版式——绝不拿空地址去
-/// 请求，也不拿同一张占位图铺满整屏假装有图。
+/// 请求。
+///
+/// 2026-12-08 回滚：12.62–12.64 试过「按集开流截帧补图」，实测这类站全是
+/// m3u8 分片、要过盾或加密，截帧成功率太低，用户看到的整排还是集号格，
+/// 比原来的剧照池兜底更空。这里按用户要求退回 12.59 的三档口径：
+/// 剧照池（含封面）按集号轮流铺，单张封面时就是「封面 + 集号角标」。
 class EpisodeStillResolver {
   EpisodeStillResolver({
     required this.episodes,
     this.seriesStills = const <String>[],
     this.seriesCover = '',
     this.tmdbStills = const <int, String>{},
-    this.frameFiles = const <int, String>{},
-    this.captureEnabled = false,
     this.absoluteUrl,
   });
 
@@ -39,14 +40,6 @@ class EpisodeStillResolver {
 
   /// 集下标 → 该集剧照（**绝对**地址）。刮削回来之前是空表。
   final Map<int, String> tmdbStills;
-
-  /// 集下标 → 本地截帧文件路径（见 `EpisodeFrameCapture`）：站不给每集图、
-  /// 也刮不到剧照时，用这一集自己的画面当瓦片图。截好一帧就多一条。
-  final Map<int, String> frameFiles;
-
-  /// 这台设备能不能截帧（原生通道自报）。能就是「图源还可以再来」，即使
-  /// 现在一张图都没有，也先把剧照版式撑起来，等截帧陆续落位。
-  final bool captureEnabled;
 
   /// 相对地址转绝对（详情页传 `ApiClient.absoluteUrl`）。
   final String Function(String raw)? absoluteUrl;
@@ -70,54 +63,24 @@ class EpisodeStillResolver {
     return result;
   }
 
-  /// 轮转用的图池：只取本片剧照，**不含封面**，且至少 2 张才轮。
-  ///
-  /// 2026-12-08 修：原来把封面也算进池子轮流铺，结果「本片剧照」为空
-  /// 的剧（绝大多数）每一集都是同一张海报——用户截图《妈》就是这情况，
-  /// 一排 8 格全是那张群像海报，看着等于没有图。封面绝不参与轮转；
-  /// 剧照池本身不足 2 张时也不轮，宁可退回集名小格。
-  List<String> get _rotationPool {
-    final seen = <String>{};
-    final result = <String>[];
-    for (final raw in seriesStills) {
-      final url = _abs(raw);
-      if (url.isEmpty || !seen.add(url)) continue;
-      result.add(url);
-    }
-    return result.length >= 2 ? result : const <String>[];
-  }
-
   /// 这一集该显示什么图；空串 = 没有图，画集号格。
   String urlFor(int index) {
     if (index < 0 || index >= episodes.length) return '';
     final own = _abs(episodes[index].pic);
     if (own.isNotEmpty) return own;
-    // 本集真实截帧排在刮削之前：截出来的一定是这一集的画面，比按集号
-    // 猜出来的剧照准（错季、错集名都不会串到别的集去）。
-    final frame = frameFiles[index];
-    if (frame != null && frame.isNotEmpty) return frame;
     final scraped = tmdbStills[index];
     if (scraped != null && scraped.isNotEmpty) return scraped;
-    final images = _rotationPool;
+    final images = pool;
     if (images.isEmpty) return '';
     return images[index % images.length];
   }
 
-  /// 有效不同的图有几张（集自带图 / 刮削图 / 剧照轮转，去重计数）。
-  int get distinctImageCount {
-    final set = <String>{};
-    for (var index = 0; index < episodes.length; index++) {
-      final url = urlFor(index);
-      if (url.isNotEmpty) set.add(url);
-    }
-    return set.length;
+  /// 至少一集有图才值得切剧照版式；一集都没有就保留集名小格。
+  bool get hasAnyImage {
+    if (tmdbStills.isNotEmpty) return true;
+    if (pool.isNotEmpty) return true;
+    return episodes.any((episode) => _abs(episode.pic).isNotEmpty);
   }
-
-  /// 至少 2 张不同的图才值得切剧照版式。
-  ///
-  /// 只有 1 张（典型是「只有封面」）时整排图长得一模一样，信息量为零，
-  /// 还不如集名小格带集号清楚——退回旧版式是这里唯一正确的选择。
-  bool get hasAnyImage => distinctImageCount >= 2 || captureEnabled;
 }
 
 /// 选集剧照瓦片：16:9 图 + 集名（+ 状态行），当前集描边环。
@@ -287,30 +250,6 @@ class EpisodeStillTile extends StatelessWidget {
               fontWeight: FontWeight.w800,
               color: palette.muted.withValues(alpha: 0.6),
               fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-      );
-    }
-    if (!imageUrl.startsWith('http')) {
-      // 本地截帧文件：不走网络缓存，直接读文件；读不出来照样退集号格。
-      return Image.file(
-        File(imageUrl),
-        fit: BoxFit.cover,
-        cacheWidth: 360,
-        errorBuilder: (_, _, _) => ColoredBox(
-          color: palette.soft,
-          child: Center(
-            child: Text(
-              _badge,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 26,
-                fontStyle: FontStyle.italic,
-                fontWeight: FontWeight.w800,
-                color: palette.muted.withValues(alpha: 0.6),
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
             ),
           ),
         ),

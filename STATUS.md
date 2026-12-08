@@ -1771,3 +1771,30 @@ master 200 → 变体 403（或变体侥幸 200、分片全 403）→ 播放器�
 - 回归：`whos_crawl_engine/fix/realtime_save/background` 21 条全过；
   `episode_frame_hls` 11 + `episode_frame_capture` 6 + `series_detail_episode_frames` 5 +
   `haikuo_export` 全过。
+
+## 2026.12.65（用户令「还是按照 12.59 版本的剧集预览兜底吧」）
+
+### 只回滚选集预览一条，其它全留
+- 选集图源回到 12.59 三档：① 集自带 `pic` ② TMDB 刮削剧照 `tmdbStills[集下标]`
+  ③ 本片剧照池 `[...seriesStills, seriesCover]` 去重后按集号轮（封面参与轮转）。
+- `EpisodeStillResolver` 去掉 `distinctImageCount` / `_rotationPool`，`hasAnyImage`
+  恢复为 `tmdbStills.isNotEmpty || pool.isNotEmpty || 任一集有 pic`。
+- 12.63/12.64 的 HLS 采样 + 原生截帧整条链路摘掉：删 `lib/services/episode_frame_capture.dart`、
+  `lib/services/episode_frame_hls.dart`、`android/.../EpisodeStillPlugin.kt` 及注册、
+  `onNeedStills`/`frameFiles`/`captureEnabled`/`_probeFrameCapture` 等 7 处钩子，
+  连带 3 个测试文件（frame_capture / frame_hls / episode_frames）。
+- 保留：`episode_still_preferences.dart`（设置→外观→选集剧照开关）、12.63/12.64 的爬虫七条
+  （首部日志 / 蜘蛛按需装回 / Python 依赖自检 / detail_url 四字段+探活）、分享短码超时与重试。
+
+### 验证
+- `flutter analyze lib`：0 error / 0 warning（398 info，全是既有 deprecated 基线）。
+- `test/series_detail_episode_stills_test.dart`：10 条全过（断言改成 12.59 口径：封面参与轮转、
+  单张封面也切剧照版式、两集各带图各显示各的）。
+- 详情页回归 6 个文件：7 条失败，**与改动前基线逐条一致**（`git stash` 对照跑过），
+  不是本版引入：film_test 的演员行/选集取流/预览 pumpAndSettle、page_test 剧评区滑动等
+  （历史既有，属宿主接口与本地化环境问题）。
+
+### 产物
+- 本地出包 `output/hmtomato-2026.12.65-release.apk`，82.8MB，arm64-v8a，
+  包名 com.hongmeng.shijie，versionCode 20261265，签名 SHA-256 b32c4f7a…a290（与原签名一致）。
+- 云端（GitHub workflow/tag）本轮未推，按要求不在本机 push。

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 2026.12.64 出包：
-#   ① 修「选集剧照每集都一样」：剧照池不再拿封面轮转，有效不同图 <2 张
-#      就退回集名小格（用户截图《妈》那排全是一张海报）。
-#   ② js 接口扩到支持「猫源这种链接」：…/index.js.md5、…/index.js、
-#      …/xxx.zip 直接装；一个文件打多站按 meta.key 分开注册；md5 先校验。
-#   ③ 路由型 js 接口（meta + api(app) + app.post('/homeVod')）接上运行形态。
+# 2026.12.65 出包（用户令「还是按照 12.59 版本的剧集预览兜底吧」）：
+#   选集预览图源回滚到 12.59 那三档——① 集自带图 ② TMDB 刮削剧照
+#   ③ 本片剧照池 + 封面按集号轮流。12.63/12.64 的 HLS 采样 + 原生截帧
+#   （EpisodeStillPlugin / episode_frame_capture / episode_frame_hls）
+#   整条链路摘掉：那类站截不出图，整排只剩集号格，比封面铺垫更空。
+#   12.63/12.64 的爬虫修复、分享短码修复全部保留。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TC="/var/deepbot/sessions/8766992921/ws/.toolchain"

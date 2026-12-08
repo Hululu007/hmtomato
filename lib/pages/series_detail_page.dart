@@ -21,7 +21,6 @@ import '../models/playlet_comment.dart';
 import '../models/series_detail.dart'
     show CastMember, SeriesDetail, SeriesRelateBook;
 import '../models/related_series.dart';
-import '../services/episode_frame_capture.dart';
 import '../services/episode_source_cache.dart' show EpisodeSource;
 import '../tmdb/tmdb_config.dart';
 import '../tmdb/tmdb_metadata.dart'
@@ -298,22 +297,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   Map<int, String> _episodeStills = const {};
   String _episodeStillsKey = '';
 
-  /// 集下标 → 这一集的**本地截帧**文件路径（第三档图源，见
-  /// [EpisodeFrameCapture]）：站不给每集图、也刮不到剧照时，用这一集自己
-  /// 的画面当瓦片，几十集也各不相同。截好一帧就 setState 换掉那一格。
-  final Map<int, String> _frameStills = {};
-
-  /// 集下标 → 上次排截帧的时间。
-  ///
-  /// 12.63 改口径：以前是「排过就永久不再排」，一次失败（网络抖动、分片
-  /// 拉不下来）等于这一页永久数字格，翻回来也没救。现在按冷却时间排：
-  /// 冷却过了再滑回来会重试，服务层另有 3 分钟失败冷却兜着，不会打满。
-  static const Duration _frameTriedCooldown = Duration(minutes: 1);
-  final Map<int, DateTime> _frameTriedAt = {};
-
-  /// 本机能否截帧（原生通道自报）；不能就整条链路关掉，选集退集号格。
-  bool _frameCaptureEnabled = false;
-
   /// 影视区头区演员行匹配结果（番号 → 演员与导演）：站详情回来后按
   /// 番号查三站元数据 + who's 索引（与 CodeMetaSection 同一份匹配，
   /// 见 actress/code_meta_section.dart）。null = 未匹配到或尚未查完，
@@ -400,8 +383,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (_isFilmSite) unawaited(_loadFilmDetail());
     // 剧照刮削：宿主已经带了目录就能立刻查，没带的等 _loadEpisodes 回来再查。
     unawaited(_lookUpEpisodeStills());
-    // 截帧能力探测：只有原生通道自报支持，选集才先撑起剧照版式等图。
-    unawaited(_probeFrameCapture());
   }
 
   @override
@@ -1385,7 +1366,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     // 影视区点选集格进内联播放器起播该集；短剧仍走整页播放器。
     onSelect: _isFilmSite ? _playInline : _play,
     stillResolver: _episodeStillResolver,
-    onNeedStills: _requestFrameStills,
   );
 
   /// 选集剧照解析器：只在影视区给。
@@ -1399,81 +1379,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       seriesStills: _effectiveStills(),
       seriesCover: _effectiveCover(),
       tmdbStills: _episodeStills,
-      frameFiles: _frameStills,
-      captureEnabled: _frameCaptureEnabled,
       absoluteUrl: ApiClient.instance.absoluteUrl,
     );
-  }
-
-  /// 截帧能力探测：原生通道报 supported 才开这条图源。
-  Future<void> _probeFrameCapture() async {
-    if (!_isFilmSite) return;
-    final ok = await EpisodeFrameCapture.instance.isSupported();
-    if (!mounted || !ok || _frameCaptureEnabled) return;
-    setState(() => _frameCaptureEnabled = true);
-  }
-
-  /// 选集预览截帧：当前显示的那几格逐格补图。
-  ///
-  /// 只在影视区、有取流口、本机支持截帧时排；一个格子里已经有图（集自带
-  /// 图 / 刮削剧照 / 剧照池）就不截——截帧是最后一档兜底，不是抢在前面。
-  /// 一次最多排 16 格，多的等翻页/展开再排，免得一开页就开一堆流。
-  void _requestFrameStills(List<int> indices) {
-    if (!_isFilmSite ||
-        !_frameCaptureEnabled ||
-        widget.contentLoader == null ||
-        indices.isEmpty) {
-      return;
-    }
-    final resolver = _episodeStillResolver;
-    if (resolver == null) return;
-    var started = 0;
-    for (final index in indices) {
-      if (started >= 16) break;
-      if (index < 0 || index >= _episodes.length) continue;
-      final triedAt = _frameTriedAt[index];
-      if (triedAt != null &&
-          DateTime.now().difference(triedAt) < _frameTriedCooldown) {
-        continue;
-      }
-      final episode = _episodes[index];
-      if (episode.disabled) continue;
-      if (resolver.urlFor(index).isNotEmpty) continue;
-      _frameTriedAt[index] = DateTime.now();
-      started++;
-      unawaited(_captureFrameStill(index, episode));
-    }
-  }
-
-  /// 截一集的一帧：取流 → 原生截帧 → 落缓存 → 换掉那一格。
-  ///
-  /// 取流失败（站挂了 / 要过盾 / 加密流）与解帧失败都只是这一格继续画集号，
-  /// 不弹提示、不挡选集——截帧是「更好看」，不是「能不能用」。
-  Future<void> _captureFrameStill(int index, Chapter episode) async {
-    final loader = widget.contentLoader;
-    if (loader == null) return;
-    final key = '${widget.shelfSiteId}|${widget.seriesId}|${episode.itemId}';
-    try {
-      final remembered = EpisodeFrameCapture.instance.cachedPath(key);
-      if (remembered != null) {
-        if (mounted) setState(() => _frameStills[index] = remembered);
-        return;
-      }
-      final payload = await loader(episode.itemId, 'video');
-      final source = EpisodeSource.fromResponse(payload);
-      if (source.url.isEmpty) return;
-      final path = await EpisodeFrameCapture.instance.capture(
-        key: key,
-        url: source.url,
-        headers: source.headers,
-        // HLS 采样要真源：代理地址只服务播放器那条链路。
-        originalUrl: source.originalUrl,
-      );
-      if (!mounted || path == null || path.isEmpty) return;
-      setState(() => _frameStills[index] = path);
-    } catch (_) {
-      // 吞掉：这一集保持集号格。
-    }
   }
 
   /// 选集剧照第二档：按剧名刮削季/集剧照，对齐到本地集下标。

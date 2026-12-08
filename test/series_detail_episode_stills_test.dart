@@ -49,18 +49,17 @@ void main() {
       expect(resolver.urlFor(1), 'https://cdn/s2.jpg');
     });
 
-    test('剧照池按集号轮流，封面不参与轮转', () {
+    test('剧照池按集号轮流，封面当最后一档一起轮（12.59 口径）', () {
       final resolver = EpisodeStillResolver(
         episodes: [ep(0), ep(1), ep(2)],
         seriesStills: const ['s1.jpg', 's2.jpg'],
         seriesCover: 'cover.jpg',
         absoluteUrl: (raw) => raw,
       );
-      // pool 仍带封面（别的调用方要拿它当详情页剧照墙），但轮转只用剧照。
       expect(resolver.pool, ['s1.jpg', 's2.jpg', 'cover.jpg']);
       expect(
         [for (var i = 0; i < 3; i++) resolver.urlFor(i)],
-        ['s1.jpg', 's2.jpg', 's1.jpg'],
+        ['s1.jpg', 's2.jpg', 'cover.jpg'],
       );
       final duplicated = EpisodeStillResolver(
         episodes: [ep(0)],
@@ -68,29 +67,30 @@ void main() {
         seriesCover: 'same.jpg',
       );
       expect(duplicated.pool, ['same.jpg']);
-      expect(duplicated.hasAnyImage, isFalse);
+      expect(duplicated.hasAnyImage, isTrue);
     });
 
-    test('只有一张封面时不切剧照版式（否则每集都是同一张海报）', () {
-      // 2026-12-08 用户截图《妈》：本片剧照为空，只有一张群像海报，
-      // 旧逻辑按集号轮流铺满 → 8 格全是同一张图，等于没有预览。
+    test('只有一张封面时也切剧照版式：封面 + 集号角标（12.59 兜底）', () {
+      // 2026-12-08 用户回滚：截帧那条路在这类站截不出图，整排只剩集号格，
+      // 比原来的封面铺垫更空。所以退回 12.59：单张封面参与轮转。
       final resolver = EpisodeStillResolver(
         episodes: [for (var i = 0; i < 8; i++) ep(i)],
         seriesCover: 'poster.jpg',
         absoluteUrl: (raw) => raw,
       );
-      expect(resolver.hasAnyImage, isFalse);
-      expect(resolver.distinctImageCount, 0);
-      expect(resolver.urlFor(3), '');
+      expect(resolver.hasAnyImage, isTrue);
+      expect(resolver.urlFor(3), 'poster.jpg');
+      expect(resolver.urlFor(0), 'poster.jpg');
     });
 
-    test('两集各带自己的图时算两张不同图，可以切版式', () {
+    test('两集各带自己的图时各显示自己的图', () {
       final resolver = EpisodeStillResolver(
         episodes: [ep(0, pic: 'a.jpg'), ep(1, pic: 'b.jpg')],
         absoluteUrl: (raw) => raw,
       );
-      expect(resolver.distinctImageCount, 2);
       expect(resolver.hasAnyImage, isTrue);
+      expect(resolver.urlFor(0), 'a.jpg');
+      expect(resolver.urlFor(1), 'b.jpg');
     });
 
     test('一集都取不到图时不切版式', () {

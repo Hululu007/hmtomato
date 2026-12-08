@@ -33,7 +33,6 @@ class SeriesDetailEpisodes extends StatefulWidget {
     required this.onRetry,
     required this.onSelect,
     this.stillResolver,
-    this.onNeedStills,
   });
 
   /// 一段先展示的格子数（版式稿 4 行 × 6 列）。
@@ -60,10 +59,6 @@ class SeriesDetailEpisodes extends StatefulWidget {
   /// 选集剧照：集自带图 / 刮削剧照 / 本片剧照池 三档兜底（见
   /// [EpisodeStillResolver]）。为空或一集都取不到图时照旧画集名小格。
   final EpisodeStillResolver? stillResolver;
-
-  /// 剧照版式下、某几格还没有图时回调当前显示的下标：宿主据此逐格补预览
-  /// （影视区站不给每集图时用这一集的真实画面截帧补）。
-  final void Function(List<int> indices)? onNeedStills;
 
   @override
   State<SeriesDetailEpisodes> createState() => _SeriesDetailEpisodesState();
@@ -196,13 +191,6 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
     final end = (start + widget.pageSize).clamp(0, widget.episodes.length);
     final stills = _stillMode;
     final order = _order(start, end);
-    if (stills && widget.onNeedStills != null) {
-      // 等这一帧画完再排：截帧要走网络，不在 build 里同步开。
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        widget.onNeedStills!(order);
-      });
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
