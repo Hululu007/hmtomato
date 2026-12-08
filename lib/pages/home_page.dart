@@ -53,6 +53,7 @@ import '../widgets/home/home_shelf.dart';
 import '../widgets/home_shuffle_rail.dart';
 import '../widgets/home/home_skeleton.dart';
 import '../widgets/home/home_tab_bar.dart';
+import '../widgets/home/pinned_sliver_header.dart';
 import '../widgets/tab_swipe_area.dart';
 import 'adult_novels_page.dart';
 import 'cached_book_reader.dart';
@@ -1136,7 +1137,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
                           slivers: [
-                            _heroSliver(state.tabIndex),
+                            // 影视区固定区（2026-12-09 用户令）：分类胶囊行
+                            // 及以上（品牌行/顶部分类/胶卷带/分类行）全部
+                            // 固定，只有下方视频网格滚动。
+                            if (_isFilmTab(state))
+                              PinnedSliverHeader(
+                                extent: HomeHero.brandRowHeight,
+                                child: _heroChild(state.tabIndex),
+                              )
+                            else
+                              _heroSliver(state.tabIndex),
                             SliverPersistentHeader(
                               pinned: true,
                               delegate: HomeTabBarDelegate(
@@ -1160,11 +1170,17 @@ class _HomePageState extends ConsumerState<HomePage> {
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '影视')
-                              _filmStripSliver(state),
+                              PinnedSliverHeader(
+                                extent: _filmSiteId == null ? 0 : 188,
+                                child: _filmStripChild(state),
+                              ),
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '影视')
-                              _filmCategoryStrip(),
+                              PinnedSliverHeader(
+                                extent: _filmCategoryExtent(),
+                                child: _filmCategoryChild(),
+                              ),
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '小说')
@@ -1280,12 +1296,19 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 漫剧切短剧站、小说切小说源、听书切听书源、漫画切漫画源，
   /// 网盘头像不可点、不弹列表（旧实现除影视外一律弹短剧站表，
   /// 在小说/听书分类下点头像弹出短剧源，是混列根源，已摘除）。
-  SliverToBoxAdapter _heroSliver(int tabIndex) {
+  bool _isFilmTab(HomeState state) =>
+      state.tabIndex >= 0 &&
+      state.tabIndex < homeCategories.length &&
+      homeCategories[state.tabIndex].label == '影视';
+
+  SliverToBoxAdapter _heroSliver(int tabIndex) =>
+      SliverToBoxAdapter(child: _heroChild(tabIndex));
+
+  Widget _heroChild(int tabIndex) {
     final label = tabIndex >= 0 && tabIndex < homeCategories.length
         ? homeCategories[tabIndex].label
         : null;
-    return SliverToBoxAdapter(
-      child: SwipeStationary(
+    return SwipeStationary(
         child: HomeHero(
           key: _heroKey,
           onSearch: _openSearch,
@@ -1314,7 +1337,6 @@ class _HomePageState extends ConsumerState<HomePage> {
             HomeAvatarSiteAction.none => null,
           },
         ),
-      ),
     );
   }
 
@@ -1500,29 +1522,34 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 影视区排名胶卷带：分类胶囊行正上方，当前站热门/排名作品
   /// 卡自取数（见 FilmSiteStrip）。旧实现从书城流筛 engine 卡
   /// 恒为空、整条被隐藏（12.70 真机不见胶卷带定根）。
-  Widget _filmStripSliver(HomeState state) {
+  Widget _filmStripChild(HomeState state) {
     final siteId = _filmSiteId;
-    if (siteId == null) return const SliverToBoxAdapter();
-    return SliverToBoxAdapter(
-      child: FilmSiteStrip(
-        key: ValueKey('film-site-strip-$siteId'),
-        siteId: siteId,
-        categoryId: _filmCategoryId,
-      ),
+    if (siteId == null) return const SizedBox.shrink();
+    return FilmSiteStrip(
+      key: ValueKey('film-site-strip-$siteId'),
+      siteId: siteId,
+      categoryId: _filmCategoryId,
     );
   }
 
-  Widget _filmCategoryStrip() {
+  double _filmCategoryExtent() {
+    if (_filmSiteId == null) return 0;
+    final categories = _filmCategories;
+    if (categories != null && categories.isEmpty) return 0;
+    return 36;
+  }
+
+  Widget _filmCategoryChild() {
     final siteId = _filmSiteId;
-    if (siteId == null) return const SliverToBoxAdapter();
+    if (siteId == null) return const SizedBox.shrink();
     if (_filmCategoriesSiteId != siteId) {
       _refreshFilmCategories(siteId);
     }
     final categories = _filmCategories;
     if (categories == null) {
-      return const SliverToBoxAdapter(child: SizedBox(height: 36));
+      return const SizedBox(height: 36);
     }
-    if (categories.isEmpty) return const SliverToBoxAdapter();
+    if (categories.isEmpty) return const SizedBox.shrink();
     const inlineMax = 9;
     final overflow = categories.length > inlineMax + 2;
     var inline = categories;
@@ -1537,8 +1564,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         if (selected != null) inline = [...inline, selected];
       }
     }
-    return SliverToBoxAdapter(
-      child: SizedBox(
+    return SizedBox(
         height: 36,
         child: ListView(
           scrollDirection: Axis.horizontal,
@@ -1567,8 +1593,13 @@ class _HomePageState extends ConsumerState<HomePage> {
               ),
           ],
         ),
-      ),
     );
+  }
+
+  /// 切分类网格回顶（固定区不动）；分页追加不走这里、不回顶。
+  void _selectFilmCategory(String id) {
+    setState(() => _filmCategoryId = id);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   /// 分类条上的一颗：选中态走品红渐变，与短剧条同款。
@@ -1578,7 +1609,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         key: ValueKey('film-category-${category.id}'),
-        onTap: () => setState(() => _filmCategoryId = category.id),
+        onTap: () => _selectFilmCategory(category.id),
         child: Container(
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1666,7 +1697,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       },
     );
     if (!mounted || picked == null || picked == _filmCategoryId) return;
-    setState(() => _filmCategoryId = picked);
+    _selectFilmCategory(picked);
   }
 
   /// 弹窗里一格：当前分类高亮，点了带分类 id 关窗。
