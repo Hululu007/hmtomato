@@ -175,7 +175,7 @@ void main() {
     await drain(tester);
   });
 
-  testWidgets('番号补全：信息卡出行、剧照合并、原名可切换', (tester) async {
+  testWidgets('番号补全：信息卡出行、剧照本站优先、原名可切换', (tester) async {
     String? filledCode;
     await pumpFilm(
       tester,
@@ -238,9 +238,10 @@ void main() {
     expect(find.text('补全演员'), findsOneWidget);
     await scrollToWidget(tester, find.text('补全简介内容'));
     expect(find.text('补全简介内容'), findsOneWidget);
-    // 剧照合并：本站 1 张 + 补全 1 张 → 全部 2。
+    // 剧照定版（2026-12-09）：单路优先不合并——本站有真剧照
+    // 就只用本站 1 张，JavDB 补全剧照不混进来。
     await scrollToWidget(tester, find.byKey(const ValueKey('film-stills-all')));
-    expect(find.text('全部 2 >'), findsOneWidget);
+    expect(find.text('全部 1 >'), findsOneWidget);
     // 原名翻译切换：点 [翻译] 后大标题变原名，再点切回。
     await scrollToWidget(
       tester,
