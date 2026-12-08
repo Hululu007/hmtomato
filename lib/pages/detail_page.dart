@@ -523,7 +523,7 @@ class _DetailPageState extends State<DetailPage> {
       value: (darkPage ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
           .copyWith(
             statusBarColor: Colors.transparent,
-            systemNavigationBarColor: moyiSheetFill,
+            systemNavigationBarColor: moyiSheetFillNow,
           ),
       child: Theme(
         data: Theme.of(
@@ -638,7 +638,7 @@ class _DetailPageState extends State<DetailPage> {
         child: RefreshIndicator(
           onRefresh: _load,
           color: palette.eink ? palette.ink : HomePalette.accent,
-          backgroundColor: moyiSheetFill,
+          backgroundColor: moyiSheetFillNow,
           child: CustomScrollView(
             key: const Key('detail_scroll'),
             controller: _scroll,
@@ -825,7 +825,7 @@ class _DetailPageState extends State<DetailPage> {
     Widget mainScroll() => RefreshIndicator(
       onRefresh: _load,
       color: palette.eink ? palette.ink : HomePalette.accent,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       child: SingleChildScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -837,7 +837,7 @@ class _DetailPageState extends State<DetailPage> {
       return RefreshIndicator(
         onRefresh: _load,
         color: palette.eink ? palette.ink : HomePalette.accent,
-        backgroundColor: moyiSheetFill,
+        backgroundColor: moyiSheetFillNow,
         child: SingleChildScrollView(
           key: const Key('desktop-detail-compact'),
           controller: _scroll,
@@ -1325,7 +1325,7 @@ class _DetailPageState extends State<DetailPage> {
     final cached = _cachedBook != null;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       shape: homeSheetShape(palette),
       builder: (sheetContext) => SafeArea(
         top: false,

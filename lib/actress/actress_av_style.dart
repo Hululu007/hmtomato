@@ -15,7 +15,7 @@ import 'actress_models.dart';
 /// AvPlay 浅色值（白底 #FFFFFF 等）与 App 其余页面深色底
 /// 不一致，整套令牌改指 lib/widgets/series_detail/
 /// moyi_detail_theme.dart 的现成常量，不新发明色值：底 =
-/// moyiSheetFill（实色深紫，页面渐变底由 MoyiPageBackground
+/// moyiSheetFillNow（实色深紫，页面渐变底由 MoyiPageBackground
 /// 另行铺）、卡面/输入填充 = moyiSheetCardFill / moyiDark-
 /// CardFill（深底上的白 18%）、正文 = 纯白（魔蚁口径标题
 /// 白字）、次字 = moyiMutedOnDark、描边 = moyiDarkCard-
@@ -24,7 +24,7 @@ import 'actress_models.dart';
 /// 边区分）。绿 / 橙 / 蓝是徽标语义色（有资源 / 字幕 /
 /// 高清与来源角标），不是背景面，本次不动。
 abstract final class AvStyle {
-  static const bg = moyiSheetFill;
+  static Color get bg => moyiSheetFillNow;
   static const softBg = moyiDarkCardFill;
   static const fieldFill = moyiSheetCardFill;
   static const text = Colors.white;

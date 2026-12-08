@@ -70,6 +70,7 @@ class SettingsPage extends StatelessWidget {
           ))
             _oledModeItem(),
           _backgroundItem(),
+          _backgroundAnimationItem(),
           _episodeStillsItem(),
           _filmStripPreviewItem(),
           if (!isWindowsDesktop)
@@ -398,7 +399,7 @@ class SettingsPage extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   pickError,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: XpPalette.destructiveInk,
                   ),
@@ -513,7 +514,7 @@ class SettingsPage extends StatelessWidget {
     final selected = await showDialog<AppSkin>(
       context: context,
       builder: (c) => XpSimpleDialog(
-        backgroundColor: moyiSheetFill,
+        backgroundColor: moyiSheetFillNow,
         title: const Text('主题风格'),
         children: [
           RadioGroup<AppSkin>(
@@ -632,7 +633,7 @@ class SettingsPage extends StatelessWidget {
     final selected = await showDialog<_AppearanceChoice>(
       context: context,
       builder: (c) => XpSimpleDialog(
-        backgroundColor: moyiSheetFill,
+        backgroundColor: moyiSheetFillNow,
         title: const Text('主题模式'),
         children: [
           RadioGroup<_AppearanceChoice>(
@@ -813,13 +814,50 @@ class SettingsPage extends StatelessWidget {
     },
   );
 
+  /// 背景动效开关：七彩琉璃流光动画，关了退静态渐变（省电）。
+  SettingsItem _backgroundAnimationItem() => SettingsItem(
+    icon: LucideIcons.sparkles,
+    title: '背景动效',
+    subtitle: '七彩琉璃流光动画，关了用静态渐变',
+    trailingBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: backgroundAnimationNotifier,
+      builder: (context, value, _) => Switch(
+        value: value,
+        onChanged: (v) => unawaited(_setBackgroundAnimation(context, v)),
+      ),
+    ),
+    onTap: (context, setState) {
+      unawaited(
+        _setBackgroundAnimation(context, !backgroundAnimationNotifier.value),
+      );
+    },
+  );
+
+  Future<void> _setBackgroundAnimation(BuildContext context, bool value) async {
+    backgroundAnimationNotifier.value = value;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (!await sp.setBool(backgroundAnimationKey, value)) {
+        throw StateError('Background animation preference was not saved');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('背景动效已更新，但未能保存')));
+      }
+    }
+  }
+
   Future<void> _pickBackground(BuildContext context) async {
     final isDark = isDarkAppearance(
       systemBrightness: MediaQuery.platformBrightnessOf(context),
     );
     final presets = [
       for (final preset in backgroundPresets)
-        if (preset.dark == isDark) preset,
+        // 整套色板（紫红 / 中国红）不按亮度过滤：浅色外观下选了也整套
+        // 切深色字面，字体不会被底色吞掉。
+        if (preset.dark == isDark || preset.palette != null) preset,
     ];
     final pick = await showDialog<String>(
       context: context,
@@ -846,6 +884,9 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                   title: Text(preset.name),
+                  subtitle: preset.palette != null
+                      ? const Text('整套主题 · 弹窗跟着换色')
+                      : null,
                   onTap: () => Navigator.pop(context, preset.id),
                 ),
               ListTile(
@@ -1058,7 +1099,7 @@ class SettingsPage extends StatelessWidget {
     final selected = await showDialog<AudioRateEngine>(
       context: context,
       builder: (c) => XpSimpleDialog(
-        backgroundColor: moyiSheetFill,
+        backgroundColor: moyiSheetFillNow,
         title: const Text('听书变速引擎'),
         children: [
           RadioGroup<AudioRateEngine>(

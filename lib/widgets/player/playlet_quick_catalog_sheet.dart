@@ -173,8 +173,8 @@ class _PlayletQuickCatalogSheetState extends State<PlayletQuickCatalogSheet> {
 
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: const BoxDecoration(
-        color: moyiSheetFill,
+      decoration: BoxDecoration(
+        color: moyiSheetFillNow,
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         boxShadow: [
           BoxShadow(

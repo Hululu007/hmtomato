@@ -2812,7 +2812,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        backgroundColor: moyiSheetFill,
+        backgroundColor: moyiSheetFillNow,
         shape: homeSheetShape(HomePalette.of(context), top: 16),
         builder: (context) => Padding(
           padding: EdgeInsets.only(

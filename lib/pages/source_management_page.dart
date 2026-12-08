@@ -86,13 +86,13 @@ InputDecoration _moyiDialogField({
 }) => InputDecoration(
   labelText: labelText,
   hintText: hintText,
-  border: const OutlineInputBorder(
+  border: OutlineInputBorder(
     borderSide: BorderSide(color: XpPalette.panelBorder),
   ),
-  enabledBorder: const OutlineInputBorder(
+  enabledBorder: OutlineInputBorder(
     borderSide: BorderSide(color: XpPalette.panelBorder),
   ),
-  focusedBorder: const OutlineInputBorder(
+  focusedBorder: OutlineInputBorder(
     borderSide: BorderSide(color: XpPalette.frameBlue),
   ),
 );
@@ -227,7 +227,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
               children: [
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '名称（可空，默认用地址）',
                     border: OutlineInputBorder(
                       borderSide: BorderSide(color: XpPalette.panelBorder),
@@ -242,7 +242,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 ),
                 TextField(
                   controller: addressController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '地址',
                     hintText: 'MacCMS 站点地址 / 配置地址 / 猫源 js 地址',
                     border: OutlineInputBorder(
@@ -361,7 +361,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
               children: [
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '名称',
                     border: OutlineInputBorder(
                       borderSide: BorderSide(color: XpPalette.panelBorder),
@@ -456,7 +456,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                         }
                       },
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: XpPalette.panelBorder),
+                        side: BorderSide(color: XpPalette.panelBorder),
                       ),
                       icon: const Icon(Icons.folder_open),
                       label: const Text('选择 .py 文件'),
@@ -467,7 +467,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         pickError,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: XpPalette.destructiveInk,
                         ),

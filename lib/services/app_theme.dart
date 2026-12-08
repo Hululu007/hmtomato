@@ -67,6 +67,15 @@ class AppBackground {
     return null;
   }
 
+  /// 整套色板（紫红 / 中国红两档才有）：不只换画布，卡片、弹窗、
+  /// 底栏、文字、选中态一起换，免得红底上压旧紫卡 / 米色弹窗。
+  BackgroundThemePalette? get palette {
+    for (final preset in backgroundPresets) {
+      if (preset.id == id) return preset.palette;
+    }
+    return null;
+  }
+
   static AppBackground decode(String? id, String? imagePath) {
     if (id == 'custom' && imagePath != null && imagePath.isNotEmpty) {
       return AppBackground(id: 'custom', imagePath: imagePath);
@@ -87,13 +96,84 @@ class BackgroundPreset {
     required this.name,
     required this.color,
     required this.dark,
+    this.palette,
   });
 
   final String id;
   final String name;
   final Color color;
   final bool dark;
+
+  /// 非空 = 整套主题色板（紫红 / 中国红）：画布、渐变、卡片、弹窗、
+  /// 底栏、文字与选中态全走色板，且不按当前亮度过滤（浅色外观下选了
+  /// 也整套切深色字面，保证字体不被底色吞掉）。
+  final BackgroundThemePalette? palette;
 }
+
+/// 整套背景主题色板。取值纪律：正文白字、次级字浅粉/浅杏、金色强调，
+/// 在画布最亮一档（渐变顶）上对比度仍 ≥4.5:1（WCAG AA），单测钉住。
+class BackgroundThemePalette {
+  const BackgroundThemePalette({
+    required this.canvas,
+    required this.gradientTop,
+    required this.gradientMid,
+    required this.gradientBottom,
+    required this.dialog,
+    required this.surface,
+    required this.surfaceHigh,
+    required this.cardBorder,
+    required this.ink,
+    required this.muted,
+    required this.accent,
+    required this.onAccent,
+    required this.selected,
+    this.dark = true,
+    this.gradientColors,
+    this.animated = false,
+  });
+
+  final Color canvas;
+  final Color gradientTop;
+  final Color gradientMid;
+  final Color gradientBottom;
+
+  /// 弹窗 / 底部弹层 / 菜单底：比画布亮一档，与页面分得开。
+  final Color dialog;
+  final Color surface;
+  final Color surfaceHigh;
+  final Color cardBorder;
+  final Color ink;
+  final Color muted;
+
+  /// 强调 / 选中：金，在红底上与白字、红底都分得开。
+  final Color accent;
+  final Color onAccent;
+  final Color selected;
+
+  /// 深色字面（白字）还是浅色字面（深字，樱花粉）。
+  final bool dark;
+
+  /// 七彩等多色渐变档的整条色带；null 走三段渐变。
+  final List<Color>? gradientColors;
+
+  /// 七彩琉璃：虹彩流光缓慢流动动画（低功耗、后台停、设置可关）。
+  final bool animated;
+
+  LinearGradient get pageGradient => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: gradientColors ?? [gradientTop, gradientMid, gradientBottom],
+    stops: gradientColors == null ? const [0.0, 0.55, 1.0] : null,
+  );
+}
+
+/// 当前生效的整套色板（没选整套主题时为 null）。墨水屏调用方自理。
+BackgroundThemePalette? activeBackgroundPalette() =>
+    backgroundNotifier.value.palette;
+
+/// 背景动效开关（七彩琉璃流光）：默认开，设置里可关，关了退静态渐变。
+const backgroundAnimationKey = 'app_background_animation';
+final ValueNotifier<bool> backgroundAnimationNotifier = ValueNotifier(true);
 
 const backgroundPresets = <BackgroundPreset>[
   BackgroundPreset(
@@ -144,6 +224,228 @@ const backgroundPresets = <BackgroundPreset>[
     color: Color(0xFF2A1E2E),
     dark: true,
   ),
+  // 紫红：深紫红画布 + 亮一档紫红弹窗 + 白字/浅粉次级字 + 金强调。
+  BackgroundPreset(
+    id: 'magenta',
+    name: '紫红',
+    color: Color(0xFF3A0A2C),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF3A0A2C),
+      gradientTop: Color(0xFF5C103F),
+      gradientMid: Color(0xFF3A0A2C),
+      gradientBottom: Color(0xFF22061C),
+      dialog: Color(0xFF4A1236),
+      surface: Color(0xFF471233),
+      surfaceHigh: Color(0xFF5A1A42),
+      cardBorder: Color(0xFFFF8FBE),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFF6D9E8),
+      accent: Color(0xFFFFD166),
+      onAccent: Color(0xFF3A0A2C),
+      selected: Color(0xFFFF8FBE),
+    ),
+  ),
+  // 中国红：深红画布（渐变顶带中国红 #B01A08 一系）+ 亮一档红弹窗 +
+  // 白字/浅杏次级字 + 金黄强调（国旗黄）。纯 #DE2910 作大底白字只有
+  // 约 4.7:1 且刺眼，整套压深一档保可读，红味不丢。
+  BackgroundPreset(
+    id: 'china_red',
+    name: '中国红',
+    color: Color(0xFF7A0E04),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF7A0E04),
+      gradientTop: Color(0xFFB01A08),
+      gradientMid: Color(0xFF7A0E04),
+      gradientBottom: Color(0xFF4A0802),
+      dialog: Color(0xFF8A1206),
+      surface: Color(0xFF861206),
+      surfaceHigh: Color(0xFF9E1C0A),
+      cardBorder: Color(0xFFFFC53D),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFFFE7D9),
+      accent: Color(0xFFFFD166),
+      onAccent: Color(0xFF4A0802),
+      selected: Color(0xFFFFC53D),
+    ),
+  ),
+  // 全红：比中国红更亮更满的红，白字/浅杏字 + 浅金强调。
+  BackgroundPreset(
+    id: 'full_red',
+    name: '全红',
+    color: Color(0xFFA81206),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFFA81206),
+      gradientTop: Color(0xFFC41E0B),
+      gradientMid: Color(0xFFA81206),
+      gradientBottom: Color(0xFF6E0B03),
+      dialog: Color(0xFFB81608),
+      surface: Color(0xFFB21607),
+      surfaceHigh: Color(0xFFC92512),
+      cardBorder: Color(0xFFFFE08A),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFFFE7D9),
+      accent: Color(0xFFFFE08A),
+      onAccent: Color(0xFF6E0B03),
+      selected: Color(0xFFFFE08A),
+    ),
+  ),
+  // 深海蓝：深海蓝画布 + 青蓝强调。
+  BackgroundPreset(
+    id: 'deep_sea',
+    name: '深海蓝',
+    color: Color(0xFF06283D),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF06283D),
+      gradientTop: Color(0xFF0B3D5C),
+      gradientMid: Color(0xFF06283D),
+      gradientBottom: Color(0xFF031826),
+      dialog: Color(0xFF0A3550),
+      surface: Color(0xFF09304A),
+      surfaceHigh: Color(0xFF0E4568),
+      cardBorder: Color(0xFF7FE3F2),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFD6EEF8),
+      accent: Color(0xFF7FE3F2),
+      onAccent: Color(0xFF031826),
+      selected: Color(0xFF7FE3F2),
+    ),
+  ),
+  // 翡翠绿：翡翠深绿画布 + 金强调。
+  BackgroundPreset(
+    id: 'jade',
+    name: '翡翠绿',
+    color: Color(0xFF06382B),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF06382B),
+      gradientTop: Color(0xFF0B5440),
+      gradientMid: Color(0xFF06382B),
+      gradientBottom: Color(0xFF03231A),
+      dialog: Color(0xFF084636),
+      surface: Color(0xFF074032),
+      surfaceHigh: Color(0xFF0D5C47),
+      cardBorder: Color(0xFF5EEAD4),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFD8F3E6),
+      accent: Color(0xFFFFD166),
+      onAccent: Color(0xFF03231A),
+      selected: Color(0xFF5EEAD4),
+    ),
+  ),
+  // 鎏金黑：近黑画布 + 鎏金描边/强调 + 暖白字。
+  BackgroundPreset(
+    id: 'gilt_black',
+    name: '鎏金黑',
+    color: Color(0xFF0A0A0A),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF0A0A0A),
+      gradientTop: Color(0xFF1C1A14),
+      gradientMid: Color(0xFF0A0A0A),
+      gradientBottom: Color(0xFF000000),
+      dialog: Color(0xFF171510),
+      surface: Color(0xFF14120E),
+      surfaceHigh: Color(0xFF221E16),
+      cardBorder: Color(0xFFD4AF37),
+      ink: Color(0xFFFFF8E6),
+      muted: Color(0xFFE8DCC0),
+      accent: Color(0xFFD4AF37),
+      onAccent: Color(0xFF0A0A0A),
+      selected: Color(0xFFD4AF37),
+    ),
+  ),
+  // 樱花粉：浅粉画布 + 深梅字（浅色字面，字体不被粉底吞）。
+  BackgroundPreset(
+    id: 'sakura',
+    name: '樱花粉',
+    color: Color(0xFFFDE7EF),
+    dark: false,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFFFDE7EF),
+      gradientTop: Color(0xFFFBD3E2),
+      gradientMid: Color(0xFFFDE7EF),
+      gradientBottom: Color(0xFFFCEFF4),
+      dialog: Color(0xFFFFF0F5),
+      surface: Color(0xFFFFFFFF),
+      surfaceHigh: Color(0xFFFBE3ED),
+      cardBorder: Color(0xFFD81B60),
+      ink: Color(0xFF4A1226),
+      muted: Color(0xFF7A334D),
+      accent: Color(0xFFA4134E),
+      onAccent: Color(0xFFFFFFFF),
+      selected: Color(0xFFA4134E),
+      dark: false,
+    ),
+  ),
+  // 七彩：压深的多色色带渐变 + 白字（每段白字对比 ≥6.2:1）+ 金强调，
+  // 弹窗用深靛底承字，不让文字直接压在亮色带上。
+  BackgroundPreset(
+    id: 'rainbow',
+    name: '七彩',
+    color: Color(0xFF1B1035),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF1B1035),
+      gradientTop: Color(0xFF8E1B4D),
+      gradientMid: Color(0xFF14663F),
+      gradientBottom: Color(0xFF4B2382),
+      dialog: Color(0xFF241547),
+      surface: Color(0xFF20123F),
+      surfaceHigh: Color(0xFF2E1B57),
+      cardBorder: Color(0xFFFFE08A),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFEDE7FF),
+      accent: Color(0xFFFFE08A),
+      onAccent: Color(0xFF1B1035),
+      selected: Color(0xFFFFE08A),
+      gradientColors: [
+        Color(0xFF8E1B4D),
+        Color(0xFF9C3D07),
+        Color(0xFF7A5C00),
+        Color(0xFF14663F),
+        Color(0xFF144E7A),
+        Color(0xFF4B2382),
+      ],
+    ),
+  ),
+
+  // 七彩琉璃：深底虹彩流光，渐变缓慢流动闪烁（动画在页面背景层，
+  // 低功耗/后台停/设置可关）；白字压深色虹彩段，对比 ≥6:1。
+  BackgroundPreset(
+    id: 'iridescent',
+    name: '七彩琉璃',
+    color: Color(0xFF120826),
+    dark: true,
+    palette: BackgroundThemePalette(
+      canvas: Color(0xFF120826),
+      gradientTop: Color(0xFF7B1E5E),
+      gradientMid: Color(0xFF0E5A6E),
+      gradientBottom: Color(0xFF3B2A8E),
+      dialog: Color(0xFF1D1038),
+      surface: Color(0xFF1A0E33),
+      surfaceHigh: Color(0xFF28184D),
+      cardBorder: Color(0xFF7FE3F2),
+      ink: Color(0xFFFFFFFF),
+      muted: Color(0xFFEDE7FF),
+      accent: Color(0xFFFFE08A),
+      onAccent: Color(0xFF120826),
+      selected: Color(0xFF7FE3F2),
+      animated: true,
+      gradientColors: [
+        Color(0xFF7B1E5E),
+        Color(0xFF0E5A6E),
+        Color(0xFF7A5C00),
+        Color(0xFF14663F),
+        Color(0xFF3B2A8E),
+        Color(0xFF7B1E5E),
+      ],
+    ),
+  ),
+
 ];
 
 /// Global background notifier; the settings page writes it, MaterialApp
@@ -355,14 +657,19 @@ class AppTheme {
     AppSkin skin = AppSkin.xianxia,
   }) {
     if (einkMode) return _createEinkTheme();
-    final isDark = brightness == Brightness.dark;
+    // 整套色板（紫红 / 中国红）恒按深色字面走：浅色外观下选了也一样，
+    // 否则浅色主题的深字压红底会被底色吞掉（用户令「字体要看得见」）。
+    final bgPalette = background?.palette;
+    final isDark = bgPalette?.dark ?? brightness == Brightness.dark;
     // 皮肤：配色 + 形状 / 排版各一套参数（见 app_skin.dart）。默认仙侠，
     // 与历史主题逐值相同；霓虹那套配色、圆角、顶栏对齐、底栏形态都不同。
     final skinPalette = AppSkinPalette(skin, dark: isDark);
     final tokens = AppSkinTokens(skin);
     // OLED 纯黑只在深色下成立；浅色模式忽略该开关。
     final oled = oledMode && isDark;
-    final primary = isDark ? skinPalette.accentDark : skinPalette.accent;
+    final primary =
+        bgPalette?.accent ??
+        (isDark ? skinPalette.accentDark : skinPalette.accent);
     // 浅色画布走浅蓝白雾气底（剑修页雾气 #EAF2F8），不再是中性灰 #F6F6F6；
     // 深色 / OLED / 墨水屏本来就与 HomePalette.canvas 一致。
     final normalCanvas = oled ? Colors.black : skinPalette.canvas;
@@ -375,24 +682,30 @@ class AppTheme {
         ? Colors.transparent
         : (presetColor ?? normalCanvas);
     final chromeBg = presetColor ?? normalCanvas;
-    final surface = oled ? const Color(0xFF0C0C0E) : skinPalette.surface;
-    final surfaceContainerLow = oled
-        ? const Color(0xFF121215)
-        : skinPalette.surfaceLow;
-    final surfaceContainer = oled
-        ? const Color(0xFF17171A)
-        : skinPalette.surfaceContainer;
-    final surfaceContainerHigh = oled
-        ? const Color(0xFF1F1F23)
-        : skinPalette.surfaceHigh;
-    final ink = skinPalette.ink;
-    final muted = skinPalette.muted;
-    final line = oled ? const Color(0xFF2E2E34) : skinPalette.line;
+    final surface =
+        bgPalette?.surface ??
+        (oled ? const Color(0xFF0C0C0E) : skinPalette.surface);
+    final surfaceContainerLow =
+        bgPalette?.canvas ??
+        (oled ? const Color(0xFF121215) : skinPalette.surfaceLow);
+    final surfaceContainer =
+        bgPalette?.surface ??
+        (oled ? const Color(0xFF17171A) : skinPalette.surfaceContainer);
+    final surfaceContainerHigh =
+        bgPalette?.surfaceHigh ??
+        (oled ? const Color(0xFF1F1F23) : skinPalette.surfaceHigh);
+    final ink = bgPalette?.ink ?? skinPalette.ink;
+    final muted = bgPalette?.muted ?? skinPalette.muted;
+    final line =
+        bgPalette?.cardBorder.withValues(alpha: 0.55) ??
+        (oled ? const Color(0xFF2E2E34) : skinPalette.line);
 
     final scheme = ColorScheme(
-      brightness: brightness,
+      brightness: bgPalette == null
+          ? brightness
+          : (bgPalette.dark ? Brightness.dark : Brightness.light),
       primary: primary,
-      onPrimary: Colors.white,
+      onPrimary: bgPalette?.onAccent ?? Colors.white,
       primaryContainer: skinPalette.primaryContainer,
       onPrimaryContainer: skinPalette.onPrimaryContainer,
       secondary: skinPalette.secondary,
@@ -403,19 +716,21 @@ class AppTheme {
       onTertiary: Colors.white,
       surface: surface,
       onSurface: ink,
-      surfaceContainerLowest: oled
-          ? Colors.black
-          : skinPalette.surfaceLowest,
+      surfaceContainerLowest:
+          bgPalette?.gradientBottom ??
+          (oled ? Colors.black : skinPalette.surfaceLowest),
       surfaceContainerLow: surfaceContainerLow,
       surfaceContainer: surfaceContainer,
       surfaceContainerHigh: surfaceContainerHigh,
-      surfaceContainerHighest: oled
-          ? const Color(0xFF27272C)
-          : skinPalette.surfaceHighest,
+      surfaceContainerHighest:
+          bgPalette?.surfaceHigh ??
+          (oled ? const Color(0xFF27272C) : skinPalette.surfaceHighest),
       onSurfaceVariant: muted,
-      outline: oled
-          ? const Color(0xFF8A867F)
-          : (isDark ? const Color(0xFF7A7670) : const Color(0xFF9E9A92)),
+      outline:
+          bgPalette?.cardBorder ??
+          (oled
+              ? const Color(0xFF8A867F)
+              : (isDark ? const Color(0xFF7A7670) : const Color(0xFF9E9A92))),
       // 描边比卡片底色亮一档：纯黑画布上仍能看出卡片 / 弹层边界。
       outlineVariant: oled ? const Color(0xFF3F3F47) : line,
       error: isDark ? const Color(0xFFFFB4AB) : const Color(0xFFBA1A1A),
@@ -459,7 +774,7 @@ class AppTheme {
         clipBehavior: Clip.antiAlias,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: surface,
+        backgroundColor: bgPalette?.dialog ?? surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.dialogRadius),
@@ -480,15 +795,15 @@ class AppTheme {
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: surface,
-        modalBackgroundColor: surface,
+        backgroundColor: bgPalette?.dialog ?? surface,
+        modalBackgroundColor: bgPalette?.dialog ?? surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(tokens.sheetRadius),
           ),
         ),
-        dragHandleColor: line,
+        dragHandleColor: bgPalette?.muted ?? line,
         dragHandleSize: const Size(36, 4),
       ),
       // 按钮 / 芯片形状只给霓虹档：仙侠（默认）必须保持历史观感——这里是
@@ -542,9 +857,33 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         backgroundColor:
-            isDark ? const Color(0xFF2C2C30) : const Color(0xFF2C2825),
-        contentTextStyle: const TextStyle(fontSize: 13, color: Colors.white),
+            bgPalette?.dialog ??
+            (isDark ? const Color(0xFF2C2C30) : const Color(0xFF2C2825)),
+        contentTextStyle: TextStyle(
+          fontSize: 13,
+          color: bgPalette?.ink ?? Colors.white,
+        ),
       ),
+      // 菜单 / 弹出层跟着主题走，不留旧色。
+      popupMenuTheme: PopupMenuThemeData(
+        color: bgPalette?.dialog ?? surface,
+        surfaceTintColor: Colors.transparent,
+        textStyle: TextStyle(fontSize: 14, color: ink),
+        labelTextStyle: WidgetStatePropertyAll(
+          TextStyle(fontSize: 14, color: ink),
+        ),
+      ),
+      // 整套色板下默认字色/图标色钉成色板 ink，未写颜色的控件不漏旧字色。
+      textTheme: bgPalette == null
+          ? null
+          : (bgPalette.dark
+                    ? Typography.material2021().white
+                    : Typography.material2021().black)
+                .apply(
+              bodyColor: ink,
+              displayColor: ink,
+            ),
+      iconTheme: bgPalette == null ? null : IconThemeData(color: ink),
     );
   }
 }

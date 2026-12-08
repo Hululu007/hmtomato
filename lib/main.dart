@@ -408,6 +408,8 @@ Future<void> _initializeLocalData() async {
       sp.getString(backgroundKey),
       sp.getString(backgroundImageKey),
     );
+    backgroundAnimationNotifier.value =
+        sp.getBool(backgroundAnimationKey) ?? true;
     // 皮肤（整套界面风格）：读不到或非法值退化为仙侠，不拖住启动。
     skinNotifier.value = appSkinFromName(sp.getString(appSkinKey));
     // 播放页布局（短剧上下分屏/左右分栏）同样是可选偏好：读不到退化为
@@ -1263,7 +1265,10 @@ class _RootShellState extends State<RootShell>
           CultivationService.instance.snapshot.unlockedActressLibrary;
       final navUnselectedColor = eink
           ? Colors.black
-          : (glassDark ? Colors.white.withValues(alpha: 0.65) : palette.muted);
+          : (activeBackgroundPalette()?.muted ??
+                (glassDark
+                    ? Colors.white.withValues(alpha: 0.65)
+                    : palette.muted));
       // 皮肤决定底栏形态：仙侠（默认）是左右留白、四角全圆的浮动胶囊；霓虹
       // 是贴底通栏、只圆上两个角。墨水屏沿用浮动胶囊（纯黑白下不需要第二套
       // 形态，也免得贴底条与手势区打架）。
@@ -1309,12 +1314,12 @@ class _RootShellState extends State<RootShell>
       final chromeFill = switch (skin) {
         AppSkin.neon => const Color(0xFF141021),
         AppSkin.koreplay => const Color(0xFF17181D),
-        AppSkin.xianxia => moyiSheetFill,
+        AppSkin.xianxia => moyiSheetFillNow,
       };
       final navFill = switch (skin) {
         AppSkin.neon => const Color(0xFF110C1D),
         AppSkin.koreplay => const Color(0xFF131418),
-        AppSkin.xianxia => moyiSheetFill,
+        AppSkin.xianxia => moyiSheetFillNow,
       };
 
       // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
@@ -1361,7 +1366,7 @@ class _RootShellState extends State<RootShell>
       // 用静态底，外观几乎不变；切出短剧 tab 后恢复毛玻璃）。OLED 纯黑直接
       // 用不透明的近黑底：纯黑画布上毛玻璃只会晕出一圈灰，还白白模糊每帧。
       // 第 27 轮背景全换补漏：其余 tab 的 dock 不再是白底（浅灰色圆角条），
-      // 改实色深紫 moyiSheetFill，与顶栏统一；短剧视频流仍沿用原来的深色
+      // 改实色深紫 moyiSheetFillNow，与顶栏统一；短剧视频流仍沿用原来的深色
       // 玻璃（背后是视频流，半透明 + 静态底是省 GPU 的做法，不动）。
       // 贴底通栏形态：底栏内容自己让开手势区（SafeArea 的 bottom 已关）。
       final restingBottomInset = navFloating
@@ -1412,7 +1417,7 @@ class _RootShellState extends State<RootShell>
       // light / dark 两套预设都把它写成纯黑底 + 白图标，浅色页面下会在最底部
       // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。
       // 第 27 轮背景全换补漏：各页已是魔蚁深紫蓝底，系统导航栏底色跟顶栏 /
-      // 底部 dock 统一用实色深紫 moyiSheetFill，不再是浅色画布色；墨水屏除外。
+      // 底部 dock 统一用实色深紫 moyiSheetFillNow，不再是浅色画布色；墨水屏除外。
       final lightSystemIcons = eink ? (dramaOnVideo || isDark) : true;
       shell = Scaffold(
         // 壳层画布：透明顶栏（影视 / 我的页 AppBar）透出的是这里。浅色外观下

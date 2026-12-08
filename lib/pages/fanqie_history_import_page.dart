@@ -514,7 +514,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
             ? SafeArea(
                 top: false,
                 child: Container(
-                  color: moyiSheetFill,
+                  color: moyiSheetFillNow,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

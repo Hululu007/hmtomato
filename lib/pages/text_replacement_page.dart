@@ -403,7 +403,7 @@ class _RuleEditorState extends State<_RuleEditor> {
             if (_error != null)
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   color: XpPalette.destructiveInk,
                   fontWeight: FontWeight.w600,
                 ),

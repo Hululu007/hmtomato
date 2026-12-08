@@ -66,7 +66,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
         children: [
           ListTile(
             key: const ValueKey('site-import-route-local'),
-            leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
+            leading: Icon(Icons.folder_open, color: XpPalette.iconAccent),
             title: const Text('导入本地文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '从手机里选 .py/.json/.html 文件，可多选批量导入',
@@ -77,7 +77,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
           if (includeHikerRoute)
             ListTile(
               key: const ValueKey('site-import-route-hiker'),
-              leading: const Icon(
+              leading: Icon(
                 Icons.waves_outlined,
                 color: XpPalette.iconAccent,
               ),
@@ -90,7 +90,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
             ),
           ListTile(
             key: const ValueKey('site-import-route-remote'),
-            leading: const Icon(
+            leading: Icon(
               Icons.cloud_download_outlined,
               color: XpPalette.iconAccent,
             ),
@@ -143,7 +143,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
         children: [
           ListTile(
             key: const ValueKey('hiker-import-route-file'),
-            leading: const Icon(Icons.folder_open, color: XpPalette.iconAccent),
+            leading: Icon(Icons.folder_open, color: XpPalette.iconAccent),
             title: const Text('选文件', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '规则 JSON / 口令文本 / zip 备份包 / hiker_*.db 数据库',
@@ -153,7 +153,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
           ),
           ListTile(
             key: const ValueKey('hiker-import-route-code'),
-            leading: const Icon(
+            leading: Icon(
               Icons.content_paste,
               color: XpPalette.iconAccent,
             ),
@@ -166,7 +166,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
           ),
           ListTile(
             key: const ValueKey('hiker-import-route-url'),
-            leading: const Icon(Icons.link, color: XpPalette.iconAccent),
+            leading: Icon(Icons.link, color: XpPalette.iconAccent),
             title: const Text('填链接', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '规则文件的 http(s) 地址',
@@ -432,7 +432,7 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
         key: const ValueKey('site-import-progress-dialog'),
         content: Row(
           children: [
-            const CircularProgressIndicator(color: XpPalette.iconAccent),
+            CircularProgressIndicator(color: XpPalette.iconAccent),
             const SizedBox(width: 16),
             Expanded(
               child: ValueListenableBuilder<String>(
@@ -682,7 +682,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
               Text(
                 _error,
                 key: const ValueKey('site-import-remote-error'),
-                style: const TextStyle(
+                style: TextStyle(
                   color: XpPalette.destructiveInk,
                   fontSize: 13,
                 ),

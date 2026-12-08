@@ -561,7 +561,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final dialog = showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => const PopScope(
+      builder: (dialogContext) => PopScope(
         canPop: false,
         child: XpDialogShell(
           title: '站点库',
@@ -1024,7 +1024,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 // feed 里滚动，用户换个分类或下拉都能继续用。
                 child: RefreshIndicator(
                   color: HomePalette.accent,
-                  backgroundColor: moyiSheetFill,
+                  backgroundColor: moyiSheetFillNow,
                   onRefresh: _refresh,
                   // The grid is measured once here, outside the sliver: a sliver's
                   // constraints carry the scroll offset, so measuring inside one

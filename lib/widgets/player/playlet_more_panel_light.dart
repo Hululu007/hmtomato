@@ -15,7 +15,7 @@ import 'quality_icon.dart';
 /// 深卡 1 = 清屏播放、离线缓存；深卡 2 = 听视频、弹幕、字体大小。
 /// 举报/投屏/不感兴趣三行明确不做。
 ///
-/// 色值（换肤后统一深底）：面板底共享 [moyiSheetFill]，卡片 [moyiSheetCardFill]
+/// 色值（换肤后统一深底）：面板底共享 [moyiSheetFillNow]，卡片 [moyiSheetCardFill]
 /// 12dp 圆角；行文字白字、次要文字 [moyiMutedOnDark]；开关开启品牌橙 #FA6725。
 ///
 /// 图标是官方 APK 的本地 drawable（jm3 行类 + 弹层级各自绑定）；换肤后统一深底，

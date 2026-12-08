@@ -74,7 +74,7 @@ class DramaDownloadSheet extends StatefulWidget {
     ),
     // 与听书/详情弹层同一规则：深色 / OLED 取 surface + 发丝边，
     // 否则纯黑画布上的弹层看不出上缘。
-    backgroundColor: moyiSheetFill,
+    backgroundColor: moyiSheetFillNow,
     shape: homeSheetShape(HomePalette.of(context), top: 16),
     builder: (_) => DramaDownloadSheet(
       seriesId: seriesId,

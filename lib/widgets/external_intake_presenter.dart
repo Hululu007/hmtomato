@@ -91,7 +91,7 @@ class ExternalIntakePresenter {
             key: const ValueKey('external-intake-progress-dialog'),
             content: Row(
               children: [
-                const CircularProgressIndicator(color: XpPalette.iconAccent),
+                CircularProgressIndicator(color: XpPalette.iconAccent),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Text(

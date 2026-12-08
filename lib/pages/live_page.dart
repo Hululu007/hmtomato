@@ -304,7 +304,7 @@ class _LivePageState extends State<LivePage> {
   Future<void> _showImportMenu() async {
     final choice = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Column(
@@ -401,7 +401,7 @@ class _LivePageState extends State<LivePage> {
         title: const Text('添加远程链接'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: '订阅地址',
             hintText: 'https://…/playlist.m3u',
             enabledBorder: UnderlineInputBorder(
@@ -862,7 +862,7 @@ class _LivePageState extends State<LivePage> {
     final picked = await showModalBottomSheet<LiveEpgProgramme>(
       context: context,
       showDragHandle: true,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       builder: (sheetContext) => SafeArea(
         child: SizedBox(
           height: 420,

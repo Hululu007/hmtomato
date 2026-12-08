@@ -148,7 +148,7 @@ class XpAlertDialog extends StatelessWidget {
     return DefaultTextStyle.merge(
       style:
           contentTextStyle ??
-          const TextStyle(color: XpPalette.ink, fontSize: 14.5, height: 1.35),
+          TextStyle(color: XpPalette.ink, fontSize: 14.5, height: 1.35),
       child: c,
     );
   }

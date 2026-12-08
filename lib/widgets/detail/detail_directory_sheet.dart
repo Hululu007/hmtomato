@@ -17,7 +17,7 @@ Future<Chapter?> showDetailDirectory(
   useSafeArea: true,
   // 与听书页同一规则：深色 / OLED 弹层取 surface + 发丝边，否则 barrier
   // 在纯黑画布上叠不出变暗，弹层和详情页连成一片。
-  backgroundColor: moyiSheetFill,
+  backgroundColor: moyiSheetFillNow,
   barrierColor: Colors.black.withValues(alpha: 0.42),
   clipBehavior: Clip.antiAlias,
   shape: homeSheetShape(HomePalette.of(context), top: 28),

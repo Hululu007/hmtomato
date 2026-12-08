@@ -1542,7 +1542,7 @@ class _MoyiFilterRow extends StatelessWidget {
             PopupMenuButton<String>(
               key: const ValueKey('moyi_type_filter'),
               tooltip: '类型',
-              color: moyiSheetFill,
+              color: moyiSheetFillNow,
               onSelected: onType,
               itemBuilder: (_) => [
                 for (final entry in const [

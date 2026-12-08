@@ -36,7 +36,7 @@ class ComicChapterBar extends StatelessWidget {
     final palette = HomePalette.of(context);
     return Material(
       key: const Key('comic_chapter_bar'),
-      color: (palette.eink || palette.dark) ? palette.canvas : moyiSheetFill,
+      color: (palette.eink || palette.dark) ? palette.canvas : moyiSheetFillNow,
       child: Container(
         decoration: BoxDecoration(
           border: Border(

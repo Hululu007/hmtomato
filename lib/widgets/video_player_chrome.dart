@@ -1610,7 +1610,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     setState(() => _modalOpen = true);
     try {
       await _showSidePanel<void>(
-        background: moyiSheetFill,
+        background: moyiSheetFillNow,
         builder: (_) => PlayletSideSettingsFlow(
           clearScreen: _clearScreen,
           onToggleClearScreen: _clearScreenPanelAvailable
@@ -1660,7 +1660,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     double? picked;
     try {
       picked = await _showSidePanel<double>(
-        background: moyiSheetFill,
+        background: moyiSheetFillNow,
         builder: (panelContext) => PlayerSidePanelOptionList<double>(
           key: const ValueKey('player-side-rates'),
           title: '倍速',
@@ -1693,7 +1693,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     setState(() => _modalOpen = true);
     try {
       final picked = await _showSidePanel<EpisodeVariant>(
-        background: moyiSheetFill,
+        background: moyiSheetFillNow,
         builder: (panelContext) => PlayerSidePanelOptionList<EpisodeVariant>(
           key: const ValueKey('player-side-quality'),
           title: '清晰度',
@@ -1803,12 +1803,12 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     );
     try {
       if (landscape) {
-        await _showSidePanel<void>(background: moyiSheetFill, builder: build);
+        await _showSidePanel<void>(background: moyiSheetFillNow, builder: build);
       } else {
         await showModalBottomSheet<void>(
           context: context,
           useSafeArea: true,
-          backgroundColor: moyiSheetFill,
+          backgroundColor: moyiSheetFillNow,
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
           ),
@@ -1964,7 +1964,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     var sheetFill = widget.fillScreen;
     // 浅色支也跟随夜间皮肤（官方 SkinDelegate 翻白），否则夜间主题下
     // FAFAFA 底配白字不可见。
-    final sheetBackground = moyiSheetFill;
+    final sheetBackground = moyiSheetFillNow;
     Widget buildPanel(BuildContext sheetContext) {
       if (widget.shortSeries && !dark) {
         return PlayletMorePanelLight(
@@ -3685,9 +3685,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
           statusBarBrightness: palette.eink
               ? Brightness.light
               : Brightness.dark,
-          systemNavigationBarColor: moyiSheetFill,
+          systemNavigationBarColor: moyiSheetFillNow,
           systemNavigationBarIconBrightness: Brightness.light,
-          systemNavigationBarDividerColor: moyiSheetFill,
+          systemNavigationBarDividerColor: moyiSheetFillNow,
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -4725,7 +4725,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
             height: 44,
             padding: EdgeInsets.symmetric(horizontal: edgeToEdge ? 16 : 12),
             decoration: BoxDecoration(
-              color: edgeToEdge ? moyiSheetFill : const Color(0x14FFFFFF),
+              color: edgeToEdge ? moyiSheetFillNow : const Color(0x14FFFFFF),
               borderRadius: edgeToEdge
                   ? const BorderRadius.vertical(bottom: Radius.circular(12))
                   : BorderRadius.circular(10),

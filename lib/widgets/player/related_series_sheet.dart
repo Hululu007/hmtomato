@@ -283,7 +283,7 @@ class RelatedSeriesSheet extends StatelessWidget {
     Future<List<RelatedSeries>> Function(String)? loader,
   }) => PlayerSidePanel.show<RelatedSeries>(
     context: context,
-    background: moyiSheetFill,
+    background: moyiSheetFillNow,
     builder: (_) => _RelatedSeriesPanel(seriesId: seriesId, loader: loader),
   );
 

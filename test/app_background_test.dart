@@ -39,9 +39,9 @@ void main() {
   test('preset lists match brightness split', () {
     expect(
       backgroundPresets.where((preset) => !preset.dark).length,
-      5,
+      6,
     );
-    expect(backgroundPresets.where((preset) => preset.dark).length, 3);
+    expect(backgroundPresets.where((preset) => preset.dark).length, 11);
   });
 
   test('background notifier starts at default', () {

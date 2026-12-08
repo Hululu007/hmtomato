@@ -80,7 +80,7 @@ class HikerImportProgressDialog extends StatelessWidget {
                               fileName!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: XpPalette.ink,
@@ -94,7 +94,7 @@ class HikerImportProgressDialog extends StatelessWidget {
                             children: [
                               Text(
                                 value.cancelling ? '正在取消…' : value.stage,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   color: XpPalette.ink,
                                 ),
@@ -104,7 +104,7 @@ class HikerImportProgressDialog extends StatelessWidget {
                                 value.total > 0
                                     ? '已处理 ${value.done} / ${value.total} 条'
                                     : '已处理 ${value.done} 条',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12.5,
                                   color: XpPalette.inkSecondary,
                                 ),

@@ -1767,9 +1767,9 @@ class _DramaPageState extends ConsumerState<DramaPage>
       // 短剧区已统一深紫蓝渐变底（视频流仍是黑底），状态栏与导航栏图标
       // 一律浅色；导航栏底色跟页面底走。
       value: SystemUiOverlayStyle.light.copyWith(
-        systemNavigationBarColor: lightPage ? moyiSheetFill : Colors.black,
+        systemNavigationBarColor: lightPage ? moyiSheetFillNow : Colors.black,
         systemNavigationBarDividerColor: lightPage
-            ? moyiSheetFill
+            ? moyiSheetFillNow
             : Colors.black,
         systemNavigationBarIconBrightness: Brightness.light,
       ),
@@ -4611,7 +4611,7 @@ class _HistoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     // 魔蚁深底上的卡片：深紫半透明，编辑态再深一档（原来浅色下是白卡 / #FAFAFA）。
-    final cardColor = editing ? moyiSheetFill : moyiDarkCardFill;
+    final cardColor = editing ? moyiSheetFillNow : moyiDarkCardFill;
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -5238,7 +5238,7 @@ class _LocalListState extends State<_LocalList> {
     final top = MediaQuery.paddingOf(context).top;
     return Container(
       key: const Key('drama_recent_edit_header'),
-      color: moyiSheetFill,
+      color: moyiSheetFillNow,
       padding: EdgeInsets.fromLTRB(22, top + 4, 22, 4),
       child: SizedBox(
         height: 56,
@@ -5318,8 +5318,8 @@ class _LocalListState extends State<_LocalList> {
       key: Key(
         fromShelfEdit ? 'drama_shelf_bottom_bar' : 'drama_recent_bottom_bar',
       ),
-      decoration: const BoxDecoration(
-        color: moyiSheetFill,
+      decoration: BoxDecoration(
+        color: moyiSheetFillNow,
         border: Border(top: BorderSide(color: moyiDarkCardBorder)),
       ),
       child: SafeArea(

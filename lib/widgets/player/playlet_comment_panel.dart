@@ -98,7 +98,7 @@ class PlayletCommentPanel extends StatefulWidget {
     isScrollControlled: true,
     useSafeArea: true,
     // 深色 / OLED 弹层取 surface + 发丝边：与听书/详情弹层同一规则。
-    backgroundColor: moyiSheetFill,
+    backgroundColor: moyiSheetFillNow,
     shape: homeSheetShape(HomePalette.of(context), top: 16),
     builder: (context) => PlayletCommentPanel(
       seriesId: seriesId,

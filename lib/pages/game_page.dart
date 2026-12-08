@@ -546,7 +546,7 @@ class _GamePageState extends State<GamePage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       enableDrag: false,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),

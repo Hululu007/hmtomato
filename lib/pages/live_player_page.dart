@@ -441,7 +441,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
     final picked = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -478,7 +478,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
     final picked = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
-      backgroundColor: moyiSheetFill,
+      backgroundColor: moyiSheetFillNow,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

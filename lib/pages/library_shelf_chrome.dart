@@ -46,7 +46,7 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
           PopupMenuButton<_MenuAction>(
             key: const Key('library-more-button'),
             tooltip: '更多',
-            color: palette.eink ? palette.surface : moyiSheetFill,
+            color: palette.eink ? palette.surface : moyiSheetFillNow,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
@@ -294,7 +294,7 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
       child: RepaintBoundary(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.eink ? palette.surface : moyiSheetFill,
+            color: palette.eink ? palette.surface : moyiSheetFillNow,
             border: Border(
               top: BorderSide(
                 color: palette.eink ? palette.line : moyiDarkCardBorder,

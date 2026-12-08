@@ -63,7 +63,7 @@ Future<T?> _showOptionSheet<T>(
 }) => showModalBottomSheet<T>(
   context: context,
   useSafeArea: true,
-  backgroundColor: moyiSheetFill,
+  backgroundColor: moyiSheetFillNow,
   shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(top: Radius.circular(dark ? 12 : 16)),
   ),

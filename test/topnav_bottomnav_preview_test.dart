@@ -177,7 +177,7 @@ void main() {
     // 2. 非短剧 tab 的 dock 玻璃拟态（2026-12-09 用户令）：navFill 取色
     //    （仙侠档 moyiSheetFill），填充改半透明渐变 + BackdropFilter 模糊，
     //    内容从栏下透出，不再是实色盖住模糊。
-    expect(src.contains('AppSkin.xianxia => moyiSheetFill,'), isTrue);
+    expect(src.contains('AppSkin.xianxia => moyiSheetFillNow,'), isTrue);
     expect(
       src.contains('navFill.withValues(alpha: glassDark ? 0.62 : 0.72)'),
       isTrue,

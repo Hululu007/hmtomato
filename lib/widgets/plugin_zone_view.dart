@@ -87,7 +87,7 @@ Future<bool> confirmUninstallPlugin(BuildContext context, String name) async {
         TextButton(
           key: const ValueKey('plugin-uninstall-ok'),
           onPressed: () => Navigator.pop(confirmContext, true),
-          child: const Text(
+          child: Text(
             '卸载',
             style: TextStyle(color: XpPalette.destructiveInk),
           ),
@@ -114,7 +114,7 @@ Future<void> showPluginAddSheet(
 }) async {
   final action = await showModalBottomSheet<String>(
     context: context,
-    backgroundColor: moyiSheetFill,
+    backgroundColor: moyiSheetFillNow,
     builder: (sheetContext) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -397,7 +397,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
+            child: Text(
               '删除',
               style: TextStyle(color: XpPalette.destructiveInk),
             ),

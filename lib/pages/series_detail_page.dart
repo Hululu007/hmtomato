@@ -1305,7 +1305,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   Widget _bottomPlayBar(HomePalette palette) => SafeArea(
     top: false,
     child: ColoredBox(
-      color: moyiSheetFill,
+      color: moyiSheetFillNow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: FilledButton(

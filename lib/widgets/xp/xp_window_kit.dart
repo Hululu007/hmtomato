@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_theme.dart';
+
 /// Windows XP 拟物窗口共用件：市场 XP 下载弹窗（2026-12-01）先行
 /// 落地、演员库导入 XP 弹窗（2026-12-02）复用——全 App 只有这一
 /// 套 XP 皮，标题栏/窗框/分段绿条/银色按钮/文件图标都在这里，
@@ -17,16 +19,23 @@ import 'package:flutter/material.dart';
 /// 画满自身边界；圆角之外透出的是 SmartDialog 半透明遮罩，深
 /// 色/浅色主题下都不会漏出默认白底一圈。
 abstract final class XpPalette {
-  static const frameBlue = Color(0xFF0053E5);
-  static const beige = Color(0xFFECE9D8);
-  static const panel = Color(0xFFF3F1E7);
-  static const panelBorder = Color(0xFFACA899);
+  // 紫红 / 中国红整套色板生效时，XP 窗体跟着换同色系（用户令「弹窗也
+  // 跟着换一样的颜色」）：窗框/标题栏/内容底/字色全走色板；没选色板时
+  // 逐值保持 XP 原味米蓝。
+  static BackgroundThemePalette? get _bg => activeBackgroundPalette();
+
+  static Color get frameBlue => _bg?.cardBorder ?? const Color(0xFF0053E5);
+  static Color get beige => _bg?.dialog ?? const Color(0xFFECE9D8);
+  static Color get panel => _bg?.surfaceHigh ?? const Color(0xFFF3F1E7);
+  static Color get panelBorder =>
+      _bg?.cardBorder.withValues(alpha: 0.6) ?? const Color(0xFFACA899);
   static const buttonBorder = Color(0xFF716F64);
 
   /// 米底上的主文字（近黑，与米底对比约 14:1）与次级文字
   /// （深灰，对比约 6:1）——XP 弹窗正文/小字的唯二正选。
-  static const ink = Color(0xFF1B1B18);
-  static const inkSecondary = Color(0xFF5A564A);
+  /// 色板生效时换色板白字 / 浅色次级字（红底上对比 ≥5.9:1）。
+  static Color get ink => _bg?.ink ?? const Color(0xFF1B1B18);
+  static Color get inkSecondary => _bg?.muted ?? const Color(0xFF5A564A);
 
   /// 深底（调用方给壳传了深色 contentColor）上的主/次文字。
   static const inkOnDark = Color(0xFFFFFFFF);
@@ -34,24 +43,37 @@ abstract final class XpPalette {
 
   /// 米底上的图标强调色（深青）：原 moyiCyan 亮青是给深底的，
   /// 落米底对比只有约 1.9:1，描边图标勉强可见、细字必糊。
-  static const iconAccent = Color(0xFF0E7490);
+  /// 色板生效时换金色强调。
+  static Color get iconAccent => _bg?.accent ?? const Color(0xFF0E7490);
 
   /// 米底/银按钮上的破坏性文字（深红）：原 Colors.redAccent
-  /// 落银按钮对比约 2.6:1，属「看得见但费劲」。
-  static const destructiveInk = Color(0xFF9E1B1B);
+  /// 落银按钮对比约 2.6:1，属「看得见但费劲」。色板红底上深红
+  /// 会被底色吞掉，换浅金并靠文案本身表意。
+  static Color get destructiveInk => _bg?.accent ?? const Color(0xFF9E1B1B);
 
-  /// 标题栏蓝渐变（XP 原味四段）。
-  static const titleGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [
-      Color(0xFF3C8DFF),
-      Color(0xFF2B7FFF),
-      Color(0xFF0053E5),
-      Color(0xFF0053E5),
-    ],
-    stops: [0, 0.45, 0.85, 1],
-  );
+  /// 标题栏蓝渐变（XP 原味四段）；色板生效时换同色系渐变。
+  static LinearGradient get titleGradient {
+    final bg = _bg;
+    if (bg != null) {
+      return LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [bg.gradientTop, bg.dialog, bg.canvas, bg.canvas],
+        stops: const [0, 0.45, 0.85, 1],
+      );
+    }
+    return const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Color(0xFF3C8DFF),
+        Color(0xFF2B7FFF),
+        Color(0xFF0053E5),
+        Color(0xFF0053E5),
+      ],
+      stops: [0, 0.45, 0.85, 1],
+    );
+  }
 }
 
 /// XP 窗框：居中＋米色本体＋蓝框＋圆角＋阴影，画满自身边界。
@@ -142,14 +164,25 @@ class XpSurfaceScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = Theme.of(context);
-    final main = darkSurface ? XpPalette.inkOnDark : XpPalette.ink;
-    final secondary = darkSurface
-        ? XpPalette.inkSecondaryOnDark
-        : XpPalette.inkSecondary;
+    final bg = activeBackgroundPalette();
+    final main = bg?.ink ??
+        (darkSurface ? XpPalette.inkOnDark : XpPalette.ink);
+    final secondary = bg?.muted ??
+        (darkSurface
+            ? XpPalette.inkSecondaryOnDark
+            : XpPalette.inkSecondary);
     final scheme = ColorScheme.fromSeed(
       seedColor: XpPalette.frameBlue,
-      brightness: darkSurface ? Brightness.dark : Brightness.light,
-    ).copyWith(onSurface: main, onSurfaceVariant: secondary);
+      brightness: bg != null
+          ? (bg.dark ? Brightness.dark : Brightness.light)
+          : (darkSurface ? Brightness.dark : Brightness.light),
+    ).copyWith(
+      onSurface: main,
+      onSurfaceVariant: secondary,
+      surface: bg?.dialog,
+      primary: bg?.accent,
+      onPrimary: bg?.onAccent,
+    );
     final themed = base.copyWith(
       colorScheme: scheme,
       textTheme: base.textTheme.apply(bodyColor: main, displayColor: main),
@@ -234,7 +267,7 @@ class XpTitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 34,
-      decoration: const BoxDecoration(gradient: XpPalette.titleGradient),
+      decoration: BoxDecoration(gradient: XpPalette.titleGradient),
       child: Row(
         children: [
           const SizedBox(width: 10),

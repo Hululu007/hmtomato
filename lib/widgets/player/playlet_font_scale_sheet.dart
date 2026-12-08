@@ -136,7 +136,7 @@ Future<void> showPlayletFontScaleSheet(
   ),
   barrierColor: Colors.transparent,
   // 深色 / OLED 弹层取 surface + 发丝边：与听书/评论弹层同一规则。
-  backgroundColor: moyiSheetFill,
+  backgroundColor: moyiSheetFillNow,
   shape: homeSheetShape(HomePalette.of(context), top: 16),
   builder: (sheetContext) => StatefulBuilder(
     builder: (sheetContext, setSheetState) {

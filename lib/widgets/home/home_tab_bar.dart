@@ -1,4 +1,8 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
+
+import '../../services/app_theme.dart';
 
 import '../tab_swipe_area.dart';
 import 'home_design.dart';
@@ -124,13 +128,33 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
     // 同步变大，所以这里的高度必须从 extent 反推，不能用写死的 38。
     final rowHeight = (extent - bottomPadding).clamp(barHeight, 200.0);
 
-    return SwipeStationary(
-      // 分类条也钉在屏幕上：横滑时应该只有内容在走（短剧页的顶栏就在滑动区
-      // 外面）。否则它会连内容一起移出 68% 屏宽再滑回，看起来像整页换掉。
-      child: DecoratedBox(
+    // 顶部分类玻璃拟态（2026-12-09 用户令「顶部分类也要玻璃」）：与底部
+    // 导航同一套毛玻璃半透明 + 高光描边，随主题同色（紫红/中国红走色板，
+    // 常规深色走深紫，浅色走画布色）；墨水屏实色白不跑模糊。
+    final bgPalette = eink ? null : activeBackgroundPalette();
+    final glassFill = bgPalette?.dialog ??
+        (dark ? moyiSheetFill : palette.canvas);
+    final glassBar = DecoratedBox(
         decoration: BoxDecoration(
-          gradient: dark ? moyiPageGradient : null,
-          color: dark ? null : palette.canvas,
+          gradient: eink
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    glassFill.withValues(alpha: dark ? 0.62 : 0.72),
+                    glassFill.withValues(alpha: dark ? 0.45 : 0.58),
+                  ],
+                ),
+          color: eink ? Colors.white : null,
+          border: Border(
+            bottom: BorderSide(
+              color: eink
+                  ? Colors.black
+                  : Colors.white.withValues(alpha: dark ? 0.22 : 0.5),
+              width: 0.8,
+            ),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.only(bottom: bottomPadding),
@@ -223,7 +247,18 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
             ),
           ),
         ),
-      ),
+    );
+    return SwipeStationary(
+      // 分类条也钉在屏幕上：横滑时应该只有内容在走（短剧页的顶栏就在滑动区
+      // 外面）。否则它会连内容一起移出 68% 屏宽再滑回，看起来像整页换掉。
+      child: eink
+          ? glassBar
+          : ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: glassBar,
+              ),
+            ),
     );
   }
 
@@ -274,9 +309,15 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
   TextStyle _labelStyle(bool selected, HomePalette palette) => TextStyle(
     fontSize: selected ? selectedSize : unselectedSize,
     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-    color: selected
-        ? (dark ? Colors.white : palette.ink)
-        : (dark ? moyiMutedOnDark : palette.muted),
+    color: activeBackgroundPalette() != null
+        ? (selected
+              ? activeBackgroundPalette()!.ink
+              : activeBackgroundPalette()!.muted)
+        : (selected
+              ? (dark ? Colors.white : palette.ink)
+              : (dark
+                    ? Colors.white.withValues(alpha: 0.72)
+                    : palette.muted)),
     height: 1,
   );
 
@@ -323,7 +364,8 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
                 height: 2.5,
                 decoration: BoxDecoration(
                   color: selected
-                      ? (dark ? moyiGold : palette.ink)
+                      ? (activeBackgroundPalette()?.accent ??
+                            (dark ? moyiGold : palette.ink))
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(2),
                 ),

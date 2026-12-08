@@ -143,7 +143,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
             ),
             if (widget.force) ...[
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '强制更新：请尽快完成更新，否则旧版本将无法继续使用。',
                 style: TextStyle(color: XpPalette.destructiveInk, fontSize: 13),
               ),
@@ -170,7 +170,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   color: XpPalette.destructiveInk,
                   fontSize: 12,
                 ),

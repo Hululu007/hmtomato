@@ -675,7 +675,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             if (canCrawl)
               ListTile(
                 key: const ValueKey('site-grid-site-crawl'),
-                leading: const Icon(
+                leading: Icon(
                   Icons.download_for_offline_outlined,
                   color: XpPalette.iconAccent,
                 ),
@@ -689,7 +689,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             if (widget.onShareHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-share'),
-                leading: const Icon(
+                leading: Icon(
                   Icons.share_outlined,
                   color: XpPalette.iconAccent,
                 ),
@@ -703,7 +703,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             if (widget.onExportHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-export'),
-                leading: const Icon(
+                leading: Icon(
                   Icons.file_download_outlined,
                   color: XpPalette.iconAccent,
                 ),
@@ -738,7 +738,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             if (widget.onUninstallHiker != null)
               ListTile(
                 key: const ValueKey('site-grid-hiker-uninstall'),
-                leading: const Icon(
+                leading: Icon(
                   Icons.delete_outline,
                   color: XpPalette.destructiveInk,
                 ),
@@ -871,7 +871,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           TextButton(
             key: const ValueKey('site-grid-hiker-uninstall-ok'),
             onPressed: () => Navigator.pop(confirmContext, true),
-            child: const Text(
+            child: Text(
               '卸载',
               style: TextStyle(color: XpPalette.destructiveInk),
             ),
@@ -1005,7 +1005,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           TextButton(
             key: const ValueKey('site-grid-batch-confirm-ok'),
             onPressed: () => Navigator.pop(confirmContext, true),
-            child: const Text(
+            child: Text(
               '删除',
               style: TextStyle(color: XpPalette.destructiveInk),
             ),
@@ -1080,7 +1080,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       title: '站点库',
       maxWidth: 560,
       maxHeight: widget.maxHeight,
-      contentColor: moyiSheetFill,
+      contentColor: moyiSheetFillNow,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: widget.maxHeight),
         child: Padding(
@@ -1589,7 +1589,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                         decoration: BoxDecoration(
                           color: _healthTierColor(tier),
                           shape: BoxShape.circle,
-                          border: Border.all(color: moyiSheetFill, width: 1.5),
+                          border: Border.all(color: moyiSheetFillNow, width: 1.5),
                         ),
                       ),
                     ),

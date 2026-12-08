@@ -311,7 +311,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
       title: '选择站点',
       maxWidth: 560,
       maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-      contentColor: moyiSheetFill,
+      contentColor: moyiSheetFillNow,
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 560,
@@ -613,7 +613,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
                       decoration: BoxDecoration(
                         color: moyiCyan,
                         shape: BoxShape.circle,
-                        border: Border.all(color: moyiSheetFill, width: 2),
+                        border: Border.all(color: moyiSheetFillNow, width: 2),
                       ),
                       child: const Icon(
                         Icons.check,

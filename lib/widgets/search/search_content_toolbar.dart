@@ -98,7 +98,7 @@ class SearchContentToolbar extends StatelessWidget {
         value: scoreEnabled ? minimumScore : 0,
         isDense: true,
         borderRadius: BorderRadius.circular(14),
-        dropdownColor: moyiSheetFill,
+        dropdownColor: moyiSheetFillNow,
         icon: Padding(
           padding: const EdgeInsets.only(left: 2),
           child: Icon(

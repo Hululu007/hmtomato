@@ -634,7 +634,7 @@ class _StoryPlayerPanelState extends State<StoryPlayerPanel> {
                             TextButton(
                               key: const ValueKey('story-panel-related-series'),
                               onPressed: widget.onOpenRelatedSeries,
-                              // 按钮色用魔蚁金：面板底恒为深紫 moyiSheetFill
+                              // 按钮色用魔蚁金：面板底恒为深紫 moyiSheetFillNow
                               //（无墨水屏分支），金字在深底上才读得清。
                               style: TextButton.styleFrom(
                                 foregroundColor: moyiGold,
@@ -662,7 +662,7 @@ class _StoryPlayerPanelState extends State<StoryPlayerPanel> {
       key: const ValueKey('story-panel'),
       // 官方 `skin_bg_short_series_episode_dialog`：顶部圆角 16dp；
       // 深色 / OLED 取浮层色，和听书/评论弹层同一规则。
-      color: moyiSheetFill,
+      color: moyiSheetFillNow,
       shape: homeSheetShape(palette, top: 16),
       clipBehavior: Clip.antiAlias,
       child: body,
@@ -948,7 +948,7 @@ class _StoryEpisodeDrawerState extends State<StoryEpisodeDrawer> {
     final playingIndex = widget.playingIndex ?? widget.currentIndex;
     return Material(
       key: const ValueKey('story-episode-drawer'),
-      color: moyiSheetFill,
+      color: moyiSheetFillNow,
       // 抽屉贴在右缘：横向只该让开**右侧**的安全区（右挖孔机型），左边
       // 那条是另一侧屏幕边缘的挖孔，套进来会把标题和格子整体推右。
       child: SafeArea(

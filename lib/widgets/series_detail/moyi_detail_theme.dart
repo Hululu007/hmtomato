@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/app_theme.dart';
+
 /// 魔蚁 box 主题（只取配色与版式结构，不拷对方代码与品牌）：
 ///
 /// - 深紫蓝渐变底：顶部深紫 `#2E1B62` → 中部 `#1A0F3C` → 底部 `#0E0724`。
@@ -27,9 +29,21 @@ class MoyiPageBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(gradient: moyiPageGradient),
-      child: child,
+    // 紫红 / 中国红整套色板时页面渐变跟着换，不留深紫底。
+    return ValueListenableBuilder<AppBackground>(
+      valueListenable: backgroundNotifier,
+      builder: (context, bg, _) {
+        final palette = bg.palette;
+        if (palette != null && palette.animated) {
+          return _IridescentBackground(palette: palette, child: child);
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: palette?.pageGradient ?? moyiPageGradient,
+          ),
+          child: child,
+        );
+      },
     );
   }
 }
@@ -48,6 +62,11 @@ const Color moyiMutedOnDark = Color(0x8CFFFFFF);
 
 /// 弹窗 / 底部表的深底：实色深紫（渐变在小面积弹窗上看不出，用实色）。
 const Color moyiSheetFill = Color(0xFF1A0F3C);
+
+/// 当前弹窗 / 底部表底色：紫红 / 中国红色板时跟色板 dialog 走，
+/// 否则原深紫。写死 [moyiSheetFill] 的调用点逐步改走这里。
+Color get moyiSheetFillNow =>
+    activeBackgroundPalette()?.dialog ?? moyiSheetFill;
 
 /// 底部表 / 弹窗里卡片的填充。
 const Color moyiSheetCardFill = Color(0x2EFFFFFF);
@@ -249,6 +268,107 @@ class MoyiGradientButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// 七彩琉璃流光背景：虹彩渐变缓慢流动（14 秒一往返，低功耗）。
+/// 切后台停、系统关动效或设置关「背景动效」时退静态渐变。
+class _IridescentBackground extends StatefulWidget {
+  const _IridescentBackground({required this.palette, required this.child});
+
+  final BackgroundThemePalette palette;
+  final Widget child;
+
+  @override
+  State<_IridescentBackground> createState() => _IridescentBackgroundState();
+}
+
+class _IridescentBackgroundState extends State<_IridescentBackground>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 14),
+  );
+
+  bool get _motionAllowed =>
+      backgroundAnimationNotifier.value &&
+      !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+
+  void _sync() {
+    if (_motionAllowed) {
+      if (!_controller.isAnimating) _controller.repeat(reverse: true);
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    backgroundAnimationNotifier.addListener(_sync);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _sync();
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    backgroundAnimationNotifier.removeListener(_sync);
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.palette.gradientColors ??
+        [
+          widget.palette.gradientTop,
+          widget.palette.gradientMid,
+          widget.palette.gradientBottom,
+        ];
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = _controller.value;
+        // 渐变方向缓慢摆动 + 高光位置漂移，虹彩像在玻璃下流动。
+        final begin = Alignment(-1 + 2 * t, -1);
+        final end = Alignment(1 - 2 * t, 1);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: begin, end: end, colors: colors),
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(-0.8 + 1.6 * t, -0.6 + 1.2 * t),
+                radius: 1.2,
+                colors: [
+                  Colors.white.withValues(alpha: 0.10),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+            child: child,
+          ),
+        );
+      },
+      child: widget.child,
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_theme.dart';
 import 'xp_window_kit.dart';
 
 /// 给「自绘弹窗」套 XP 外壳的通用件。
@@ -48,10 +49,21 @@ class XpDialogShell extends StatelessWidget {
     // （浅字）、浅底/不铺底（透出窗框米色）立浅底环境（深字）。
     // 没写颜色的内容控件从此有配对的环境可吃，不再漏进 App 主题
     // 的字色（深色主题下浅字落米底就是这么来的）。
-    final darkSurface = contentColor != null && xpSurfaceIsDark(contentColor!);
+    // 紫红 / 中国红色板：调用方传的旧深紫 / 米色底一律换色板 dialog，
+    // 弹窗跟着主题走，不留旧色。
+    final bgPalette = activeBackgroundPalette();
+    final effectiveColor =
+        bgPalette != null &&
+            (contentColor == null ||
+                contentColor == const Color(0xFF1A0F3C) ||
+                contentColor == const Color(0xFFECE9D8))
+        ? bgPalette.dialog
+        : contentColor;
+    final darkSurface =
+        effectiveColor != null && xpSurfaceIsDark(effectiveColor);
     Widget body = XpSurfaceScope(darkSurface: darkSurface, child: child);
-    if (contentColor != null) {
-      body = Container(color: contentColor, child: body);
+    if (effectiveColor != null) {
+      body = Container(color: effectiveColor, child: body);
     }
     if (maxHeight != null) {
       body = ConstrainedBox(

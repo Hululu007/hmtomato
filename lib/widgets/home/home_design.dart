@@ -18,6 +18,7 @@ class HomePalette {
   /// 霓虹换成玫红。写成 getter 而不是 const，是为了让 49 处直接引用
   /// （`HomePalette.accent`）不必逐个改就能跟着皮肤走。
   static Color get accent =>
+      activeBackgroundPalette()?.accent ??
       AppSkinPalette(skinNotifier.value, dark: isDarkAppearance()).accent;
 
   /// 深金：浅色下需要比主金更深一档的文字 / 描边用它。
@@ -69,19 +70,26 @@ class HomePalette {
     return _skin.canvas;
   }
 
+  BackgroundThemePalette? get _bgPalette =>
+      eink ? null : activeBackgroundPalette();
+
   Color get surface {
     if (eink) return Colors.white;
+    if (_bgPalette != null) return _bgPalette!.surface;
     if (oled && dark) return const Color(0xFF0C0C0E);
     return _skin.surface;
   }
 
-  Color get ink => eink ? Colors.black : _skin.ink;
-  Color get muted => eink ? Colors.black : _skin.muted;
-  Color get accentText =>
-      eink ? Colors.black : (dark ? _skin.accentDark : _skin.accentStrong);
+  Color get ink => eink ? Colors.black : (_bgPalette?.ink ?? _skin.ink);
+  Color get muted => eink ? Colors.black : (_bgPalette?.muted ?? _skin.muted);
+  Color get accentText => eink
+      ? Colors.black
+      : (_bgPalette?.accent ??
+            (dark ? _skin.accentDark : _skin.accentStrong));
 
   Color get soft {
     if (eink) return Colors.white;
+    if (_bgPalette != null) return _bgPalette!.surfaceHigh;
     if (oled && dark) return const Color(0xFF141417);
     if (skinNotifier.value != AppSkin.xianxia) return _skin.surfaceContainer;
     return dark ? const Color(0xFF232240) : const Color(0xFFEAF2F8);
@@ -89,6 +97,9 @@ class HomePalette {
 
   Color get line {
     if (eink) return Colors.black;
+    if (_bgPalette != null) {
+      return _bgPalette!.cardBorder.withValues(alpha: 0.55);
+    }
     if (oled && dark) return const Color(0xFF2E2E34);
     return _skin.line;
   }
@@ -97,6 +108,7 @@ class HomePalette {
   /// （res/values/colors.xml），暗色下用 surface。
   Color get searchBar {
     if (eink) return Colors.white;
+    if (_bgPalette != null) return _bgPalette!.surfaceHigh;
     if (skinNotifier.value != AppSkin.xianxia) return _skin.surface;
     return dark ? const Color(0xFF2A2950) : const Color(0xFFFFFFFF);
   }
@@ -104,7 +116,8 @@ class HomePalette {
   /// 官方搜索框提示字色 `skin_color_search_bar_text_v3_light` = #66000000。
   Color get searchBarText => eink
       ? Colors.black
-      : (dark ? const Color(0xFF8E8A85) : const Color(0x66000000));
+      : (_bgPalette?.muted ??
+            (dark ? const Color(0xFF8E8A85) : const Color(0x66000000)));
 
   /// 官方正文次级色 `skin_color_gray_40_light` = **#66000000**（60% 黑）。
   ///
@@ -113,7 +126,8 @@ class HomePalette {
   /// 暗色下按同一「次级」语义给 60% 白。
   Color get body => eink
       ? Colors.black
-      : (dark ? const Color(0x99FFFFFF) : const Color(0x66000000));
+      : (_bgPalette?.muted ??
+            (dark ? const Color(0x99FFFFFF) : const Color(0x66000000)));
 }
 
 /// 底部弹层（bottom sheet）的底色。
@@ -124,9 +138,10 @@ class HomePalette {
 Color homeSheetColor(HomePalette palette) =>
     // 魔蚁深紫只在常规外观下用：墨水屏要纯白、OLED 深色要近黑 surface，
     // 这两档画成深紫会丢掉省电/纯黑白的本意（见 audio_page_test 弹层断言）。
+    // 紫红 / 中国红色板时弹层跟色板 dialog 走。
     palette.eink || (palette.oled && palette.dark)
         ? palette.surface
-        : moyiSheetFill;
+        : moyiSheetFillNow;
 
 /// 弹层里成组的卡片：深色下比 [homeSheetColor] 再错一档（字段色），
 /// 浅色仍是白卡。
