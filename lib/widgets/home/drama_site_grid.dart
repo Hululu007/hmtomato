@@ -500,6 +500,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                   kind: _cardKind,
                   coverHeaders: item.picHeaders,
                   categoryLabel: item.category,
+                  actressAvatarName: item.isActressFolder ? item.title : '',
                 ),
                 coverWidth: cardWidth,
                 onTap: () => openDramaSiteItem(context, widget.siteId, item),
@@ -643,6 +644,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                       kind: _cardKind,
                       coverHeaders: item.picHeaders,
                       categoryLabel: item.category,
+                      actressAvatarName: item.isActressFolder ? item.title : '',
                     ),
                     coverWidth: width,
                     onTap: () =>
