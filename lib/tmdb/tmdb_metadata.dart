@@ -46,9 +46,8 @@ int? parseChineseNumber(String text) {
 }
 
 int? seasonFromTitle(String title) {
-  final seasonMatch = RegExp(
-    r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*季',
-  ).firstMatch(title);
+  final seasonMatch = RegExp(r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*季')
+      .firstMatch(title);
   if (seasonMatch != null) {
     return parseChineseNumber(seasonMatch.group(1)!);
   }
@@ -73,9 +72,8 @@ int? seasonFromTitle(String title) {
     }
   }
   final season = seasonFromTitle(title);
-  final episodeMatch = RegExp(
-    r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*[集话]',
-  ).firstMatch(title);
+  final episodeMatch = RegExp(r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*[集话]')
+      .firstMatch(title);
   if (season != null && episodeMatch != null) {
     final episode = parseChineseNumber(episodeMatch.group(1)!);
     if (episode != null) return (season: season, episode: episode);
@@ -166,6 +164,7 @@ class TmdbEpisode {
     this.overview = '',
     this.stillPath = '',
     this.airDate = '',
+    this.runtime = 0,
   });
 
   final int seasonNumber;
@@ -174,6 +173,7 @@ class TmdbEpisode {
   final String overview;
   final String stillPath;
   final String airDate;
+  final int runtime;
 
   factory TmdbEpisode.fromJson(Map<String, dynamic> json) => TmdbEpisode(
     seasonNumber: parseTmdbNumber(json['season_number']) ?? 0,
@@ -182,6 +182,7 @@ class TmdbEpisode {
     overview: _string(json['overview']),
     stillPath: _string(json['still_path']),
     airDate: _string(json['air_date']),
+    runtime: parseTmdbNumber(json['runtime']) ?? 0,
   );
 
   Map<String, dynamic> toJson() => {
@@ -191,6 +192,7 @@ class TmdbEpisode {
     'overview': overview,
     'still_path': stillPath,
     'air_date': airDate,
+    'runtime': runtime,
   };
 }
 
@@ -210,6 +212,8 @@ class TmdbMetadata {
     this.episodes = const [],
     this.cast = const [],
     this.backdropPaths = const [],
+    this.originCountries = const [],
+    this.genres = const [],
   });
 
   final int tmdbId;
@@ -226,6 +230,8 @@ class TmdbMetadata {
   final List<TmdbEpisode> episodes;
   final List<TmdbCastMember> cast;
   final List<String> backdropPaths;
+  final List<String> originCountries;
+  final List<String> genres;
 
   bool get isTv => mediaType == 'tv';
   bool get isMovie => mediaType == 'movie';
@@ -257,6 +263,10 @@ class TmdbMetadata {
       posterPath: _string(json['poster_path']),
       backdropPath: _string(json['backdrop_path']),
       voteAverage: parseTmdbDouble(json['vote_average']),
+      originCountries: [
+        for (final row in json['origin_country'] as List? ?? const [])
+          _string(row),
+      ].where((value) => value.isNotEmpty).toList(),
     );
   }
 
@@ -293,6 +303,12 @@ class TmdbMetadata {
           if (row is Map && _string(row['file_path']).isNotEmpty)
             _string(row['file_path']),
       ],
+      originCountries: _detailCountries(json, originCountries),
+      genres: [
+        for (final row in json['genres'] as List? ?? const [])
+          if (row is Map && _string(row['name']).isNotEmpty)
+            _string(row['name']),
+      ],
     );
   }
 
@@ -311,6 +327,8 @@ class TmdbMetadata {
     episodes: value,
     cast: cast,
     backdropPaths: backdropPaths,
+    originCountries: originCountries,
+    genres: genres,
   );
 
   Map<String, dynamic> toJson() => {
@@ -328,6 +346,8 @@ class TmdbMetadata {
     'episodes': [for (final e in episodes) e.toJson()],
     'cast': [for (final c in cast) c.toJson()],
     'backdropPaths': backdropPaths,
+    'originCountries': originCountries,
+    'genres': genres,
   };
 
   factory TmdbMetadata.fromJson(Map<String, dynamic> json) => TmdbMetadata(
@@ -354,7 +374,33 @@ class TmdbMetadata {
       for (final row in json['backdropPaths'] as List? ?? const [])
         _string(row),
     ].where((path) => path.isNotEmpty).toList(),
+    originCountries: [
+      for (final row in json['originCountries'] as List? ?? const [])
+        _string(row),
+    ].where((value) => value.isNotEmpty).toList(),
+    genres: [
+      for (final row in json['genres'] as List? ?? const []) _string(row),
+    ].where((value) => value.isNotEmpty).toList(),
   );
+}
+
+List<String> _detailCountries(
+  Map<String, dynamic> json,
+  List<String> fallback,
+) {
+  final countries = <String>[];
+  for (final row in json['origin_country'] as List? ?? const []) {
+    final value = _string(row);
+    if (value.isNotEmpty && !countries.contains(value)) countries.add(value);
+  }
+  for (final row in json['production_countries'] as List? ?? const []) {
+    if (row is! Map) continue;
+    final value = _string(row['iso_3166_1']).isNotEmpty
+        ? _string(row['iso_3166_1'])
+        : _string(row['name']);
+    if (value.isNotEmpty && !countries.contains(value)) countries.add(value);
+  }
+  return countries.isEmpty ? fallback : countries;
 }
 
 /// 从选集标题里提取集号，只认以下写法，其余返回 null：
@@ -372,9 +418,7 @@ int? episodeNumberFromTitle(String title) {
   if (text.isEmpty) return null;
   final chinese = RegExp(r'第\s*(\d+)\s*集').firstMatch(text);
   if (chinese != null) return int.tryParse(chinese.group(1)!);
-  final seasonEpisode = RegExp(
-    r'[sS]\s*\d+\s*[eE]\s*0*(\d+)',
-  ).firstMatch(text);
+  final seasonEpisode = RegExp(r'[sS]\s*\d+\s*[eE]\s*0*(\d+)').firstMatch(text);
   if (seasonEpisode != null) return int.tryParse(seasonEpisode.group(1)!);
   final ep = RegExp(r'[eE][pP]?\s*0*(\d+)').firstMatch(text);
   if (ep != null) {
@@ -385,9 +429,8 @@ int? episodeNumberFromTitle(String title) {
   }
   final pure = RegExp(r'^0*(\d+)$').firstMatch(text);
   if (pure != null) return int.tryParse(pure.group(1)!);
-  final leading = RegExp(
-    r'^0*(\d+)\s*(?:[.、:：]\s*|\s+)(?=\S)',
-  ).firstMatch(text);
+  final leading = RegExp(r'^0*(\d+)\s*(?:[.、:：]\s*|\s+)(?=\S)')
+      .firstMatch(text);
   if (leading != null) return int.tryParse(leading.group(1)!);
   return null;
 }

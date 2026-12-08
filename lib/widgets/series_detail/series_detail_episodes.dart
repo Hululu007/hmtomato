@@ -5,6 +5,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/media_item.dart' show Chapter;
 import '../../services/episode_still_preferences.dart';
+import '../../tmdb/tmdb_metadata.dart' show TmdbEpisode;
 import '../home/home_cell_blocks.dart' show HomeBlockMore;
 import '../home/home_design.dart';
 import '../player/story_player_panel.dart' show episodeTileLabel;
@@ -33,6 +34,7 @@ class SeriesDetailEpisodes extends StatefulWidget {
     required this.onRetry,
     required this.onSelect,
     this.stillResolver,
+    this.episodeMeta = const {},
   });
 
   /// 一段先展示的格子数（版式稿 4 行 × 6 列）。
@@ -59,6 +61,7 @@ class SeriesDetailEpisodes extends StatefulWidget {
   /// 选集剧照：集自带图 / 刮削剧照 / 本片剧照池 三档兜底（见
   /// [EpisodeStillResolver]）。为空或一集都取不到图时照旧画集名小格。
   final EpisodeStillResolver? stillResolver;
+  final Map<int, TmdbEpisode> episodeMeta;
 
   @override
   State<SeriesDetailEpisodes> createState() => _SeriesDetailEpisodesState();
@@ -70,6 +73,7 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
   late int _range = widget.initialRange;
   bool _reversed = false;
   bool _expanded = false;
+  bool get _stillLayout => EpisodeStillPreferences.instance.showStills.value;
   int? _revealedRange;
   final ScrollController _rangeScroll = ScrollController();
   final GlobalKey _selectedRangeKey = GlobalKey();
@@ -194,6 +198,8 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _controls(palette),
+        const SizedBox(height: 10),
         if (rangeCount > 1) ...[
           _rangeStrip(palette, range, rangeCount),
           const SizedBox(height: 10),
@@ -205,9 +211,10 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
                 currentIndex: widget.currentIndex,
                 watched: widget.watched,
                 onSelect: widget.onSelect,
+                episodeMeta: widget.episodeMeta,
               )
             : _grid(palette, order),
-        if (!_expanded && end - start > _collapsed)
+        if (!_stillMode && !_expanded && end - start > _collapsed)
           _expandLink(palette, start, end),
       ],
     );
@@ -216,9 +223,7 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
   /// 是否走剧照版式：开关开、有解析器、且至少一集真拿得到图。
   bool get _stillMode {
     final resolver = widget.stillResolver;
-    return resolver != null &&
-        EpisodeStillPreferences.instance.showStills.value &&
-        resolver.hasAnyImage;
+    return resolver != null && _stillLayout && resolver.hasAnyImage;
   }
 
   /// 一段先给的格数：剧照瓦片比集名小格高得多，先给少一半。
@@ -229,7 +234,7 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
   List<int> _order(int start, int end) {
     final order = [for (var i = start; i < end; i++) i];
     if (_reversed) order.setAll(0, order.reversed.toList());
-    if (!_expanded && order.length > _collapsed) {
+    if (!_stillMode && !_expanded && order.length > _collapsed) {
       return order.take(_collapsed).toList();
     }
     return order;
@@ -270,8 +275,6 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        _reverseToggle(palette),
       ],
     );
   }
@@ -305,27 +308,67 @@ class _SeriesDetailEpisodesState extends State<SeriesDetailEpisodes> {
     ),
   );
 
-  Widget _reverseToggle(HomePalette palette) {
-    final color = _reversed ? palette.accentText : palette.muted;
+  Widget _controls(HomePalette palette) => Row(
+    key: const ValueKey('series-episode-controls'),
+    children: [
+      _controlChip(
+        palette,
+        key: const ValueKey('series-episode-reverse'),
+        icon: LucideIcons.arrow_up_down,
+        label: _reversed ? '倒序' : '正序',
+        selected: _reversed,
+        onTap: () => setState(() => _reversed = !_reversed),
+      ),
+      const SizedBox(width: 8),
+      _controlChip(
+        palette,
+        key: const ValueKey('series-episode-layout'),
+        icon: _stillLayout ? LucideIcons.layout_grid : LucideIcons.list,
+        label: _stillLayout ? '方块' : '列表',
+        selected: _stillLayout,
+        onTap: () {
+          final next = !_stillLayout;
+          setState(() {});
+          unawaited(EpisodeStillPreferences.instance.setShowStills(next));
+        },
+      ),
+    ],
+  );
+
+  Widget _controlChip(
+    HomePalette palette, {
+    required Key key,
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final color = selected ? palette.accentText : palette.muted;
     return Semantics(
       button: true,
-      selected: _reversed,
-      label: '倒序',
+      selected: selected,
+      label: label,
       child: GestureDetector(
-        key: const ValueKey('series-episode-reverse'),
+        key: key,
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _reversed = !_reversed),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 版式稿的倒序图标是 Lucide 双箭头（#i-sort）。
-            Icon(LucideIcons.arrow_up_down, size: 14, color: color),
-            const SizedBox(width: 2),
-            Text(
-              '倒序',
-              style: TextStyle(fontSize: 12, height: 1.5, color: color),
-            ),
-          ],
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: palette.soft,
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, height: 1.4, color: color),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -22,10 +22,8 @@ import '../models/series_detail.dart'
     show CastMember, SeriesDetail, SeriesRelateBook;
 import '../models/related_series.dart';
 import '../services/episode_source_cache.dart' show EpisodeSource;
-import '../tmdb/tmdb_config.dart';
-import '../tmdb/tmdb_metadata.dart'
-    show parseChineseNumber, seasonFromTitle;
-import '../tmdb/tmdb_service.dart';
+import '../services/tmdb_detail_fill.dart';
+import '../tmdb/tmdb_metadata.dart' show TmdbEpisode;
 import '../widgets/watch_together_entry.dart';
 import '../widgets/player/related_series_sheet.dart';
 import '../services/api_client.dart';
@@ -59,6 +57,7 @@ import '../widgets/series_detail/film_stills_gallery.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'detail_page.dart' show openBookDetail;
 import 'kernel_player_page.dart' show KernelPlayerPage;
+
 import 'package:fqapp/widgets/xp/xp_dialog_shell.dart';
 
 /// 影视区（外站）详情数据：从 `DramaSiteDetail` 直译过来，不经过短剧的
@@ -119,6 +118,7 @@ class SeriesDetailPage extends StatefulWidget {
     this.onFilmCategoryTap,
     this.siteSearchLoader,
     this.filmFillLoader,
+    this.tmdbDetailLoader,
     this.engineSiteId = '',
     this.shelfSiteId = '',
     this.shelfKind = 'video',
@@ -247,6 +247,10 @@ class SeriesDetailPage extends StatefulWidget {
   final Future<FilmDetailFill> Function(String code, CodeMeta? meta)?
   filmFillLoader;
 
+  /// TMDB 详情补全加载器（测试/预览注入缝）；生产为空走
+  /// [TmdbDetailFillService]，与网盘刮削共用 key 配置和本地缓存。
+  final Future<TmdbDetailFill?> Function()? tmdbDetailLoader;
+
   /// JavDB 三件用的客户端（测试/预览注入缝）；为空时页面现建一个。
   final JavdbApiClient? javdbClient;
 
@@ -288,14 +292,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   bool _filmDetailDone = false;
   bool _filmDetailFailed = false;
 
-  /// 刮削到的「集下标 → 该集剧照绝对地址」：影视区选集剧照的第二档图源
-  /// （第一档是集自带 `pic`，第三档是本片剧照池按集号轮流）。
-  ///
-  /// 只在影视区入口拉一次：TMDB 有 key 时是季/集的 `still_path`，没 key
-  /// 时走公开源（TVMaze/Bangumi 只有剧集主图，这一档就是空表，选集自然
-  /// 落到剧照池兜底）。失败吞错，绝不挡详情页。
-  Map<int, String> _episodeStills = const {};
-  String _episodeStillsKey = '';
+  /// TMDB 详情补全：评分 / 简介 / 海报背景 / 演员 / 集剧照标题时长。
+  /// 只补站内缺失字段；成人与番号内容不查，没配 key 或匹配不到时为
+  /// null，页面与补全前一致。结果由 TmdbService 本地缓存。
+  TmdbDetailFill? _tmdbFill;
+  bool _tmdbFillStarted = false;
 
   /// 影视区头区演员行匹配结果（番号 → 演员与导演）：站详情回来后按
   /// 番号查三站元数据 + who's 索引（与 CodeMetaSection 同一份匹配，
@@ -381,8 +382,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     unawaited(_loadEpisodes());
     unawaited(_loadComments());
     if (_isFilmSite) unawaited(_loadFilmDetail());
-    // 剧照刮削：宿主已经带了目录就能立刻查，没带的等 _loadEpisodes 回来再查。
-    unawaited(_lookUpEpisodeStills());
   }
 
   @override
@@ -480,6 +479,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     _loadCodeMeta();
     _loadRecommended();
     unawaited(_loadWorks());
+    unawaited(_loadTmdbDetail());
   }
 
   /// 影视区头区演员行：站详情回来后按番号查三站元数据 + who's 索引
@@ -627,11 +627,19 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (own.isNotEmpty) return own;
     final filled = _fill?.synopsis ?? '';
     if (filled.isNotEmpty) return filled;
-    return _searchFill?.synopsis ?? '';
+    final searched = _searchFill?.synopsis ?? '';
+    if (searched.isNotEmpty) return searched;
+    return _tmdbFill?.metadata.overview ?? '';
   }
 
   /// 生效剧照：本站在前 + 番号补全 + 搜索回填，去重、上限 24。
   List<String> _effectiveStills() {
+    final own = _siteStills();
+    if (own.isNotEmpty) return own;
+    return _tmdbFill?.backdropUrls.take(24).toList() ?? const [];
+  }
+
+  List<String> _siteStills() {
     final seen = <String>{};
     final result = <String>[];
     for (final source in [
@@ -654,7 +662,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (_coverText.isNotEmpty) return _coverText;
     final filled = _fill?.cover ?? '';
     if (filled.isNotEmpty) return filled;
-    return _searchFillCover;
+    if (_searchFillCover.isNotEmpty) return _searchFillCover;
+    return _tmdbFill?.posterUrl ?? '';
   }
 
   /// 生效导演：站原字段 → 番号补全 → 番号元数据，依次取第一个非空。
@@ -865,7 +874,10 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     final result = <CastMember>[];
     // 头区演员行（合并演员）已显示的人这里不再重复：排除集是合并
     // 演员的全部名字（番号元数据 + 番号补全 + 站字段）。
-    final shown = _mergedCast().map((a) => _normalizeName(a.name)).toSet();
+    final shown = {
+      ..._mergedCast().map((a) => _normalizeName(a.name)),
+      ...?_tmdbFill?.metadata.cast.map((a) => _normalizeName(a.name)),
+    };
     for (final key in const ['actor', 'actress']) {
       for (final name in [
         ..._splitFilmField(_filmExtra(key)),
@@ -907,6 +919,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (widget.episodes.isNotEmpty || widget.seriesId.isEmpty) {
       _episodesDone = true;
       _maybeEntryAutoPlay();
+      unawaited(_loadTmdbDetail());
       return;
     }
     setState(() {
@@ -931,7 +944,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _syncEpisodes();
       });
       _maybeEntryAutoPlay();
-      unawaited(_lookUpEpisodeStills());
+      unawaited(_loadTmdbDetail());
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -939,6 +952,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _episodesFailed = true;
       });
       _maybeEntryAutoPlay();
+      unawaited(_loadTmdbDetail());
     }
   }
 
@@ -1366,6 +1380,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     // 影视区点选集格进内联播放器起播该集；短剧仍走整页播放器。
     onSelect: _isFilmSite ? _playInline : _play,
     stillResolver: _episodeStillResolver,
+    episodeMeta: _tmdbEpisodeMeta,
   );
 
   /// 选集剧照解析器：只在影视区给。
@@ -1378,90 +1393,51 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       episodes: _episodes,
       seriesStills: _effectiveStills(),
       seriesCover: _effectiveCover(),
-      tmdbStills: _episodeStills,
+      tmdbStills: _tmdbFill?.episodeStillsFor(_episodeTitles) ?? const {},
       absoluteUrl: ApiClient.instance.absoluteUrl,
     );
   }
 
-  /// 选集剧照第二档：按剧名刮削季/集剧照，对齐到本地集下标。
-  ///
-  /// 匹配口径照 tvbox-silicon 的 `PlayerEpisodesSheet.lookUp`：集号从集名读
-  /// （`第3集` / `EP03` / 裸 `03`），读不到用序号；剧名带「第X季」时只认
-  /// 该季。按「剧名|集数」只查一次，切线路/倒序/翻页都不重查。
-  ///
-  /// 没配 TMDB key 时走公开源，公开源只给剧集主图、没有每集剧照，这一档
-  /// 自然就是空表，选集落到第三档「本片剧照池按集号轮流」。
-  Future<void> _lookUpEpisodeStills() async {
-    if (!_isFilmSite) return;
-    final episodes = _episodes;
-    if (episodes.isEmpty) return;
-    final title = _titleText.trim();
-    if (title.isEmpty) return;
-    final key = '$title|${episodes.length}';
-    if (_episodeStillsKey == key) return;
-    _episodeStillsKey = key;
-    try {
-      // 没配 TMDB key 时不查：公开源只给整部剧的主图，没有每集剧照，
-      // 查了也只是白等一次超时。选集直接走第三档（本片剧照按集号轮流）。
-      final config = await TmdbConfig.load();
-      if (!config.configured) return;
-      final meta = await TmdbService.instance.fetchMetadata(
-        title: title,
-        typeHint: 'tv',
-        config: config,
-      );
-      if (!mounted || meta == null || meta.episodes.isEmpty) return;
-      final season = seasonFromTitle(title);
-      final map = <int, String>{};
-      for (var i = 0; i < episodes.length; i++) {
-        final number = _episodeNumber(episodes[i].title, i + 1);
-        for (final row in meta.episodes) {
-          if (row.episodeNumber != number || row.stillPath.isEmpty) continue;
-          if (season != null && row.seasonNumber != 0) {
-            if (row.seasonNumber != season) continue;
-          }
-          final url = config.imageUrl(row.stillPath, size: 'w300');
-          if (url.isNotEmpty) map[i] = url;
-          break;
-        }
-      }
-      if (!mounted || map.isEmpty) return;
-      setState(() => _episodeStills = map);
-    } catch (_) {
-      // 刮削只是「更好看」的可选增强：超时/断网/没 key 全部吞掉，选集
-      // 照旧按源图和剧照池显示。
-    }
-  }
+  List<String> get _episodeTitles => [
+    for (final episode in _episodes) episode.title,
+  ];
 
-  /// 集名 → 集号：`第3集` / `第3话` / `EP03` / `E03` / 裸 `03`。
-  ///
-  /// 读不出来用序号兜底——剧集列表本身就是按顺序排的，序号对齐刮削结果
-  /// 在第一季、单季剧里基本都对；对不上最多某几集没图，不会错到别的剧
-  /// 去（剧名已参与匹配）。
-  static int _episodeNumber(String title, int fallback) {
-    final text = title.trim();
-    if (text.isEmpty) return fallback;
-    final numbered = RegExp(
-      r'第\s*([零〇一二两三四五六七八九十百\d]+)\s*[集话回期]',
-    ).firstMatch(text);
-    if (numbered != null) {
-      final value = parseChineseNumber(numbered.group(1)!);
-      if (value != null) return value;
+  Map<int, TmdbEpisode> get _tmdbEpisodeMeta =>
+      _tmdbFill?.episodeMetaFor(_episodeTitles) ?? const {};
+
+  /// TMDB 详情补全只跑一次。等站详情回来再查，才能拿到年份/地区/
+  /// 分类做匹配，并先排除番号与成人内容；站详情失败时仍可按标题查。
+  Future<void> _loadTmdbDetail() async {
+    if (!_isFilmSite || _tmdbFillStarted || !_filmDetailDone) return;
+    if (_episodes.isEmpty && !_episodesDone) return;
+    _tmdbFillStarted = true;
+    final categories = _filmCategories();
+    final adult =
+        _filmCode.isNotEmpty ||
+        isAdultTmdbDetailTitle(_titleText) ||
+        categories.any(isAdultTmdbDetailTitle) ||
+        isAdultTmdbDetailTitle(widget.shelfSiteId) ||
+        isAdultTmdbDetailTitle(widget.engineSiteId);
+    if (adult) return;
+    try {
+      final loader = widget.tmdbDetailLoader;
+      final fill = loader != null
+          ? await loader()
+          : await TmdbDetailFillService.instance.load(
+              title: _titleText,
+              year: _filmExtra('year').isNotEmpty
+                  ? _filmExtra('year')
+                  : _filmExtra('release_date'),
+              category: categories.join(' '),
+              episodeCount: _episodes.isNotEmpty
+                  ? _episodes.length
+                  : _detail.episodeCount,
+            );
+      if (!mounted || fill == null) return;
+      setState(() => _tmdbFill = fill);
+    } catch (_) {
+      // 补全失败只影响增强信息，站内详情与播放照常。
     }
-    final ep = RegExp(
-      r'\bE[P]?\s*0*(\d{1,4})\b',
-      caseSensitive: false,
-    ).firstMatch(text);
-    if (ep != null) {
-      final value = int.tryParse(ep.group(1)!);
-      if (value != null) return value;
-    }
-    final bare = RegExp(r'^\s*0*(\d{1,4})\s*$').firstMatch(text);
-    if (bare != null) {
-      final value = int.tryParse(bare.group(1)!);
-      if (value != null) return value;
-    }
-    return fallback;
   }
 
   Widget _introSection() => SeriesDetailIntroSection(
@@ -1655,6 +1631,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     final stills = _effectiveStills();
     final backgroundUrl = stills.isNotEmpty
         ? ApiClient.instance.absoluteUrl(stills.first)
+        : (_tmdbFill?.backdropUrl.isNotEmpty ?? false)
+        ? _tmdbFill!.backdropUrl
         : cover;
     return Theme(
       data: Theme.of(context).copyWith(brightness: Brightness.dark),
@@ -1678,6 +1656,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _filmTitleRow(),
+                            ..._filmInfoCapsules(),
                             const SizedBox(height: 8),
                             // 分类标签（站原字段 category + tags，见 _filmCategories）：
                             // 标题正下方的横排小标签，照原始版 fqapp 可点，点后按
@@ -1758,6 +1737,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
             // 选集与简介复用现有区（自带左右 16 间距，与上面对齐）。
             _episodeSection(),
             _filmIntroSection(),
+            ..._filmTmdbCastSection(),
             // JavDB 三件（评论/相关清单/在线播放）：只挂影视布局
             // （_filmMoyiDetail，磁力区所在的那套；短剧布局不走
             // 这里），且只在有番号时挂——无番号作品整块不出现。
@@ -2046,7 +2026,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (_effectiveSynopsis().isNotEmpty) return const SizedBox.shrink();
     if (_mergedCast().isNotEmpty) return const SizedBox.shrink();
     if (_effectiveStills().isNotEmpty) return const SizedBox.shrink();
-    if (_filmInfoRows().isNotEmpty) return const SizedBox.shrink();
+    if (_filmInfoRows().isNotEmpty || _tmdbFill != null) {
+      return const SizedBox.shrink();
+    }
     return const Padding(
       padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Text(
@@ -2116,6 +2098,145 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     );
   }
 
+  /// 参考图式信息胶囊：年份 / 地区优先站内字段，缺失才用 TMDB；
+  /// TMDB 评分单独成徽标。没有真数据就不画，不拿分类冒充地区。
+  List<Widget> _filmInfoCapsules() {
+    final meta = _tmdbFill?.metadata;
+    final year = _filmExtra('year').isNotEmpty
+        ? _filmExtra('year')
+        : (meta?.year ?? '');
+    final area = _filmExtra('area').isNotEmpty
+        ? _filmExtra('area')
+        : (meta?.originCountries.isNotEmpty ?? false)
+        ? tmdbCountryLabel(meta!.originCountries.first)
+        : '';
+    final rating = meta?.voteAverage;
+    if (year.isEmpty && area.isEmpty && rating == null) return const [];
+    Widget capsule(String text, {Key? key, bool ratingBadge = false}) =>
+        Container(
+          key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+          decoration: BoxDecoration(
+            color: ratingBadge
+                ? const Color(0xFF01B4E4).withValues(alpha: 0.9)
+                : Colors.white.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+        );
+    return [
+      const SizedBox(height: 8),
+      Wrap(
+        key: const ValueKey('film-detail-info-capsules'),
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (year.isNotEmpty)
+            capsule(year, key: const ValueKey('film-detail-year')),
+          if (area.isNotEmpty)
+            capsule(area, key: const ValueKey('film-detail-area')),
+          if (rating != null && rating > 0)
+            capsule(
+              'TMDB ${rating.toStringAsFixed(1)}',
+              key: const ValueKey('film-detail-tmdb-rating'),
+              ratingBadge: true,
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// TMDB 演员阵容：头像 + 名字 + 角色横滚；无数据整区不画。
+  List<Widget> _filmTmdbCastSection() {
+    final fill = _tmdbFill;
+    final cast = fill?.metadata.cast ?? const [];
+    if (fill == null || cast.isEmpty) return const [];
+    return [
+      Padding(
+        key: const ValueKey('film-detail-tmdb-cast-section'),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '演员阵容',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 112,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: cast.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 14),
+                itemBuilder: (_, index) {
+                  final member = cast[index];
+                  final avatar = fill.castAvatarUrl(member);
+                  return SizedBox(
+                    width: 72,
+                    child: Column(
+                      children: [
+                        CircleAvatar(
+                          radius: 30,
+                          backgroundColor: Colors.white12,
+                          backgroundImage: avatar.isEmpty
+                              ? null
+                              : CachedNetworkImageProvider(avatar),
+                          child: avatar.isEmpty
+                              ? Text(
+                                  member.name.isEmpty
+                                      ? '?'
+                                      : member.name.characters.first,
+                                  style: const TextStyle(color: Colors.white),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          member.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (member.character.isNotEmpty)
+                          Text(
+                            member.character,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white60,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   /// 魔蚁详情区顶部的分类标签行：站原字段 `category` + `tags`
   /// 拆开去重后的横排小标签（`_filmCategories`）。站详情没回来
   /// （标签为空）时整行不占位；回调为空时只展示、不可点。
@@ -2167,6 +2288,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 导演跟一只“导演：X” chip。查不到元数据、或既无导演又无演员时
   /// 不占位。放在分类标签行下面、站源卡片上面。
   List<Widget> _filmActorRow() {
+    if ((_tmdbFill?.metadata.cast.isNotEmpty ?? false)) return const [];
     // 吃合并演员（番号元数据 + 番号补全 + 站字段，见 _mergedCast）；
     // 导演走生效导演（站字段 → 补全 → 元数据）。都没有时不占位。
     final cast = _mergedCast();
@@ -2417,7 +2539,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 点卡进作品自己的详情页再播（REPORT_V4 方案 A）。
   Widget _filmWorksSection() {
     if (!_worksDone || _worksItems.isEmpty) {
-      return const SizedBox.shrink(key: ValueKey('series-detail-works-section'));
+      return const SizedBox.shrink(
+        key: ValueKey('series-detail-works-section'),
+      );
     }
     return _recommendGrid(
       sectionKey: 'series-detail-works-section',
@@ -2581,9 +2705,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
           cover: _coverText,
           author: '',
           badge: isEngine
-              ? (_shelfSourceId.startsWith('engine:localdb:')
-                    ? '本地库'
-                    : '')
+              ? (_shelfSourceId.startsWith('engine:localdb:') ? '本地库' : '')
               : '短剧',
           ep: _detail.episodeLabel,
           kind: widget.shelfKind,

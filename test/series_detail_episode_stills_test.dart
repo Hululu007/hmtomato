@@ -28,7 +28,10 @@ void main() {
   group('EpisodeStillResolver 三档图源', () {
     test('集自带图压过一切', () {
       final resolver = EpisodeStillResolver(
-        episodes: [ep(0, pic: 'own1.jpg'), ep(1)],
+        episodes: [
+          ep(0, pic: 'own1.jpg'),
+          ep(1),
+        ],
         seriesStills: const ['s1.jpg', 's2.jpg'],
         seriesCover: 'cover.jpg',
         tmdbStills: const {0: 'https://img/still0.jpg'},
@@ -85,7 +88,10 @@ void main() {
 
     test('两集各带自己的图时各显示自己的图', () {
       final resolver = EpisodeStillResolver(
-        episodes: [ep(0, pic: 'a.jpg'), ep(1, pic: 'b.jpg')],
+        episodes: [
+          ep(0, pic: 'a.jpg'),
+          ep(1, pic: 'b.jpg'),
+        ],
         absoluteUrl: (raw) => raw,
       );
       expect(resolver.hasAnyImage, isTrue);
@@ -119,10 +125,7 @@ void main() {
       }).pic,
       'https://x/2.jpg',
     );
-    expect(
-      Chapter.fromRaw({'item_id': '3', 'title': '第3集'}).pic,
-      '',
-    );
+    expect(Chapter.fromRaw({'item_id': '3', 'title': '第3集'}).pic, '');
   });
 
   testWidgets('剧照网格按集出瓦片，点哪集回调哪集', (tester) async {
@@ -154,6 +157,12 @@ void main() {
       find.byKey(const ValueKey('series-episode-still-grid')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('series-episode-0')), findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('series-episode-still-grid')),
+      const Offset(-500, 0),
+    );
+    await tester.pump();
     expect(find.byKey(const ValueKey('series-episode-5')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('series-episode-3')));
     await tester.pump();
@@ -236,7 +245,10 @@ void main() {
 
     EpisodeStillPreferences.instance.showStills.value = false;
     await pumpSection();
-    expect(find.byKey(const ValueKey('series-episode-still-grid')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('series-episode-still-grid')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('series-episode-grid')), findsOneWidget);
   });
 
@@ -266,6 +278,9 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('series-episode-grid')), findsOneWidget);
-    expect(find.byKey(const ValueKey('series-episode-still-grid')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('series-episode-still-grid')),
+      findsNothing,
+    );
   });
 }

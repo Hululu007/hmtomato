@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/media_item.dart' show Chapter;
+import '../../services/tmdb_detail_fill.dart';
+import '../../tmdb/tmdb_metadata.dart' show TmdbEpisode;
 import '../home/home_design.dart';
 import '../player/story_player_panel.dart' show episodeTileLabel;
 import 'series_detail_theme.dart';
@@ -96,6 +98,7 @@ class EpisodeStillTile extends StatelessWidget {
     required this.current,
     required this.watched,
     required this.onTap,
+    this.episodeMeta,
   });
 
   final int index;
@@ -104,6 +107,7 @@ class EpisodeStillTile extends StatelessWidget {
   final bool current;
   final bool watched;
   final VoidCallback? onTap;
+  final TmdbEpisode? episodeMeta;
 
   String get _badge => episodeTileLabel(
     index: index,
@@ -130,7 +134,7 @@ class EpisodeStillTile extends StatelessWidget {
     final nameColor = episode.disabled
         ? palette.muted.withValues(alpha: 0.55)
         : current
-        ? seriesAccentText(palette)
+        ? const Color(0xFFE5486C)
         : palette.ink;
     return Semantics(
       button: true,
@@ -156,11 +160,7 @@ class EpisodeStillTile extends StatelessWidget {
                       borderRadius: radius,
                       child: _picture(palette, accent),
                     ),
-                    Positioned(
-                      left: 5,
-                      top: 5,
-                      child: _badgeChip(palette),
-                    ),
+                    Positioned(left: 5, top: 5, child: _badgeChip(palette)),
                     if (current)
                       IgnorePointer(
                         child: DecoratedBox(
@@ -171,7 +171,10 @@ class EpisodeStillTile extends StatelessWidget {
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               borderRadius: radius,
-                              border: Border.all(color: accent, width: 2),
+                              border: Border.all(
+                                color: const Color(0xFFE5486C),
+                                width: 2,
+                              ),
                             ),
                           ),
                         ),
@@ -181,7 +184,11 @@ class EpisodeStillTile extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                episode.title,
+                tmdbEpisodeCardTitle(
+                  index: index,
+                  sourceTitle: episode.title,
+                  episode: episodeMeta,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -193,19 +200,19 @@ class EpisodeStillTile extends StatelessWidget {
               ),
               SizedBox(
                 height: 14,
-                child: status.isEmpty
-                    ? null
-                    : Text(
-                        status,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.2,
-                          color: current
-                              ? seriesAccentText(palette)
-                              : palette.muted,
-                        ),
-                      ),
+                child: Text(
+                  tmdbEpisodeCardSubtitle(
+                    index: index,
+                    episode: episodeMeta,
+                    status: status,
+                  ),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    color: current ? seriesAccentText(palette) : palette.muted,
+                  ),
+                ),
               ),
             ],
           ),
@@ -262,7 +269,11 @@ class EpisodeStillTile extends StatelessWidget {
       placeholder: (_, _) => ColoredBox(color: palette.soft),
       errorWidget: (_, _, _) => ColoredBox(
         color: palette.soft,
-        child: Icon(Icons.broken_image_outlined, size: 18, color: palette.muted),
+        child: Icon(
+          Icons.broken_image_outlined,
+          size: 18,
+          color: palette.muted,
+        ),
       ),
     );
   }
@@ -278,6 +289,7 @@ class EpisodeStillGrid extends StatelessWidget {
     required this.currentIndex,
     required this.watched,
     required this.onSelect,
+    this.episodeMeta = const {},
   });
 
   /// 要显示的集下标（已按倒序 / 分段排好）。
@@ -286,51 +298,41 @@ class EpisodeStillGrid extends StatelessWidget {
   final int currentIndex;
   final Set<int> watched;
   final ValueChanged<int> onSelect;
+  final Map<int, TmdbEpisode> episodeMeta;
 
-  static const double _spacing = 10;
-  static const double _targetTile = 150;
+  static const double _spacing = 12;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = ((width + _spacing) / (_targetTile + _spacing))
-            .floor()
-            .clamp(2, 4);
-        final tileWidth = (width - _spacing * (columns - 1)) / columns;
-        final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-        // 16:9 图 + 5 间距 + 集名 15 + 状态 14。
-        final extent = tileWidth * 9 / 16 + 5 + 15 * scale + 14 * scale;
-        return GridView.builder(
-          key: const ValueKey('series-episode-still-grid'),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: _spacing,
-            mainAxisExtent: extent,
-          ),
-          itemCount: order.length,
-          itemBuilder: (context, position) {
-            final index = order[position];
-            final episode = resolver.episodes[index];
-            return EpisodeStillTile(
-              // 与集名小格同一个 key：选集区的「点第 N 格」在两种版式下
-              // 是同一件事，测试与自动化入口不必按版式分叉。
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    const tileWidth = 218.0;
+    final height = tileWidth * 9 / 16 + 5 + 15 * scale + 14 * scale;
+    return SizedBox(
+      height: height,
+      child: ListView.separated(
+        key: const ValueKey('series-episode-still-grid'),
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.zero,
+        itemCount: order.length,
+        separatorBuilder: (_, _) => const SizedBox(width: _spacing),
+        itemBuilder: (context, position) {
+          final index = order[position];
+          final episode = resolver.episodes[index];
+          return SizedBox(
+            width: tileWidth,
+            child: EpisodeStillTile(
               key: ValueKey('series-episode-$index'),
               index: index,
               episode: episode,
               imageUrl: resolver.urlFor(index),
               current: index == currentIndex,
               watched: watched.contains(index),
+              episodeMeta: episodeMeta[index],
               onTap: episode.disabled ? null : () => onSelect(index),
-            );
-          },
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 }
