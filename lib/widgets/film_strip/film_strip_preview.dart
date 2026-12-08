@@ -44,7 +44,10 @@ const int kFilmStripMaxConcurrent = 3;
 const Duration kFilmStripPreviewLoop = Duration(seconds: 10);
 
 /// 单卡取流超时：超时保持海报，不报错、不重试轰炸（本轮只试一次）。
-const Duration kFilmStripResolveTimeout = Duration(seconds: 4);
+/// 12 秒与各区取流预算对齐（演员库换线链总预算 8 秒、站点冷启详情
+/// +取流常超 4 秒；旧 4 秒口径真机大面积超时只剩海报，2026-12-09
+/// 用户令全区都要自动播放预览后统一放宽）。
+const Duration kFilmStripResolveTimeout = Duration(seconds: 12);
 
 /// 可见卡里挑哪几张预览播放（纯函数，可单测）：
 /// 按可见比例降序取前 [maxConcurrent] 张，可见比例不足 0.6 的不播。
@@ -190,7 +193,23 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appActive = state == AppLifecycleState.resumed;
-    if (!_appActive) _stopAll();
+    if (!_appActive) {
+      _stopAll();
+    } else {
+      _syncPlayers();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 切 tab 回来 TickerMode 重新启用：立即补同步预览，
+    // 不等 marquee 下一帧（ticker 本身也被 TickerMode 暂停）。
+    if (TickerMode.valuesOf(context).enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncPlayers();
+      });
+    }
   }
 
   /// hero 占名额时胶片带上限相应减少（合并计 ≤3，hero 优先），
@@ -214,9 +233,13 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
     if (!_enabled ||
         _dragging ||
         !_appActive ||
-        widget.items.length < 2 ||
         !_scroll.hasClients ||
         !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    if (widget.items.length < 2) {
+      // 单卡不滚动也要预览（旧口径直接 return，单卡永不播）。
+      _syncPlayers();
       return;
     }
     final loopWidth = _extent * widget.items.length;

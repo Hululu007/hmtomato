@@ -1159,6 +1159,21 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 oled: palette.oled,
                               ),
                             ),
+                            // 短剧区胶卷带（2026-12-09 用户令「都要自动
+                            // 播放预览」）：与影视区同组件同口径，分类
+                            // 条正上方，当前短剧站排名卡自动静音预览。
+                            if (state.tabIndex >= 0 &&
+                                state.tabIndex < homeCategories.length &&
+                                homeCategories[state.tabIndex].label == '短剧')
+                              SliverToBoxAdapter(
+                                child: FilmSiteStrip(
+                                  key: ValueKey(
+                                    'drama-site-strip-$_dramaSiteId',
+                                  ),
+                                  siteId: _dramaSiteId,
+                                  categoryId: _dramaCategoryId,
+                                ),
+                              ),
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '短剧')
@@ -1233,8 +1248,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 child: MoyiHeroCarousel(
                                   items: carouselItems,
                                   onOpen: _openItem,
-                                  previewAllowed:
-                                      MidnightGate.activated.value,
+                                  // 成人电影同样自动预览（2026-12-09
+                                  // 用户令）：预览层不设成人开关，
+                                  // 进区门禁口径不变。
                                   resolvePreview: (item) async {
                                     if (!item.source.startsWith('engine:')) {
                                       return null;

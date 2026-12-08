@@ -8,8 +8,7 @@ import '../../models/media_item.dart';
 import '../../services/film_strip_preview_preferences.dart';
 import '../../services/native_player.dart';
 import '../../services/preview_player_budget.dart';
-import '../film_strip/film_strip_preview.dart'
-    show FilmStripSource, kFilmStripResolveTimeout;
+import '../film_strip/film_strip_preview.dart' show FilmStripSource;
 import '../film_strip/hourly_rotation.dart';
 import 'home_media_card.dart';
 import 'home_moyi_style.dart';
@@ -64,6 +63,14 @@ int heroPreviewNextPage(int page, int count) =>
 const Duration kHeroPreviewSettle = Duration(milliseconds: 600);
 const Duration kHeroPreviewPlay = Duration(seconds: 10);
 const Duration kHeroAutoAdvance = Duration(seconds: 5);
+
+/// hero 取流超时：轮播条目来自随机冷站（短剧+影视混合），详情→第一集
+/// →playerContent 全链冷启远超胶片带 4 秒口径（胶片带是当前站热链）。
+/// 12.71 真机不播定根之一：4 秒全超时→每张 failed→只翻海报。
+const Duration kHeroPreviewResolveTimeout = Duration(seconds: 15);
+
+/// 取流失败后跳下一张的间隔（不卡在海报上等 5 秒翻页）。
+const Duration kHeroPreviewFailAdvance = Duration(milliseconds: 800);
 
 /// hero 预览播放器抽象（真机走 NativePlayer 预览模式，测试注入假的）。
 abstract interface class HeroPreviewPlayer {
@@ -137,6 +144,12 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
   int _generation = 0;
   bool _appActive = true;
   bool _disposing = false;
+  int _consecutiveFailures = 0;
+
+  /// 已解析取流缓存（源+条目 → 地址）：切张/回卷不重复冷启取流，
+  /// 播放当前项时预取下一张，切过去直接播。
+  final Map<String, FilmStripSource> _sourceCache = {};
+  final Set<String> _prefetching = {};
 
   bool get _previewEnabled =>
       widget.resolvePreview != null &&
@@ -165,6 +178,12 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
       _stopPreview();
       _pages.jumpToPage(0);
       _page = 0;
+      _consecutiveFailures = 0;
+      _schedulePreview();
+    } else if (_phase == HeroPreviewPhase.idle &&
+        _player == null &&
+        !(_settleTimer?.isActive ?? false)) {
+      // 父级重建兜底：预览没在跑也没排队时补排，不靠一次性定时器。
       _schedulePreview();
     }
     _armTimer();
@@ -173,14 +192,26 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 切 tab 后 TickerMode 关闭：立即停播，不在后台偷播。
-    if (!TickerMode.valuesOf(context).enabled) _stopPreview();
+    // 切 tab 后 TickerMode 关闭：立即停播，不在后台偷播；
+    // 切回来重新启用时必须重新排预览——initState 时若页面在
+    // IndexedStack 后台建成，一次性 settle 定时器已空转掉，
+    // 不补排就永远只翻海报（12.71 真机不播定根之二）。
+    if (!TickerMode.valuesOf(context).enabled) {
+      _stopPreview();
+    } else if (_phase == HeroPreviewPhase.idle ||
+        _phase == HeroPreviewPhase.failed) {
+      _schedulePreview();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appActive = state == AppLifecycleState.resumed;
-    if (!_appActive) _stopPreview();
+    if (!_appActive) {
+      _stopPreview();
+    } else {
+      _schedulePreview();
+    }
   }
 
   void _onSwitch() {
@@ -230,10 +261,37 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
     });
   }
 
+  String _cacheKey(MediaItem item) => '${item.source}|${item.seriesId ?? item.id}';
+
+  Future<FilmStripSource?> _resolveCached(MediaItem item) async {
+    final key = _cacheKey(item);
+    final cached = _sourceCache[key];
+    if (cached != null) return cached;
+    final source =
+        await widget.resolvePreview!(item).timeout(kHeroPreviewResolveTimeout);
+    if (source != null) _sourceCache[key] = source;
+    return source;
+  }
+
+  /// 播放当前项时预取下一张取流，切张直接播不等冷启。
+  void _prefetchNext() {
+    if (widget.items.length < 2 || !_previewEnabled) return;
+    final next = widget.items[heroPreviewNextPage(_page, widget.items.length)];
+    final key = _cacheKey(next);
+    if (_sourceCache.containsKey(key) || !_prefetching.add(key)) return;
+    unawaited(
+      _resolveCached(next)
+          .catchError((_) => null)
+          .whenComplete(() => _prefetching.remove(key)),
+    );
+  }
+
   Future<void> _startPreview() async {
     if (!_previewEnabled ||
         widget.items.isEmpty ||
         _page >= widget.items.length ||
+        _phase == HeroPreviewPhase.resolving ||
+        _phase == HeroPreviewPhase.playing ||
         !TickerMode.valuesOf(context).enabled) {
       return;
     }
@@ -242,9 +300,7 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
     setState(() => _phase = HeroPreviewPhase.resolving);
     _timer?.cancel();
     try {
-      final source = await widget.resolvePreview!(item).timeout(
-        kFilmStripResolveTimeout,
-      );
+      final source = await _resolveCached(item);
       if (!mounted || generation != _generation) return;
       if (source == null) return _failPreview();
       final player = widget.playerFactory?.call() ?? _NativeHeroPreviewPlayer();
@@ -255,7 +311,9 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
       await player.setVolume(0);
       await player.play();
       if (!mounted || generation != _generation) return;
+      _consecutiveFailures = 0;
       setState(() => _phase = HeroPreviewPhase.playing);
+      _prefetchNext();
       _playTimer?.cancel();
       _playTimer = Timer(kHeroPreviewPlay, () {
         if (!mounted || generation != _generation) return;
@@ -276,7 +334,21 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
   void _failPreview() {
     _releasePlayer();
     if (mounted) setState(() => _phase = HeroPreviewPhase.failed);
-    _armTimer();
+    _consecutiveFailures++;
+    // 失败跳下一张继续试（用户令：失败跳过不卡死）；整轮全失败才
+    // 退回 5 秒海报翻页，避免死循环轰炸取流。
+    if (widget.items.length > 1 &&
+        _consecutiveFailures < widget.items.length) {
+      _playTimer?.cancel();
+      _playTimer = Timer(kHeroPreviewFailAdvance, () {
+        if (!mounted) return;
+        _stopPreview();
+        _advance();
+      });
+    } else {
+      _consecutiveFailures = 0;
+      _armTimer();
+    }
   }
 
   void _releasePlayer() {
