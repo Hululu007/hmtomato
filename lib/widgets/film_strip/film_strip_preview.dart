@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../services/film_strip_preview_preferences.dart';
 import '../../services/native_player.dart';
+import '../../services/preview_player_budget.dart';
 
 /// 胶片带一张卡的数据（影视区/演员库共用，来源各自适配）。
 class FilmStripItem {
@@ -32,8 +33,9 @@ class FilmStripSource {
   final String keyHex;
 }
 
-typedef FilmStripResolver =
-    Future<FilmStripSource?> Function(FilmStripItem item);
+typedef FilmStripResolver = Future<FilmStripSource?> Function(
+  FilmStripItem item,
+);
 
 /// 同时预览播放的播放器上限（硬上限，超出可见卡保持海报）。
 const int kFilmStripMaxConcurrent = 3;
@@ -158,6 +160,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
       }
     });
     FilmStripPreviewPreferences.instance.enabled.addListener(_onSwitch);
+    PreviewPlayerBudget.instance.heroActive.addListener(_onBudget);
     _ticker = createTicker(_onTick)..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients && widget.items.isNotEmpty) {
@@ -188,6 +191,16 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appActive = state == AppLifecycleState.resumed;
     if (!_appActive) _stopAll();
+  }
+
+  /// hero 占名额时胶片带上限相应减少（合并计 ≤3，hero 优先），
+  /// 超出的预览立即释放。
+  void _onBudget() {
+    final cap = PreviewPlayerBudget.instance.filmStripCap;
+    while (_players.length > cap) {
+      _release(_players.keys.last);
+    }
+    _syncPlayers();
   }
 
   void _onSwitch() {
@@ -224,6 +237,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
       viewportWidth: viewport,
       cardExtent: _extent,
       itemCount: widget.items.length,
+      maxConcurrent: PreviewPlayerBudget.instance.filmStripCap,
     ).toSet();
     for (final index in _players.keys.toList()) {
       if (!want.contains(index)) _release(index);
@@ -234,7 +248,8 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
           _failed.contains(index)) {
         continue;
       }
-      if (_players.length + _resolving.length >= kFilmStripMaxConcurrent) {
+      if (_players.length + _resolving.length >=
+          PreviewPlayerBudget.instance.filmStripCap) {
         break;
       }
       unawaited(_startPreview(index));
@@ -291,6 +306,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     FilmStripPreviewPreferences.instance.enabled.removeListener(_onSwitch);
+    PreviewPlayerBudget.instance.heroActive.removeListener(_onBudget);
     _ticker?.dispose();
     _resumeTimer?.cancel();
     _stopAll();

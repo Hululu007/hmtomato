@@ -27,6 +27,7 @@ import '../services/source_registry.dart';
 import '../services/home_continue_preferences.dart';
 import '../services/home_page_affinity.dart';
 import '../services/library_store.dart';
+import '../services/midnight_gate.dart';
 import '../services/reading_zone_sites.dart';
 import '../services/video_category_tags.dart';
 import '../services/zone_source_gate.dart';
@@ -132,6 +133,11 @@ class _HomePageState extends ConsumerState<HomePage> {
   String? _filmSiteId;
   bool _filmSiteLoading = true;
 
+  /// 首页轮播片源：短剧区 + 影视区混合随机洗牌（每次进首页一轮，
+  /// 只视频；无视频数据为空、轮播隐藏，不拿小说漫画凑）。
+  List<MediaItem> _heroCarouselItems = const [];
+  bool _heroCarouselLoading = false;
+
   /// 当前影视站点的分类：随站点变化，换站时回到该站第一个真实分类。
   String _filmCategoryId = 'all';
 
@@ -201,6 +207,59 @@ class _HomePageState extends ConsumerState<HomePage> {
         _dramaCategoryId = categories.first.id;
       });
     } catch (_) {}
+  }
+
+  Future<void> _loadHeroCarousel() async {
+    if (_heroCarouselLoading) return;
+    _heroCarouselLoading = true;
+    try {
+      Future<List<MediaItem>> drama() async {
+        try {
+          await SourceRegistry.instance.load();
+          final client =
+              await SourceRegistry.instance.clientFor(_dramaSiteId);
+          if (client == null) return const [];
+          final categories = await client.categories();
+          for (final category in categories) {
+            if (category.id == 'author') continue;
+            final page = await client.catalog(category.id, 1);
+            if (page.items.isEmpty) continue;
+            return [
+              for (final item in page.items.take(12))
+                if (item.id.isNotEmpty && item.title.isNotEmpty)
+                  MediaItem(
+                    id: item.id,
+                    title: item.title,
+                    cover: item.cover,
+                    author: '',
+                    badge: '',
+                    ep: item.remark,
+                    kind: 'video',
+                    seriesId: item.id,
+                    source: 'engine:$_dramaSiteId',
+                  ),
+            ];
+          }
+        } catch (_) {}
+        return const [];
+      }
+
+      final results = await Future.wait([
+        drama(),
+        loadShuffleFilmItems(limit: 12),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _heroCarouselItems = moyiHeroMixedItems(
+          drama: results[0],
+          film: results[1],
+        );
+      });
+    } catch (_) {
+      // 取不到就隐藏轮播，不拿书凑、不报错。
+    } finally {
+      _heroCarouselLoading = false;
+    }
   }
 
   Future<void> _refreshNovelCategories() async {
@@ -839,6 +898,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       _onLocalDataChanged,
     );
     unawaited(HomeContinuePreferences.instance.load());
+    unawaited(_loadHeroCarousel());
     unawaited(
       DramaSitePreferences.load().then((_) async {
         if (!mounted) return;
@@ -1036,7 +1096,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                       // 魔蚁式大轮播的片源：推荐页取推荐流前 6 张有封面的，
                       // 其它分类不出现（那几页画自己的站目录/书架）。
                       final carouselItems = state.tabIndex == 0
-                          ? moyiCarouselItems(_visibleItems(state))
+                          ? _heroCarouselItems
                           : const <MediaItem>[];
                       _rememberPreviewBody(
                         state.tabIndex,
@@ -1148,6 +1208,31 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 child: MoyiHeroCarousel(
                                   items: carouselItems,
                                   onOpen: _openItem,
+                                  previewAllowed:
+                                      MidnightGate.activated.value,
+                                  resolvePreview: (item) async {
+                                    if (!item.source.startsWith('engine:')) {
+                                      return null;
+                                    }
+                                    final source =
+                                        await resolveSitePreviewSource(
+                                          item.source.substring(
+                                            'engine:'.length,
+                                          ),
+                                          DramaSiteItem(
+                                            id: item.seriesId ?? item.id,
+                                            title: item.title,
+                                            cover: item.cover,
+                                            remark: item.ep,
+                                          ),
+                                        );
+                                    return source == null
+                                        ? null
+                                        : FilmStripSource(
+                                            source.url,
+                                            keyHex: source.keyHex,
+                                          );
+                                  },
                                 ),
                               ),
                             // 全局「影视」区（用户 2026-11-05 令）：只在推荐页

@@ -13,6 +13,7 @@ MediaItem item(
   String cover = '',
   String badge = '',
   List<String> categories = const [],
+  String kind = 'video',
 }) => MediaItem(
   id: id,
   title: title,
@@ -20,7 +21,7 @@ MediaItem item(
   author: '',
   badge: badge,
   ep: '',
-  kind: 'book',
+  kind: kind,
   categories: categories,
 );
 
