@@ -798,10 +798,17 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       text: code,
     );
     if (!mounted) return;
+    // 12.63：云端短码传不上去时会回落成几百字的 ￥ 长口令（还能导，只是长）。
+    // 这时候要如实告诉用户是网络没传上去，别让他以为短码功能又没了。
+    final shortForm = code.startsWith('云6oooole/');
+    if (!shortForm) {
+      _snackHere('云端短码这次没传上去（网络），已复制长口令，粘贴照样能导入');
+      return;
+    }
     _snackHere(
       outcome == ShareLaunchOutcome.launched
-          ? '口令已复制，也已打开系统分享'
-          : '海阔口令已复制，粘贴给朋友就能导入',
+          ? '短码已复制，也已打开系统分享'
+          : '短码已复制，粘贴给朋友就能导入',
     );
   }
 

@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../services/builtin_site_modules.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_sites.dart';
+import '../services/engine_site_content.dart' show PySiteContentClient;
+import '../services/py_bridge.dart';
 import '../services/source_registry.dart';
 import 'import_job_service.dart' show ImportForegroundBridge, MethodChannelImportForegroundBridge, NoopImportForegroundBridge;
 import 'whos_crawl_settings.dart';
@@ -191,6 +195,12 @@ class WhosCrawlService {
   /// 本轮没取到的任务数（失败不落标记、留下轮）：>0 时本轮
   /// 不许报「完成」，落库照常并入已拿到的部分。
   int _failedTasks = 0;
+
+  /// 本轮是否已经打过「首部：分类 X 第一部《Y》」——只打一次。
+  bool _loggedFirstVideo = false;
+
+  /// 本轮被判死链丢掉的作品数（按站累计，收尾打一行汇总）。
+  int _deadPlayUrls = 0;
 
   /// 连续取页失败到这个数，判定为网络/出口断了：停下并给
   /// 中文提示（断点都在，不丢页），不许无声地一直撞。
@@ -896,19 +906,38 @@ class WhosCrawlService {
   Future<List<WhosVideoRecord>> _spiderRecords(
     DramaSiteContentClient client,
     List<DramaSiteItem> items,
-    int page,
-  ) async {
+    int page, {
+    String categoryName = '',
+  }) async {
     final records = <WhosVideoRecord>[];
     for (final item in items) {
       if (item.id.isEmpty) continue;
       var playUrl = '';
+      var detailUrl = '';
       try {
         final detail = await client.detail(item.id);
+        detailUrl = _detailUrlOf(detail);
         if (detail.episodes.isNotEmpty) {
           playUrl = (await client.playSource(detail.episodes.first)).url;
         }
       } catch (_) {
         // 详情/取流失败只丢这一条的播放地址，列表事实照落。
+      }
+      // 活链接才入库（2026-12-08 用户令）：拿不到地址、或地址已死
+      // 的作品不留进库，逐条记数、收尾汇总一行，不逐条刷屏。
+      if (playUrl.isNotEmpty && !await _isLivePlayUrl(playUrl)) {
+        _deadPlayUrls++;
+        continue;
+      }
+      if (records.isEmpty &&
+          !_loggedFirstVideo &&
+          playUrl.isNotEmpty &&
+          item.title.trim().isNotEmpty) {
+        _loggedFirstVideo = true;
+        _log(
+          '首部：分类「${categoryName.isEmpty ? '默认' : categoryName}」'
+          '第一部《${item.title.trim()}》',
+        );
       }
       records.add(
         WhosVideoRecord(
@@ -918,10 +947,130 @@ class WhosCrawlService {
           hash: '',
           m3u8: playUrl,
           page: page,
+          detailUrl: detailUrl,
         ),
       );
     }
     return records;
+  }
+
+  /// 详情页地址：站方详情接口给了就用，没给就是空串（不硬拼）。
+  String _detailUrlOf(DramaSiteDetail detail) {
+    for (final key in const ['detailUrl', 'detail_url', 'url', 'link']) {
+      final value = detail.extra[key]?.trim() ?? '';
+      if (value.startsWith('http://') || value.startsWith('https://')) {
+        return value;
+      }
+    }
+    return '';
+  }
+
+  /// 活链接校验（轻量探活）：只取头一小段，不整片下载。
+  /// m3u8 要求真拿到清单头（`#EXTM3U`），mp4 之类只看 2xx/3xx。
+  Future<bool> _isLivePlayUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    final isHls = uri.path.toLowerCase().endsWith('.m3u8') ||
+        url.toLowerCase().contains('.m3u8');
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..userAgent =
+          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+          '(KHTML, like Gecko) Chrome/120 Mobile Safari/537.36';
+    try {
+      final request = await client.getUrl(uri).timeout(
+        const Duration(seconds: 8),
+      );
+      request.headers.set('Range', 'bytes=0-2047');
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 400) {
+        await response.drain<void>();
+        return false;
+      }
+      if (!isHls) {
+        await response.drain<void>();
+        return true;
+      }
+      final head = await response
+          .transform(utf8.decoder)
+          .take(1)
+          .join()
+          .timeout(const Duration(seconds: 10));
+      return head.contains('#EXTM3U') || head.contains('#EXTINF');
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// 按站 id 拿蜘蛛客户端：先走登记表；拿不到再试一次
+  /// 「随包站点模块按需装回」——影视区站点 2026-12-05 起搬到了
+  /// 模块库，装回来之后登记表才认这个 id。两步都不行才回 null。
+  Future<DramaSiteContentClient?> _resolveSpiderClient(String siteId) async {
+    Future<DramaSiteContentClient?> attempt() async {
+      try {
+        return await _spiderClientResolver(siteId);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final first = await attempt();
+    if (first != null) return first;
+    try {
+      await BuiltinSiteModules.load();
+      if (!BuiltinSiteModules.contains(siteId)) return null;
+      final ok = await BuiltinSiteModules.install(siteId);
+      if (!ok) return null;
+      await SourceRegistry.instance.installBuiltinSite(siteId);
+      _log('「$siteId」此前没装回，已按需装入后重试');
+      return await attempt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Python 蜘蛛的依赖自检：与插件市场同一个运行时（Chaquopy），
+  /// 依赖是随包编译进去的——缺什么就如实点名拦下，不装作能跑。
+  Future<String?> _spiderDependencyProblem(
+    DramaSiteContentClient client,
+    String siteName,
+  ) async {
+    if (client is! PySiteContentClient) return null;
+    String source;
+    try {
+      source = await File(client.pyPath).readAsString();
+    } catch (_) {
+      return '「$siteName」的 Python 引擎文件读不到（${client.pyPath}），'
+          '没法自检依赖；已停下，没有改用裸抓。';
+    }
+    try {
+      final status = await PyBridge.status();
+      if (!status.available) {
+        return '「$siteName」要走 Python 引擎，但这台机器的 Python 运行时'
+            '没就绪：${status.detail}';
+      }
+      final validation = await PyBridge.validate(source);
+      if (validation == null) return null;
+      if (validation.missing.isNotEmpty) {
+        final modules = validation.missing.join('、');
+        return '「$siteName」的蜘蛛要用 Python 模块：$modules——当前安装包'
+            '没有带这些依赖（依赖是打包时随包装好的，装不成插件市场的'
+            '那种运行时装），这一站跳过；没有改用裸抓。';
+      }
+      if (!validation.ok) {
+        return '「$siteName」的蜘蛛自检没通过：'
+            '${validation.error.isEmpty ? '引擎没给出原因' : validation.error}；'
+            '这一站跳过，没有改用裸抓。';
+      }
+      return null;
+    } catch (error) {
+      return '「$siteName」的蜘蛛依赖自检异常：'
+          '${error.toString().split('\n').first}；这一站跳过。';
+    }
   }
 
   /// 蜘蛛路径编排（2026-12-04 引擎补令）：目标站是蜘蛛
@@ -940,6 +1089,8 @@ class WhosCrawlService {
     _runDone = 0;
     _runTotal = 0;
     _liveTotal = null;
+    _loggedFirstVideo = false;
+    _deadPlayUrls = 0;
     final siteId = settings.targetSiteId;
     final siteName = settings.targetSiteName;
     final engine = settings.targetEngine;
@@ -954,18 +1105,20 @@ class WhosCrawlService {
       return;
     }
     _log('目标站走蜘蛛层取数：「$siteName」（$engineLabel）');
-    DramaSiteContentClient? client;
-    try {
-      client = await _spiderClientResolver(siteId);
-    } catch (_) {
-      client = null;
-    }
+    final client = await _resolveSpiderClient(siteId);
     if (client == null) {
       _failSpider(
         '「$siteName」在登记里找不到可用的蜘蛛客户端（站可能已被'
         '删除或停用，或它的引擎文件不在本机），没法爬；已停下，'
         '没有改用裸抓。',
       );
+      return;
+    }
+    // Python 蜘蛛：先做一次依赖自检（与插件市场同一个 Chaquopy
+    // 运行时、同一批随包依赖），缺依赖就中文拦下，不装作能跑。
+    final depProblem = await _spiderDependencyProblem(client, siteName);
+    if (depProblem != null) {
+      _failSpider(depProblem);
       return;
     }
     if (_cancelled) return _finishCancelled();
@@ -991,7 +1144,12 @@ class WhosCrawlService {
         return;
       }
       if (_cancelled) return _finishCancelled();
-      final records = await _spiderRecords(client, hits, 1);
+      final records = await _spiderRecords(
+        client,
+        hits,
+        1,
+        categoryName: '搜索：$name',
+      );
       await store.appendSpiderVideoPage(
         siteId: siteId,
         categoryId: '__search__',
@@ -1065,7 +1223,12 @@ class WhosCrawlService {
             fetched++;
             continue;
           }
-          final records = await _spiderRecords(client, result.items, page);
+          final records = await _spiderRecords(
+            client,
+            result.items,
+            page,
+            categoryName: category.name,
+          );
           await store.appendSpiderVideoPage(
             siteId: siteId,
             categoryId: category.id,
@@ -1100,6 +1263,10 @@ class WhosCrawlService {
         '爬取」会从断点接着爬。',
       );
       return;
+    }
+
+    if (_deadPlayUrls > 0) {
+      _log('本轮有 $_deadPlayUrls 条取不到活链接（死链/取流为空），没有写进库');
     }
 
     // 收尾落库：蜘蛛暂存并进同一个库（来源如实记站 id）；

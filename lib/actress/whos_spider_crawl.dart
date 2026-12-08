@@ -33,7 +33,17 @@ class WhosSpiderLibraryMerger {
   }) async {
     final dbPath = WhosSavePath.dbPathOf(saveDir);
     final rows =
-        <String, ({String siteId, String categoryName, String title, String pic, String playUrl})>{};
+        <
+          String,
+          ({
+            String siteId,
+            String categoryName,
+            String title,
+            String pic,
+            String playUrl,
+            String detailUrl,
+          })
+        >{};
     await for (final row in store.streamSpiderVideos()) {
       final record = row.record;
       if (row.siteId.isEmpty || record.code.isEmpty) continue;
@@ -46,6 +56,7 @@ class WhosSpiderLibraryMerger {
           title: record.title,
           pic: record.pic,
           playUrl: record.m3u8,
+          detailUrl: record.detailUrl,
         ),
       );
     }
@@ -56,9 +67,11 @@ class WhosSpiderLibraryMerger {
     try {
       executor = await executorFactory(dbPath);
       await executor.executeBatch(WhosLibraryMerger.standardDdl);
+      // 详情页列：老库补列（ADD COLUMN，不重建、不迁移）。
+      await _ensureDetailUrlColumn(executor);
       final existing = <String, Map<String, Object?>>{};
       for (final row in await executor.query(
-        'SELECT vod_id, title, pic_url, m3u8_url FROM videos',
+        'SELECT vod_id, title, pic_url, m3u8_url, detail_url FROM videos',
       )) {
         existing['${row['vod_id']}'] = row;
       }
@@ -73,7 +86,8 @@ class WhosSpiderLibraryMerger {
         if (old != null &&
             '${old['title']}' == row.title &&
             '${old['pic_url']}' == row.pic &&
-            '${old['m3u8_url']}' == row.playUrl) {
+            '${old['m3u8_url']}' == row.playUrl &&
+            '${old['detail_url'] ?? ''}' == row.detailUrl) {
           skipped++;
           continue;
         }
@@ -86,11 +100,12 @@ class WhosSpiderLibraryMerger {
           'INSERT OR REPLACE INTO videos (vod_id, title, pic_url, '
           'm3u8_url, vod_remarks, vod_pubdate, vod_area, vod_year, '
           'vod_content, vod_play_from, vod_play_url, type_name, '
-          'created_at) VALUES '
+          'detail_url, created_at) VALUES '
           '(${_q(vodId)}, ${_q(row.title)}, ${_q(row.pic)}, '
           '${_q(row.playUrl)}, ${_q('')}, ${_q('')}, ${_q('')}, '
           '${_q('')}, ${_q('')}, ${_q(row.siteId)}, ${_q(playUrl)}, '
-          '${_q(row.categoryName)}, ${_q(nowIso)})',
+          '${_q(row.categoryName)}, ${_q(row.detailUrl)}, '
+          '${_q(nowIso)})',
         );
         batch.add(
           'DELETE FROM video_play_urls WHERE vod_id = ${_q(vodId)} '
@@ -126,6 +141,23 @@ class WhosSpiderLibraryMerger {
       );
     } finally {
       await executor?.close();
+    }
+  }
+
+  /// 老库补 `detail_url` 列：有就不动，没有就加一列可空。
+  /// 只增列，不改表结构、不重建、不迁移数据。
+  static Future<void> _ensureDetailUrlColumn(WhosDbExecutor executor) async {
+    try {
+      final info = await executor.query('PRAGMA table_info(videos)');
+      final has = info.any((row) => '${row['name']}' == 'detail_url');
+      if (!has) {
+        await executor.executeBatch(const [
+          "ALTER TABLE videos ADD COLUMN detail_url TEXT NOT NULL DEFAULT ''",
+        ]);
+      }
+    } catch (_) {
+      // 补列失败不挡落库：写入语句里也带默认空串的分支不会命中，
+      // 这里吞掉，让接下来的 INSERT 显式报错（更可诊断）。
     }
   }
 }

@@ -52,56 +52,98 @@ String buildCloud6ShareText({
 Future<HaikuoCloud6Upload> uploadCloud6ShareCode(
   String content, {
   http.Client? client,
+  int attempts = 3,
 }) async {
   final text = content.trim();
   if (text.isEmpty) {
     throw const HaikuoFormatException('分享内容为空，无法上传');
   }
+  // 12.63：原实现一次 30 秒超时、失败即回落长口令。实测这个服务端
+  // **传大规则很慢**（4 KB 级别秒回，100 KB 要约 30 秒，200 KB 一分半），
+  // 一条带大 JS 的规则必然超时 → 用户永远看到几百字的 ￥ 长口令。
+  // 现在按体积给超时（下限 30 秒、上限 150 秒），并且网络层失败重试。
+  final timeout = _uploadTimeoutFor(text.length);
   final owned = client == null;
   final httpClient = client ?? http.Client();
+  HaikuoFormatException? lastError;
   try {
-    final response = await httpClient
-        .post(
-          Uri.parse('https://pasteme.tyrantg.com/api/create'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'content': text, 'auto_password': 1}),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) {
-      throw HaikuoFormatException('云剪贴板 6 上传失败：HTTP ${response.statusCode}');
+    for (var attempt = 0; attempt < attempts.clamp(1, 5); attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 800 * attempt));
+      }
+      try {
+        return await _postCreate(httpClient, text, timeout);
+      } on HaikuoFormatException catch (error) {
+        lastError = error;
+        // 业务拒绝（服务端真回了错误）重试也没用，直接抛；网络层才重试。
+        if (!error.retryable) rethrow;
+      } on TimeoutException {
+        lastError = const HaikuoFormatException(
+          '云剪贴板 6 上传超时，请稍后重试',
+          retryable: true,
+        );
+      } catch (error) {
+        // 连不上 / TLS 握手失败 / 连接被重置：都算可重试的传输层失败。
+        lastError = HaikuoFormatException(
+          '云剪贴板 6 上传失败：$error',
+          retryable: true,
+        );
+      }
     }
-    if (response.bodyBytes.isEmpty) {
-      throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端无响应');
-    }
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(response.body);
-    } on FormatException {
-      throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端返回无法解析');
-    }
-    if (decoded is! Map || decoded['return_code'] != 0) {
-      final message = decoded is Map ? '${decoded['message'] ?? ''}' : '';
-      throw HaikuoFormatException(
-        '云剪贴板 6 上传失败${message.isNotEmpty ? '：$message' : ''}',
-      );
-    }
-    final data = decoded['data'];
-    if (data is! Map) {
-      throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端返回缺少数据');
-    }
-    final path = '${data['path'] ?? ''}';
-    if (path.isEmpty) {
-      throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端没给短码');
-    }
-    final password = '${data['password'] ?? ''}';
-    return HaikuoCloud6Upload(path: path, password: password);
-  } on HaikuoFormatException {
-    rethrow;
-  } on TimeoutException {
-    throw const HaikuoFormatException('云剪贴板 6 上传超时，请稍后重试');
-  } catch (error) {
-    throw HaikuoFormatException('云剪贴板 6 上传失败：$error');
+    throw lastError ?? const HaikuoFormatException('云剪贴板 6 上传失败');
   } finally {
     if (owned) httpClient.close();
   }
+}
+
+/// 按正文体积给的超时：这个服务端上传吞吐很慢（实测 ~4 KB/s 量级），
+/// 固定 30 秒会让稍大的规则必然超时。
+Duration _uploadTimeoutFor(int length) {
+  final seconds = 30 + (length / 4096).ceil();
+  return Duration(seconds: seconds.clamp(30, 150));
+}
+
+Future<HaikuoCloud6Upload> _postCreate(
+  http.Client httpClient,
+  String text,
+  Duration timeout,
+) async {
+  final response = await httpClient
+      .post(
+        Uri.parse('https://pasteme.tyrantg.com/api/create'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'content': text, 'auto_password': 1}),
+      )
+      .timeout(timeout);
+  if (response.statusCode != 200) {
+    throw HaikuoFormatException(
+      '云剪贴板 6 上传失败：HTTP ${response.statusCode}',
+      retryable: response.statusCode >= 500,
+    );
+  }
+  if (response.bodyBytes.isEmpty) {
+    throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端无响应');
+  }
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(response.body);
+  } on FormatException {
+    throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端返回无法解析');
+  }
+  if (decoded is! Map || decoded['return_code'] != 0) {
+    final message = decoded is Map ? '${decoded['message'] ?? ''}' : '';
+    throw HaikuoFormatException(
+      '云剪贴板 6 上传失败${message.isNotEmpty ? '：$message' : ''}',
+    );
+  }
+  final data = decoded['data'];
+  if (data is! Map) {
+    throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端返回缺少数据');
+  }
+  final path = '${data['path'] ?? ''}';
+  if (path.isEmpty) {
+    throw const HaikuoFormatException('云剪贴板 6 上传失败：服务端没给短码');
+  }
+  final password = '${data['password'] ?? ''}';
+  return HaikuoCloud6Upload(path: path, password: password);
 }

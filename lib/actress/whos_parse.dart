@@ -16,6 +16,7 @@ class WhosVideoRecord {
     required this.hash,
     required this.m3u8,
     required this.page,
+    this.detailUrl = '',
   });
 
   final String code;
@@ -25,6 +26,10 @@ class WhosVideoRecord {
   final String m3u8;
   final int page;
 
+  /// 详情页地址（蜘蛛站给的原始详情地址；站方没给就是空串，
+  /// 不拿列表地址硬拼一个假的）。
+  final String detailUrl;
+
   Map<String, Object?> toJson() => {
     'code': code,
     'title': title,
@@ -32,6 +37,7 @@ class WhosVideoRecord {
     'hash': hash,
     'm3u8': m3u8,
     'page': page,
+    'detailUrl': detailUrl,
   };
 
   static WhosVideoRecord fromJson(Map<String, Object?> json) {
@@ -42,6 +48,7 @@ class WhosVideoRecord {
       hash: '${json['hash'] ?? ''}',
       m3u8: '${json['m3u8'] ?? ''}',
       page: (json['page'] as num?)?.toInt() ?? 0,
+      detailUrl: '${json['detailUrl'] ?? ''}',
     );
   }
 }

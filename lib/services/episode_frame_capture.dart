@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+
+import 'episode_frame_hls.dart';
 
 /// 选集预览截帧：把某一集的流交给系统解复用器，在片头附近截一帧，缩到
 /// 360 宽压成 JPEG 落到应用缓存目录，返回**本地文件路径**。
@@ -18,8 +19,9 @@ import 'package:path_provider/path_provider.dart';
 ///   键的 sha1 命名，杀进程重进也命中；
 /// - **并发闸 2**：同时最多两路开流，其余排队，避免一部 100 集的剧一次把
 ///   网络打满（原生侧另有一个 2 线程池兜底）；
-/// - **失败记 10 分钟**：这一集取不到就退集号格，10 分钟内不再重试，免得
-///   每次滑回来都白开一次流；
+/// - **失败记 3 分钟**：这一集取不到就退集号格，3 分钟内不再重试，免得每次
+///   滑回来都白开一次流；隔几分钟再回来会重试（12.63：以前是 10 分钟 + 页面
+///   一次性标记，一次失败就等于这一页永远数字格）；
 /// - **平台不支持就整条链路关掉**：只有原生通道报 supported 才排任务，桌面
 ///   与网页端静默退化成集号格；
 /// - 全部吞错，永不影响选集本身。
@@ -37,7 +39,7 @@ class EpisodeFrameCapture {
   static const Duration timeout = Duration(seconds: 30);
 
   /// 失败后的冷却：这段时间内同一集不再重试。
-  static const Duration retryAfter = Duration(minutes: 10);
+  static const Duration retryAfter = Duration(minutes: 3);
 
   /// 键 → 本地文件路径。
   final Map<String, String> _done = {};
@@ -78,14 +80,17 @@ class EpisodeFrameCapture {
 
   /// 截这一集的一帧，返回本地文件路径；失败返回 null，不抛错。
   ///
-  /// [key] 是缓存键（站|剧|集），[url] 是这一集的播放地址，
-  /// [headers] 是取流时站要求的请求头。
+  /// [key] 是缓存键（站|剧|集），[url] 是这一集的播放地址（可能是站客户端
+  /// 映射过的本地代理地址），[headers] 是取流时站要求的请求头，
+  /// [originalUrl] 是代理映射前的上游地址——HLS 采样要的是真源，代理只
+  /// 服务播放器那条链路。
   Future<String?> capture({
     required String key,
     required String url,
     Map<String, String> headers = const {},
+    String originalUrl = '',
   }) {
-    if (url.isEmpty) return Future<String?>.value();
+    if (url.isEmpty && originalUrl.isEmpty) return Future<String?>.value();
     final memo = _done[key];
     if (memo != null) return Future<String?>.value(memo);
     final pending = _inflight[key];
@@ -94,26 +99,51 @@ class EpisodeFrameCapture {
     if (failedAt != null && DateTime.now().difference(failedAt) < retryAfter) {
       return Future<String?>.value();
     }
-    final future = _run(key: key, url: url, headers: headers);
+    final future = _run(
+      key: key,
+      url: url,
+      headers: headers,
+      originalUrl: originalUrl,
+    );
     _inflight[key] = future;
     return future.whenComplete(() => _inflight.remove(key));
   }
 
+  /// 三条腿依次上，哪条先出图用哪条：
+  ///
+  /// 1. **HLS 采样**：dart:io 拉首个可解分片（AES-128 在 Dart 里解、fMP4
+  ///    连 init 段）落成本地文件，再让原生解本地文件——m3u8 站几乎全走这条，
+  ///    这也是选集整排数字格的真正修法（系统解码器对 m3u8 直连普遍回 null）；
+  /// 2. **原生直连上游地址**：渐进式 mp4 / 少数机型的 HLS 直连；
+  /// 3. **原生直连本地代理地址**：源只认本地代理那头信息时兜底。
   Future<String?> _run({
     required String key,
     required String url,
     Map<String, String> headers = const {},
+    String originalUrl = '',
   }) async {
     await _acquire();
+    String? samplePath;
     try {
-      final bytes = await _channel
-          .invokeMethod<Uint8List?>('capture', <String, Object?>{
-            'url': url,
-            'headers': headers,
-            'atMs': 0,
-            'maxWidth': 360,
-          })
-          .timeout(timeout);
+      final upstream = originalUrl.isNotEmpty ? originalUrl : url;
+      Uint8List? bytes;
+      samplePath = await EpisodeHlsSample.sample(
+        url: upstream,
+        headers: headers,
+        // 采样只是三条腿里的第一条：拉不动就赶紧退原生直连，
+        // 别让某一集把并发闸占满 20 多秒。
+        timeout: const Duration(seconds: 10),
+      );
+      if (samplePath != null) {
+        bytes = await _grabNative(url: samplePath, headers: const {});
+        _deleteQuietly(samplePath);
+      }
+      if (bytes == null || bytes.isEmpty) {
+        bytes = await _grabNative(url: upstream, headers: headers);
+      }
+      if ((bytes == null || bytes.isEmpty) && url != upstream) {
+        bytes = await _grabNative(url: url, headers: headers);
+      }
       if (bytes == null || bytes.isEmpty) {
         _failedAt[key] = DateTime.now();
         return null;
@@ -127,7 +157,38 @@ class EpisodeFrameCapture {
       _failedAt[key] = DateTime.now();
       return null;
     } finally {
+      if (samplePath != null) _deleteQuietly(samplePath);
       _release();
+    }
+  }
+
+  /// 走原生通道解一帧（本地文件或 http 地址都行）。
+  Future<Uint8List?> _grabNative({
+    required String url,
+    Map<String, String> headers = const {},
+  }) async {
+    try {
+      final bytes = await _channel
+          .invokeMethod<Uint8List?>('capture', <String, Object?>{
+            'url': url,
+            'headers': headers,
+            'atMs': 0,
+            'maxWidth': 360,
+          })
+          .timeout(timeout);
+      if (bytes == null || bytes.isEmpty) return null;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _deleteQuietly(String path) {
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // 临时样本清不掉无所谓，缓存目录会自己滚。
     }
   }
 

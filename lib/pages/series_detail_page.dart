@@ -303,8 +303,13 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 的画面当瓦片，几十集也各不相同。截好一帧就 setState 换掉那一格。
   final Map<int, String> _frameStills = {};
 
-  /// 已经排过截帧的集（成功失败都算），同一集不重复排。
-  final Set<int> _frameTried = {};
+  /// 集下标 → 上次排截帧的时间。
+  ///
+  /// 12.63 改口径：以前是「排过就永久不再排」，一次失败（网络抖动、分片
+  /// 拉不下来）等于这一页永久数字格，翻回来也没救。现在按冷却时间排：
+  /// 冷却过了再滑回来会重试，服务层另有 3 分钟失败冷却兜着，不会打满。
+  static const Duration _frameTriedCooldown = Duration(minutes: 1);
+  final Map<int, DateTime> _frameTriedAt = {};
 
   /// 本机能否截帧（原生通道自报）；不能就整条链路关掉，选集退集号格。
   bool _frameCaptureEnabled = false;
@@ -1426,11 +1431,15 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     for (final index in indices) {
       if (started >= 16) break;
       if (index < 0 || index >= _episodes.length) continue;
-      if (_frameTried.contains(index)) continue;
+      final triedAt = _frameTriedAt[index];
+      if (triedAt != null &&
+          DateTime.now().difference(triedAt) < _frameTriedCooldown) {
+        continue;
+      }
       final episode = _episodes[index];
       if (episode.disabled) continue;
       if (resolver.urlFor(index).isNotEmpty) continue;
-      _frameTried.add(index);
+      _frameTriedAt[index] = DateTime.now();
       started++;
       unawaited(_captureFrameStill(index, episode));
     }
@@ -1457,6 +1466,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         key: key,
         url: source.url,
         headers: source.headers,
+        // HLS 采样要真源：代理地址只服务播放器那条链路。
+        originalUrl: source.originalUrl,
       );
       if (!mounted || path == null || path.isEmpty) return;
       setState(() => _frameStills[index] = path);

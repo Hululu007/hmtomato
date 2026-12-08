@@ -1,6 +1,7 @@
 package com.hongmeng.fanqie
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Handler
@@ -84,30 +85,97 @@ class EpisodeStillPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         atMs: Long,
         maxWidth: Int,
     ): ByteArray? {
+        // 12.63：Dart 侧现在会把 m3u8 的首个分片落到本地临时文件再交过来
+        // （系统解码器直连 m3u8 基本解不出帧）。本地路径要按文件打开，
+        // 走 setDataSource(path)，别塞进带 headers 的那个重载。
+        val localPath = localPathOf(url)
+        // 多个时间点依次试：片头第一帧常常还没关键帧，只试一个点很容易
+        // 空手而归；本地分片可能报不出时长，也给几个固定点兜着。
+        val positions = LinkedHashSet<Long>()
+        if (atMs > 0L) positions.add(atMs)
+        positions.add(0L)
+        positions.add(2_000L)
+        positions.add(500L)
+        positions.add(6_000L)
+
+        if (localPath == null) {
+            val duration = probeDuration(url, headers)
+            if (duration > 0L) {
+                positions.add((duration / 12).coerceIn(1_000L, 20_000L))
+                positions.add((duration / 2).coerceIn(1_000L, 20_000L))
+            }
+        }
+
+        for (position in positions) {
+            val bytes = grabFrame(url, localPath, headers, position, maxWidth)
+            if (bytes != null && bytes.isNotEmpty()) return bytes
+        }
+        return null
+    }
+
+    /** `file:///x/y.ts` 或 `/x/y.ts` → 本地路径；http(s) 回 null。 */
+    private fun localPathOf(url: String): String? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("file:")) {
+            return try {
+                Uri.parse(trimmed).path
+            } catch (_: Throwable) {
+                trimmed.removePrefix("file://")
+            }
+        }
+        return if (trimmed.startsWith("/")) trimmed else null
+    }
+
+    private fun probeDuration(url: String, headers: Map<String, String>): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (url.startsWith("/") || url.startsWith("file:")) {
+                retriever.setDataSource(localPathOf(url))
+            } else {
+                retriever.setDataSource(url, headers)
+            }
+            retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+                // 老系统 release 会抛，忽略。
+            }
+        }
+    }
+
+    private fun grabFrame(
+        url: String,
+        localPath: String?,
+        headers: Map<String, String>,
+        positionMs: Long,
+        maxWidth: Int,
+    ): ByteArray? {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(url, headers)
-            var position = atMs
-            if (position <= 0L) {
-                val duration = retriever
-                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull() ?: 0L
-                position = if (duration > 0L) {
-                    (duration / 12).coerceIn(1_000L, 20_000L)
-                } else {
-                    3_000L
-                }
+            if (localPath != null) {
+                retriever.setDataSource(localPath)
+            } else {
+                retriever.setDataSource(url, headers)
             }
-            var frame: Bitmap? = retriever.getFrameAtTime(
-                position * 1000L,
+            var bitmap = retriever.getFrameAtTime(
+                positionMs * 1000L,
                 MediaMetadataRetriever.OPTION_CLOSEST,
             )
-            if (frame == null) {
-                // 片头附近解不出帧（流从关键帧才开始）就退到第一个同步帧。
-                frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (bitmap == null) {
+                // 该时间点附近没有同步帧：退到最近的同步帧再试。
+                bitmap = retriever.getFrameAtTime(
+                    positionMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                )
             }
-            val bitmap = frame ?: return null
-            val scaled = if (bitmap.width > maxWidth && maxWidth > 0) {
+            if (bitmap == null) return null
+            val scaled = if (maxWidth > 0 && bitmap.width > maxWidth) {
                 val height = (bitmap.height * maxWidth / bitmap.width).coerceAtLeast(1)
                 Bitmap.createScaledBitmap(bitmap, maxWidth, height, true)
             } else {
@@ -118,11 +186,13 @@ class EpisodeStillPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (scaled !== bitmap) scaled.recycle()
             bitmap.recycle()
             return out.toByteArray()
+        } catch (_: Throwable) {
+            return null
         } finally {
             try {
                 retriever.release()
             } catch (_: Throwable) {
-                // 老系统 release 会抛，忽略即可。
+                // 同上。
             }
         }
     }

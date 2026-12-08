@@ -363,9 +363,13 @@ class HaikuoDuplicate {
 enum HaikuoDuplicateDecision { replace, keepBoth, cancel }
 
 class HaikuoFormatException implements Exception {
-  const HaikuoFormatException(this.message);
+  const HaikuoFormatException(this.message, {this.retryable = false});
 
   final String message;
+
+  /// 是不是「过一会儿再试可能就好了」的那类失败（网络层、5xx、超时）。
+  /// 服务端真回的业务错误不是——重试只会白跑。
+  final bool retryable;
 
   @override
   String toString() => message;
