@@ -2,6 +2,7 @@ import '../actress/actress_crosssite_probe.dart' show extractAvId;
 import '../actress/actress_javdb_api.dart';
 import '../actress/actress_library_db.dart';
 import '../actress/actress_models.dart' show actressNameKey;
+import '../actress/actress_onewk_web.dart';
 import '../actress/jav_code_meta.dart';
 
 /// 片库详情页自动补全（JAV 路）：一名演员条目（名字 + 头像，
@@ -33,6 +34,7 @@ class FilmDetailFill {
     this.originTitle = '',
     this.tags = const <String>[],
     this.stills = const <String>[],
+    this.onewkStills = const <String>[],
     this.magnets = const <String>[],
   });
 
@@ -75,8 +77,12 @@ class FilmDetailFill {
   /// 标签名列表。
   final List<String> tags;
 
-  /// 剧照地址列表（去重，上限 24）。
+  /// 剧照地址列表（JavDB 按番号，去重，上限 24）。
   final List<String> stills;
+
+  /// 1wk 按番号剧照（JavDB 无剧照时才查的补位路，
+  /// 2026-12-09 剧照定版：站点→JavDB→1wk）。
+  final List<String> onewkStills;
 
   /// 库内磁力链接（本地库按番号反查的 detail 自带 magnetUrls
   /// 全量）：片库详情页磁力区的唯一来源——库里这个番号挂有
@@ -100,6 +106,7 @@ class FilmDetailFill {
       originTitle.isEmpty &&
       tags.isEmpty &&
       stills.isEmpty &&
+      onewkStills.isEmpty &&
       magnets.isEmpty;
 }
 
@@ -135,6 +142,7 @@ String resolveFilmCode({
 Future<FilmDetailFill> fillFilmDetailByCode({
   required String code,
   JavdbApiClient? javdbClient,
+  OnewkFetch? onewkFetch,
   Future<Map<String, dynamic>> Function(Map<String, dynamic> request)?
       dbHandle,
   CodeMeta? codeMeta,
@@ -307,6 +315,20 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     stills = merged;
   }
 
+  // ---- (d) 1wk 剧照补位：JavDB 无剧照才查，失败留空 ----
+  var onewkStills = const <String>[];
+  if (stills.isEmpty) {
+    try {
+      onewkStills = await onewkStillsForCode(
+        onewkFetch ?? onewkDefaultFetch,
+        trimmedCode,
+        cover: cover,
+      ).timeout(const Duration(seconds: 12));
+    } catch (_) {
+      onewkStills = const [];
+    }
+  }
+
   // ---- (c) 本地库反查兜底（封面/日期/标签只填空位） ----
   if (cover.isEmpty) cover = dbDetail.pic;
   if (releaseDate.isEmpty) releaseDate = dbDetail.date;
@@ -362,6 +384,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     originTitle: originTitle,
     tags: tags,
     stills: stills,
+    onewkStills: onewkStills,
     magnets: dbDetail.magnets,
   );
 }

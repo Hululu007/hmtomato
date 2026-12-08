@@ -199,6 +199,71 @@ Future<List<MagnetLink>> onewkMagnetsForCode(
   return onewkMagnetsOf(detail);
 }
 
+/// 详情页剧照解析（纯函数，2026-12-09 剧照补位批）：
+/// 只认正文区图片，保守口径——
+/// - 先截断磁力表与相关推荐区之后的 HTML（他作卡片封面
+///   在那之后，绝不进剧照）；
+/// - 只收 img 的 src/data-src/data-original 绝对 http 地址，
+///   排除 logo/avatar/icon/banner/emoji 等站务图；
+/// - 与已知封面同图剔除；只剩一张时视为只有封面、回空
+///   （封面不冒充剧照，页面隐藏剧照区）。
+/// 本机出口不稳未真网核对版式，命中率待真机/真网验。
+List<String> onewkStillsOf(String detailHtml, {String cover = ''}) {
+  var html = detailHtml;
+  for (final marker in const [
+    'id="Magnet-cont"',
+    "id='Magnet-cont'",
+    '相关推荐',
+    '相關推薦',
+    '相关影片',
+    '相關影片',
+    '推荐影片',
+    '推薦影片',
+  ]) {
+    final at = html.indexOf(marker);
+    if (at > 0) html = html.substring(0, at);
+  }
+  final coverKey = cover.trim();
+  final seen = <String>{};
+  final stills = <String>[];
+  final imgPattern = RegExp(
+    r'''<img[^>]+(?:src|data-src|data-original)\s*=\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  );
+  for (final match in imgPattern.allMatches(html)) {
+    final url = javdbHtmlUnescape(match.group(1)!.trim());
+    if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
+    final lower = url.toLowerCase();
+    if (lower.contains('logo') ||
+        lower.contains('avatar') ||
+        lower.contains('icon') ||
+        lower.contains('banner') ||
+        lower.contains('emoji') ||
+        lower.contains('sprite') ||
+        lower.contains('loading')) {
+      continue;
+    }
+    if (coverKey.isNotEmpty && url == coverKey) continue;
+    if (seen.add(url)) stills.add(url);
+    if (stills.length >= 24) break;
+  }
+  // 只有一张 = 大概率只是封面，不冒充剧照。
+  if (stills.length < 2) return const [];
+  return stills;
+}
+
+/// 1wk 按番号取剧照全程（JavDB 无剧照时的补位路）。
+/// 查不到/解析空回空表，不抛错由调用方吞。
+Future<List<String>> onewkStillsForCode(
+  OnewkFetch fetch,
+  String code, {
+  String cover = '',
+}) async {
+  final detail = await _onewkDetailHtml(fetch, code);
+  if (detail == null) return const [];
+  return onewkStillsOf(detail, cover: cover);
+}
+
 /// 默认取数：桌面 UA 直连（与 JavDB 网页路同一套头）。
 Future<String> onewkDefaultFetch(String url) {
   return ContentHttp()

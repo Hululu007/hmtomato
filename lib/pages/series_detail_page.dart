@@ -32,6 +32,7 @@ import '../services/api_client.dart';
 import '../services/backend_transport.dart';
 import '../services/cultivation.dart';
 import '../services/drama_site_content.dart' show DramaSiteItem;
+import '../services/detail_stills_resolver.dart';
 import '../services/film_detail_fill.dart';
 import '../services/hongguo_seasons.dart';
 import '../services/library_store.dart';
@@ -646,7 +647,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     return _tmdbFill?.metadata.overview ?? '';
   }
 
-  /// 生效剧照：本站在前 + 番号补全 + 搜索回填，去重、上限 24。
+  /// 生效剧照（2026-12-09 定版）：只放本片真实剧照，
+  /// 优先级 站点自带 → JavDB 按番号 → 1wk 按番号 →
+  /// 同站同名回填；站点剧照混入他作封面（推荐/相关/作品
+  /// 区封面同图）整表丢弃，不拿别作封面凑数。全空隐藏
+  /// 剧照区；非成人无番号时落 TMDB 背景图（口径不变）。
   List<String> _effectiveStills() {
     final own = _siteStills();
     if (own.isNotEmpty) return own;
@@ -654,20 +659,18 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   }
 
   List<String> _siteStills() {
-    final seen = <String>{};
-    final result = <String>[];
-    for (final source in [
-      _filmDetail?.stills ?? const <String>[],
-      _fill?.stills ?? const <String>[],
-      _searchFill?.stills ?? const <String>[],
-    ]) {
-      for (final url in source) {
-        if (url.isEmpty) continue;
-        if (seen.add(url)) result.add(url);
-        if (result.length >= 24) return result;
-      }
-    }
-    return result;
+    return resolveDetailStills(
+      siteStills: _filmDetail?.stills ?? const [],
+      javdbStills: _fill?.stills ?? const [],
+      onewkStills: _fill?.onewkStills ?? const [],
+      searchFillStills: _searchFill?.stills ?? const [],
+      cover: _effectiveCover(),
+      otherCovers: [
+        for (final item in _recommendedItems) item.cover,
+        for (final item in _relatedItems) item.cover,
+        for (final item in _worksItems) item.cover,
+      ],
+    );
   }
 
   /// 生效封面（未补绝对地址的原值）：页面封面优先，其次番号补全，
