@@ -3659,6 +3659,14 @@ const String _nodeShims = r'''
       var url = buildHttpUrl(this._options);
       var headers = {};
       Object.keys(this._headers).forEach(function (k) {
+        /* 剥掉压缩/连接类头再交宿主：蜘蛛自带
+           Accept-Encoding: gzip, deflate, br 时，宿主 OkHttp 见手动
+           头就关透明解压，body.bytes() 回压缩字节按 UTF-8 解成乱码，
+           cheerio 解析恒空（2026-12-09 真机猫源 Jable 分类只剩静态
+           两颗、列表暂无的根因）。剥掉后宿主自己协商 gzip 并解压。 */
+        var lk = String(k).toLowerCase();
+        if (lk === 'accept-encoding' || lk === 'connection' ||
+            lk === 'host' || lk === 'content-length') return;
         var v = self._headers[k];
         headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
       });
@@ -3692,6 +3700,20 @@ const String _nodeShims = r'''
           return;
         }
         if (self.destroyed) return;
+        /* 失败显式报错，不静默空：宿主确认被 Cloudflare 挡住时正文带
+           \u0001CF 前缀（与海阔 prelude 同口径），宿主失败回空串。
+           两者以前都被当 200 空页喂给蜘蛛解析，外观就是分类残缺/
+           列表暂无，用户无从判断。 */
+        var bodyText = responseBody == null ? '' : String(responseBody);
+        if (bodyText.length > 2 && bodyText.charCodeAt(0) === 1 &&
+            bodyText.slice(1, 3) === 'CF') {
+          self.destroy(zhError('站点被 Cloudflare 盾挡住，取不到页面：' + url));
+          return;
+        }
+        if (!bodyText) {
+          self.destroy(zhError('请求失败（宿主返回空）：' + url));
+          return;
+        }
         var res = new IncomingMessage();
         /* Host channel returns body only: status/headers are not available.
            Report 200 with no headers rather than inventing details. */

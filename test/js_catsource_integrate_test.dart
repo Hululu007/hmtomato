@@ -83,6 +83,23 @@ async function search(ext){ return jsonify({list:[]}); }
       expect(driver, contains('createCheerio'));
     });
 
+    test('猫源取网剥压缩头且 CF/空体显式报错（Jable 分类残缺根因）', () {
+      final driver = buildCatVodDriverScript(
+        script: 'globalThis.x = {meta:{key:"jable"}, api:async app=>{}};',
+        siteKey: 'jable',
+        route: '/home',
+      );
+      // 手动 Accept-Encoding 让 OkHttp 关透明解压回乱码，必须剥掉
+      expect(driver, contains("lk === 'accept-encoding'"));
+      expect(driver, contains("lk === 'connection'"));
+      // CF 标记与空体不再静默当空页解析
+      expect(driver, contains('站点被 Cloudflare 盾挡住'));
+      expect(driver, contains('请求失败（宿主返回空）'));
+      final xptv = buildXptvDriverScript(script: spider, action: 'getConfig');
+      expect(xptv, contains("lk === 'accept-encoding'"));
+      expect(xptv, contains('站点被 Cloudflare 盾挡住'));
+    });
+
     test('xptvCategories 抽 tabs 的 name/ext', () {
       final cats = xptvCategories({
         'tabs': [

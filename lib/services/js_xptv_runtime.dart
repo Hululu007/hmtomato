@@ -72,7 +72,16 @@ const String _xptvPrelude = r'''
   // （依赖 Set-Cookie 的蜘蛛如 leijing/bdys 会降级，见集成说明）。
   function doFetch(method, url, opts) {
     opts = opts || {};
-    var headers = opts.headers || {};
+    /* 剥压缩/连接类头：手动 Accept-Encoding 会让宿主 OkHttp 关透明
+       解压回压缩乱码，解析恒空（同 js_catvod_runtime 口径）。 */
+    var headers = {};
+    var rawHeaders = opts.headers || {};
+    Object.keys(rawHeaders).forEach(function (k) {
+      var lk = String(k).toLowerCase();
+      if (lk === 'accept-encoding' || lk === 'connection' ||
+          lk === 'host' || lk === 'content-length') return;
+      headers[k] = rawHeaders[k];
+    });
     var body = '';
     if (opts.body != null) body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
     else if (opts.data != null) body = typeof opts.data === 'string' ? opts.data : JSON.stringify(opts.data);
@@ -90,8 +99,15 @@ const String _xptvPrelude = r'''
     } else {
       throw new Error('当前引擎没有网络宿主函数，无法请求：' + url);
     }
-    if (data == null) throw new Error('请求失败（宿主返回空）：' + url);
-    return { data: String(data), respHeaders: {}, headers: {}, status: 200 };
+    if (data == null || String(data) === '') {
+      throw new Error('请求失败（宿主返回空）：' + url);
+    }
+    var text = String(data);
+    if (text.length > 2 && text.charCodeAt(0) === 1 &&
+        text.slice(1, 3) === 'CF') {
+      throw new Error('站点被 Cloudflare 盾挡住，取不到页面：' + url);
+    }
+    return { data: text, respHeaders: {}, headers: {}, status: 200 };
   }
   if (!G.$fetch) {
     G.$fetch = {
