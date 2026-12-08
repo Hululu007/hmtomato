@@ -70,7 +70,22 @@ class QuickJSBridge {
         /// 还是 GBK/GB2312，硬按 UTF-8 解出来全是乱码，正则一个都
         /// 匹配不到 —— 外观同样是「解析成功但零条」。这里先看响应头，
         /// 再看页面 meta，认不出才回落 UTF-8。
-        private fun decodeBody(bytes: ByteArray, contentType: String?): String {
+        private fun decodeBody(rawBytes: ByteArray, contentType: String?): String {
+            // gzip 魔数兜底：个别站无视协商仍回 gzip 且 OkHttp 未透明
+            // 解压时，手动解开再按字符集解码，不回乱码冒充空页。
+            val bytes = if (rawBytes.size > 2 &&
+                rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()
+            ) {
+                try {
+                    java.util.zip.GZIPInputStream(
+                        java.io.ByteArrayInputStream(rawBytes),
+                    ).use { it.readBytes() }
+                } catch (_: Throwable) {
+                    rawBytes
+                }
+            } else {
+                rawBytes
+            }
             var charset = Charsets.UTF_8
             var name = charsetOf(contentType)
             if (name == null) {
@@ -225,7 +240,19 @@ class QuickJSBridge {
                 val builder = Request.Builder().url(url)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", "*/*")
-                for ((key, value) in headers) builder.header(key, value)
+                for ((key, value) in headers) {
+                    // 剥压缩/连接类头：规则自带 Accept-Encoding: gzip, br
+                    // 时 OkHttp 关透明解压，body.bytes() 回压缩字节解成
+                    // 乱码，JS 解析恒空（2026-12-09 猫源 Jable 分类残缺
+                    // 根因）。剥掉后 OkHttp 自己协商 gzip 并透明解压。
+                    val lk = key.lowercase()
+                    if (lk == "accept-encoding" || lk == "connection" ||
+                        lk == "host" || lk == "content-length"
+                    ) {
+                        continue
+                    }
+                    builder.header(key, value)
+                }
                 val request = if (method == "GET" || method == "HEAD") {
                     builder.method(method, null).build()
                 } else {
