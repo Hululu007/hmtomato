@@ -15,10 +15,13 @@ import 'package:crypto/crypto.dart';
 /// - [catvodServer]：`meta:{key,name,type}` + `api:async app => { app.post('/homeVod', …) }`
 ///   的**路由型**接口（2026-12-08 用户发的「彩豆猫源」就是这种：一个文件里
 ///   打包了 ncat、guipian_pan 等多个站，各自注册路由）。
+/// - [xptv]：XPTV App 单站蜘蛛（fangkuia/XPTV js/*.js 格式），
+///   `getConfig/getCards/getTracks/getPlayinfo/search` 五函数 +
+///   `createCheerio()`，由 js_xptv_runtime 的运行时垫 cheerio/CryptoJS。
 /// - [websiteBundle]：`globalThis.websiteBundle` 里包着整段网页应用源码，
 ///   是整站前端而不是接口，只能当网页开，不能当蜘蛛调。
 /// - [unknown]：都认不出，按 classic 试着调，失败如实报。
-enum JsSpiderForm { classic, catvodServer, websiteBundle, unknown }
+enum JsSpiderForm { classic, catvodServer, xptv, websiteBundle, unknown }
 
 /// 路由型接口里的一个站（对应一段 `meta:{key,name,type}`）。
 class JsSpiderSite {
@@ -77,12 +80,18 @@ class JsSpiderPackage {
   String get formLabel => switch (form) {
     JsSpiderForm.classic => '经典 JS 蜘蛛',
     JsSpiderForm.catvodServer => '路由型 js 接口',
+    JsSpiderForm.xptv => 'XPTV 单站蜘蛛',
     JsSpiderForm.websiteBundle => '网页应用包',
     JsSpiderForm.unknown => 'JS 源码',
   };
 
   /// 跑不全时的一句话结论（写进条目 detail，给用户看）。
   String get runtimeNote {
+    // 路由型接口有 Node 核心垫片、XPTV 蜘蛛有 cheerio/CryptoJS 垫片，
+    // 这两形态不再报依赖缺口；经典/未知形态命中才提示跑不全。
+    if (form == JsSpiderForm.catvodServer || form == JsSpiderForm.xptv) {
+      return '';
+    }
     if (needsNodeCrypto && needsCheerio) {
       return '依赖 Node 运行时（node:crypto / cheerio），当前引擎跑不全';
     }
@@ -123,6 +132,7 @@ JsSpiderPackage analyzeJsSpider(String source) {
   final form = switch (true) {
     _ when hasMeta && (hasRoutes || code.contains('api:')) =>
       JsSpiderForm.catvodServer,
+    _ when looksLikeXptvSpiderSource(code) => JsSpiderForm.xptv,
     _ when hasClassic => JsSpiderForm.classic,
     _ when hasWebBundle => JsSpiderForm.websiteBundle,
     _ => JsSpiderForm.unknown,
@@ -399,4 +409,15 @@ JsInterfaceArchive extractJsInterfaceFromArchive(Uint8List bytes) {
     configJs: configJs,
     configName: configName,
   );
+}
+
+/// XPTV 单站蜘蛛识别（与 js_xptv_runtime.looksLikeXptvSpider 同口径，
+/// 此处独立实现避免静态分析层依赖运行层）：含 createCheerio，
+/// 或五函数约定齐全（getCards/getTracks/getPlayinfo + appConfig）。
+bool looksLikeXptvSpiderSource(String script) {
+  return script.contains('createCheerio') ||
+      (script.contains('getCards') &&
+          script.contains('getTracks') &&
+          script.contains('getPlayinfo') &&
+          script.contains('appConfig'));
 }

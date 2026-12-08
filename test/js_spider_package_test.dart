@@ -127,7 +127,7 @@ var spider = {
       expect(pkg.sites, isEmpty);
     });
 
-    test('node 依赖会被点出来（不是静默装上）', () {
+    test('node 依赖会被点出来；路由型已有 Node 垫片不再报缺口', () {
       const withNode = '''
 var S=(function(){
   const crypto=require('node:crypto');
@@ -136,7 +136,8 @@ var S=(function(){
 ''';
       final pkg = analyzeJsSpider(withNode);
       expect(pkg.needsNodeCrypto, isTrue);
-      expect(pkg.runtimeNote, contains('Node'));
+      expect(pkg.form, JsSpiderForm.catvodServer);
+      expect(pkg.runtimeNote, isEmpty);
     });
 
     test('站名里的 JS 转义还原成中文', () {

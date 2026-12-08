@@ -1425,6 +1425,7 @@ class SourceRegistry {
     await file.writeAsString(text);
     final label = switch (effectiveForm) {
       JsSpiderForm.catvodServer => '路由型 js 接口',
+      JsSpiderForm.xptv => 'XPTV 单站蜘蛛',
       JsSpiderForm.classic => 'JS 蜘蛛',
       JsSpiderForm.websiteBundle => '网页应用包',
       JsSpiderForm.unknown => 'JS 源码',
