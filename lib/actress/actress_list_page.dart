@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/film_strip/film_strip_preview.dart';
+import '../widgets/film_strip/hourly_rotation.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/xp/xp_whos_crawl_window.dart';
 import 'actress_av_style.dart';
@@ -195,11 +196,14 @@ class _ActressListPageState extends State<ActressListPage> {
 
   var _persons = <ActressPerson>[];
 
-  /// 胶片带作品（2026-12-08 用户令）：导入库只读取前几位演员的
-  /// 有封面作品，(作品, 所属演员) 成对，点卡进演员详情页内播。
-  /// 未导入数据库整条隐藏（_noLibraryDb 时不加载、不占位）。
+  /// 胶片带作品（12.70 旧形态，2026-12-09 用户令保持不改）：
+  /// 导入库只读有封面作品卡，(作品, 所属演员) 成对，点卡进
+  /// 演员详情页内播。未导入数据库整条隐藏（_noLibraryDb 时
+  /// 不加载、不占位）。显示哪批视频每小时轮换（同小时稳定、
+  /// 跨小时换一批，杀进程重进按当前小时取样一致）。
   var _stripWorks = <(ActressWork, ActressPerson)>[];
   var _stripLoading = false;
+  int? _stripBucket;
   var _loading = true;
   var _loadingMore = false;
   var _hasMore = true;
@@ -1477,30 +1481,50 @@ class _ActressListPageState extends State<ActressListPage> {
     NvkuEntryCache.clear();
   }
 
-  /// 胶片带数据：名单就绪后只读导入库，取前几位演员的有封面
-  /// 作品（只取分类/标题/封面/播放链接，不写不爬不同步）。
-  /// 加载失败/无作品整条隐藏。
+  /// 胶片带数据（12.70 旧形态作品卡 + 每小时轮换）：从导入库
+  /// 名单前段池里按当前小时取样一批演员，再只读其有封面作品
+  /// （只取分类/标题/封面/播放链接，不写不爬不同步）。同一
+  /// 小时取样稳定，跨小时换一批；加载失败/无作品整条隐藏。
   void _loadStripWorks() {
-    if (_stripLoading || _stripWorks.isNotEmpty || _persons.isEmpty) return;
+    final bucket = hourlyBucket(DateTime.now());
+    if (_stripLoading || _persons.isEmpty) return;
+    if (_stripBucket == bucket && _stripWorks.isNotEmpty) return;
+    if (_stripBucket == bucket && _stripAttemptedBucket == bucket) return;
     _stripLoading = true;
+    _stripAttemptedBucket = bucket;
     unawaited(() async {
       try {
+        final pool = [
+          for (final person in _persons.take(240))
+            if (person.localId > 0) person,
+        ];
+        final sampled = hourlySample(pool, 24, salt: 'actress-strip');
         final picked = <(ActressWork, ActressPerson)>[];
-        for (final person in _persons.take(12)) {
+        for (final person in sampled) {
           if (picked.length >= 8) break;
-          if (person.localId <= 0) continue;
           final works = await _db.worksForPerson(
             person.localId,
             offset: 0,
-            limit: 4,
+            limit: 12,
           );
-          for (final work in works) {
+          final covered = [
+            for (final work in works)
+              if (work.coverUrl.isNotEmpty) work,
+          ];
+          for (final work in hourlySample(
+            covered,
+            2,
+            salt: 'actress-strip:${person.localId}',
+          )) {
             if (picked.length >= 8) break;
-            if (work.coverUrl.isNotEmpty) picked.add((work, person));
+            picked.add((work, person));
           }
         }
         if (mounted && picked.isNotEmpty) {
-          setState(() => _stripWorks = picked);
+          setState(() {
+            _stripWorks = picked;
+            _stripBucket = bucket;
+          });
         }
       } catch (_) {
         // 胶片带是锦上添花，读失败整条隐藏不报错。
@@ -1510,7 +1534,14 @@ class _ActressListPageState extends State<ActressListPage> {
     }());
   }
 
+  int? _stripAttemptedBucket;
+
   Widget _buildFilmStrip() {
+    // 跨小时自动换一批：build 时发现桶变了就重取（同小时稳定）。
+    if (_stripBucket != null && _stripBucket != hourlyBucket(DateTime.now())) {
+      _stripWorks = [];
+      _stripBucket = null;
+    }
     if (_stripWorks.isEmpty) {
       _loadStripWorks();
       return const SizedBox.shrink();
