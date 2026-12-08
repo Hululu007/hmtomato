@@ -1037,7 +1037,7 @@ class ReaderPageContent extends StatelessWidget {
                   final marked =
                       selectionScope != null &&
                           !fragment.block.isTitle &&
-                          !fragment.block.isImage &&
+                          fragment.block.isProse &&
                           fragment.block.lines.isNotEmpty
                       ? ReaderBlockMarkLayer(
                           key: ValueKey(
@@ -1065,7 +1065,10 @@ class ReaderPageContent extends StatelessWidget {
                       ),
                     ),
                   );
-                  return fragment.block.isImage
+                  // 代码块整块当文本画（等宽样式已经在 span 里），
+                  // 不再套选中标记层 —— 它不是可编辑段落。
+                  if (fragment.block.isCode) return body;
+                  return (fragment.block.isImage || fragment.block.isTable)
                       ? ReaderBlockContent(
                           block: fragment.block,
                           spec: spec,

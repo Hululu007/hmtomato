@@ -1,3 +1,55 @@
+## 2026.12.56（源检测搬进壳 / 书架打开提速 / 同步上游 EPUB 结构化块）
+
+### 1. 源检测（照「源检测」0.1.35 的口径搬）
+- 规则库：`assets/detect/rules.json`（101 条，v2026-10-15.1，与原工具同版）。
+- 判定口径与原工具逐条对齐：
+  - 风险分：每条规则只记第一次命中，累加封顶 100；>=80 高危、>=30 中危、其余低危；
+    每条发现带行号与当行片段（`source_detect.dart` 顶部有完整说明）。
+  - 有效性：结构 → 可达 → 取样 → 播放；能测的步数全过 = 可用，通过 >=2 = 部分，
+    <2 = 失效，一步都测不了 = 无法判定。
+- 与原工具的分工差异（有意）：那边扫手机里所有 py 文件，这边只测**站源管理里已登记的源**
+  （内置/插件/导入/书源），结果直接对应到用户能看见的站。
+- 入口：站源管理 → 导入分组 →「源检测」；页内可切全量四步/风险扫描/验播放，
+  按状态或风险等级筛选、搜索、导出 JSON 到 `根目录/源检测/`。
+- 测试：`test/source_detect_test.dart` 8 条（去重、封顶、分档 80/30、行号片段、真规则库加载 101 条）。
+
+### 2. 书架/收藏打开慢
+根因是打开链在 `Navigator.push` **之前**串行等三件网络活，期间界面零反馈：
+① 为了「判形态」无脑取一次第一集流；② 每次都现打上游目录；③ 小说才需要的离线直读
+（含一次网络状态探测）对所有分区都跑。
+改动：
+- `drama_site_play.dart`：形态能判出来（书架分区 / 站点登记内容类型 / 站内分型）就不再取流；
+  只有全判不出来（老条目、未登记站）才真取一次。
+- 新增 `drama_detail_cache.dart`：目录 3 分钟内复用、同键并发合并、失败不缓存，
+  反复点开同一本不再重复打上游。
+- `library_page_actions.dart`：离线直读只对小说分区跑；打开时立刻在工具栏下出
+  「正在打开《书名》」，并挡掉连点。
+- 测试：`test/drama_detail_cache_test.dart` 7 条（命中、并发合并、过期、失败不缓存、put、invalidate）。
+
+### 3. 同步上游 `ch6vip/novel-sound`（EPUB 结构化块 · #597）
+我们与上游基线对齐在 bf5069e 之前，本次套进 3 个提交：
+- bf5069e preformatted code blocks（`<pre>` 保留缩进/空行，等宽渲染）
+- 3e67799 tables as scrollable grids（表格不再被压成一行文字）
+- 72872ac structured block parsing & search（块解析 + `reader_full_search`）
+搬入：`chapter_text_formatter.dart`、`imported_book_store.dart`、`chapter_content_blocks.dart`、
+新增 `reader_full_search.dart` / `reader_structured_blocks.dart` / `test/fixtures/structured_blocks.epub`。
+本工程自写接线（上游那份混进了 AI 阅读与选择高亮接缝，本工程没有那两个模块）：
+- `ReaderContentBlock` 增加 `code` / `table` 与 `isCode` / `isTable` / `isProse`
+- 生成循环统一走 `ChapterBlock.readerText`（偏移/朗读/搜索坐标不乱）
+- 代码块：等宽字体 + 浅底色（`spec.blockBackground`），测量与渲染的内边距对齐
+- 表格：`ReaderTableBlock` 双向滚动；分页模式独占一页、块高 = 页高
+- 分页视图：`isProse` 才挂选中标记层，代码块整块当文本画，表格走 `ReaderBlockContent`
+验证：上游 5 条结构化块测试全过（1 条「表格内搜索定位/高亮」skip：需先接全文搜索面板 UI），
+`chapter_text_formatter_test` 12 条、`chapter_content_test` + `imported_book_store_test` 45 条全过。
+未同步（见 `上游同步对照-2026.12.56.md`）：自动朗读移植、设置页重组、章节查找快捷键、
+夸克网盘 400 刷新令牌、Hive 键损坏启动恢复、漫画跨章续读。
+
+### 4. 验证与遗留
+- `flutter analyze lib`：0 error / 0 warning（391 条 info 为既有 material 弃用提示）。
+- 既存失败：`reader_page_test` 4 条与 `reader_experience_test` 1 条（MaterialLocalizations /
+  extras 解析），已用 stash 对照改动前基线，结果一致，不是本轮引入。
+- 真机未验：检测页对 200+ 站的耗时（全量四步会串行跑网络）、EPUB 表格在真机上的横向滑动手感。
+
 
 ## 2026.12.41（鉴黄师一播就失败：过盾通道在真机上根本是空的 + 书架换站播）
 

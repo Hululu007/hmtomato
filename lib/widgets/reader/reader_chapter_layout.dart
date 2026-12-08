@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../services/chapter_text_formatter.dart';
@@ -11,6 +12,8 @@ import 'reader_illustration.dart';
 import '../../models/chapter_ideas.dart';
 import 'reader_text_selection.dart';
 import 'reader_theme.dart';
+
+part 'reader_structured_blocks.dart';
 
 /// Layout inputs exclude brightness and page mode, which do not change text.
 @immutable
@@ -24,12 +27,18 @@ class ReaderLayoutSpec {
   final double verticalPadding;
   final double paragraphSpacing;
 
+  /// 当前是分页还是滚动：表格的分页高度、分页时是否独占一页都看它。
+  final ReaderPageMode pageMode;
+
+  bool get paged => pageMode == ReaderPageMode.paged;
+
   ReaderLayoutSpec({
     required this.viewport,
     required this.textScaler,
     required ReaderPreferences preferences,
     required String? fontFamily,
-  }) : horizontalPadding = preferences.horizontalPadding,
+  }) : pageMode = preferences.pageMode,
+       horizontalPadding = preferences.horizontalPadding,
        verticalPadding = preferences.verticalPadding,
        paragraphSpacing = preferences.paragraphSpacing,
        titleAlign = preferences.titleAlignment == ReaderTitleAlignment.center
@@ -55,6 +64,11 @@ class ReaderLayoutSpec {
          letterSpacing: 0,
          textBaseline: TextBaseline.alphabetic,
        );
+
+  /// 代码块与表头的浅底色：正文色的 5%，在深浅主题里都能自动贴合，
+  /// 不额外引一套配色（上游 spec.blockBackground 同口径）。
+  Color get blockBackground =>
+      (bodyStyle.color ?? const Color(0xFF222222)).withValues(alpha: 0.05);
 
   double get width => math.max(1, viewport.width - horizontalPadding * 2);
   double get pagePadding => math.min(verticalPadding, viewport.height / 4);
@@ -112,6 +126,12 @@ class ReaderContentBlock {
   final List<ReaderTextLine> lines;
   final ChapterImage? illustration;
 
+  /// 预格式代码块（EPUB `<pre>`）：等宽字体、原样保留缩进与换行。
+  final ChapterCodeBlock? code;
+
+  /// 表格（EPUB `<table>`）：按行高估出块高，渲染成可横向滚动的网格。
+  final ChapterTableBlock? table;
+
   /// Upstream paragraph id, when the source carried one. Paragraph-comment
   /// bubbles are keyed by this, not by the block's ordinal position.
   ///
@@ -158,6 +178,8 @@ class ReaderContentBlock {
     required this.align,
     required this.lines,
     this.illustration,
+    this.code,
+    this.table,
     this.paraIndex,
     this.textId,
     this.startMs,
@@ -170,6 +192,11 @@ class ReaderContentBlock {
   int get end => start + text.length;
   bool get isTitle => index == 0;
   bool get isImage => illustration != null;
+  bool get isCode => code != null;
+  bool get isTable => table != null;
+
+  /// 正文段落：可被选中、划线、长按。图片/代码块/表格都不参与。
+  bool get isProse => !isImage && !isCode && !isTable;
   bool get hasBubble => bubbleCount != null;
 }
 
@@ -402,14 +429,12 @@ class ReaderChapterLayout {
     var legacyCursor = 0;
     var top = 0.0;
     for (final element in [ChapterParagraph(title), ...body.blocks]) {
-      final sourceText = element is ChapterParagraph ? element.text : '\uFFFC';
+      final sourceText = element.readerText;
       final originalIndex = sourceIndices[element];
       final transformed = originalIndex == null
           ? element
           : replacement?.content.blocks[originalIndex] ?? element;
-      final text = transformed is ChapterParagraph
-          ? transformed.text
-          : '\uFFFC';
+      final text = transformed.readerText;
       sourceBlocks.add(
         _SourceBlock(
           sourceOffset,
@@ -461,6 +486,24 @@ class ReaderChapterLayout {
           textId != null && underlinedParagraphs.contains(textId);
       final block = element is ChapterImage
           ? _measureImage(
+              element,
+              index: blockIndex,
+              start: offset,
+              legacyStart: legacyStart,
+              top: top,
+              spec: spec,
+            )
+          : element is ChapterTableBlock
+          ? _measureTable(
+              element,
+              index: blockIndex,
+              start: offset,
+              legacyStart: legacyStart,
+              top: top,
+              spec: spec,
+            )
+          : element is ChapterCodeBlock
+          ? _measureCode(
               element,
               index: blockIndex,
               start: offset,
@@ -1041,6 +1084,22 @@ class ReaderChapterLayout {
 
     for (final block in blocks) {
       if (block.lines.isEmpty) continue;
+      // 表格独占一页：表格自己内部双向滚动，跟正文挤在同一页会把正文压成
+      // 一条缝、表格也被切半。分页模式下先收掉当前页，再单独给它一页。
+      if (block.isTable) {
+        finishPage();
+        fragments = [
+          ReaderPageFragment(
+            block: block,
+            firstLine: 0,
+            lastLine: block.lines.length - 1,
+            top: 0,
+          ),
+        ];
+        used = block.height;
+        finishPage();
+        continue;
+      }
       for (var i = 0; i < block.lines.length; i++) {
         final line = block.lines[i];
         if (fragments.isNotEmpty &&
@@ -1132,6 +1191,23 @@ class ReaderBlockContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (block.table case final table?) {
+      return ReaderTableBlock(
+        key: ValueKey('reader-table-${block.index}'),
+        table: table,
+        spec: spec,
+      );
+    }
+    if (block.isCode) {
+      return ColoredBox(
+        key: ValueKey('reader-code-${block.index}'),
+        color: spec.blockBackground,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: ReaderBlockText(block: block, spec: spec),
+        ),
+      );
+    }
     final image = block.illustration;
     if (image != null) {
       return ReaderIllustration(
