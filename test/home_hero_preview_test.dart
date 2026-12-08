@@ -1,4 +1,3 @@
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,7 +62,7 @@ void main() {
       final mixed = moyiHeroMixedItems(
         drama: [item('d1'), item('d2'), item('b', kind: 'book')],
         film: [item('f1'), item('d1')],
-        random: Random(42),
+        now: DateTime(2026, 12, 9, 1, 30),
       );
       expect(mixed.map((e) => e.id).toSet(), {'d1', 'd2', 'f1'});
       expect(mixed.every((e) => isVideoKind(e.kind)), isTrue);

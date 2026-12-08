@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../../services/native_player.dart';
 import '../../services/preview_player_budget.dart';
 import '../film_strip/film_strip_preview.dart'
     show FilmStripSource, kFilmStripResolveTimeout;
+import '../film_strip/hourly_rotation.dart';
 import 'home_media_card.dart';
 import 'home_moyi_style.dart';
 
@@ -32,12 +32,13 @@ List<MediaItem> moyiCarouselItems(List<MediaItem> items, {int max = 6}) {
   return picked.take(max).toList();
 }
 
-/// 首页轮播数据源：短剧区 + 影视区混合、随机洗牌（每次进首页一轮）。
-/// 只视频、按标题去重、封面优先，洗牌后取 [max] 张。
+/// 首页轮播数据源：短剧区 + 影视区混合、每小时轮换一批
+/// （2026-12-09 用户令，与演员库/影视区胶卷带同口径）。
+/// 只视频、按标题去重、封面优先，小时取样后取 [max] 张。
 List<MediaItem> moyiHeroMixedItems({
   required List<MediaItem> drama,
   required List<MediaItem> film,
-  Random? random,
+  DateTime? now,
   int max = 6,
 }) {
   final seen = <String>{};
@@ -47,8 +48,8 @@ List<MediaItem> moyiHeroMixedItems({
     if (!seen.add(item.title.trim())) continue;
     merged.add(item);
   }
-  merged.shuffle(random ?? Random());
-  return moyiCarouselItems(merged, max: max);
+  final sampled = hourlySample(merged, merged.length, now: now, salt: 'hero');
+  return moyiCarouselItems(sampled, max: max);
 }
 
 /// hero 预览状态机（纯逻辑口径，widget 按此驱动）：
