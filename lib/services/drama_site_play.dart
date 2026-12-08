@@ -42,7 +42,9 @@ import 'media_history_store.dart';
 import 'nonvideo_play.dart';
 import 'shelf_store.dart';
 import 'source_registry.dart';
+
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+
 import 'token_signer.dart';
 
 /// 外站剧集的详情与播放入口：只用原始站点的详情页与播放页。
@@ -540,6 +542,8 @@ Future<void> openDramaSitePlayback(
   SeriesDetail? initialDetail,
   PlayUrlKind? preferKind,
   bool resumeFromHistory = false,
+  bool openFullScreen = false,
+  bool popOnFullscreenExit = false,
 }) {
   // 自建源按登记表里的 id 原样用（用户自己起的 id 可能跟内置站只差
   // 一个字母，不能被归一改写成内置站）；只有登记表里已经没有的 id 才
@@ -558,6 +562,8 @@ Future<void> openDramaSitePlayback(
     initialDetail: initialDetail,
     preferKind: preferKind,
     resumeFromHistory: resumeFromHistory,
+    openFullScreen: openFullScreen,
+    popOnFullscreenExit: popOnFullscreenExit,
   );
 }
 
@@ -572,6 +578,8 @@ Future<void> _openDramaSitePlayback(
   SeriesDetail? initialDetail,
   PlayUrlKind? preferKind,
   bool resumeFromHistory = false,
+  bool openFullScreen = false,
+  bool popOnFullscreenExit = false,
 }) async {
   // 影视区看片扣费：只对影视区成人站收（短剧站一律不扣，判据与影视区共用
   // 同一份短剧判据）。扣费点在进详情页，每部 20 元宝、不分档；
@@ -699,9 +707,8 @@ Future<void> _openDramaSitePlayback(
   if (resolvedEpisodes.isEmpty) {
     // 静默返回 = 用户点了没反应，看着像「书架打不开」。明说一句。
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('这本从站点拉回来是空目录，换一个源再试')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这本从站点拉回来是空目录，换一个源再试')));
     }
     return;
   }
@@ -770,9 +777,8 @@ Future<void> _openDramaSitePlayback(
     unawaited(
       ShelfStore.instance.add(item).then((_) {
         if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('已加入书架')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('已加入书架')));
         }
       }),
     );
@@ -842,9 +848,8 @@ Future<void> _openDramaSitePlayback(
       (predictedKind == null || predictedKind == PlayUrlKind.video);
   if (wantResume) {
     try {
-      final savedHistory = await PlayerHistory(
-        LibraryStore.instance,
-      ).load(seriesId);
+      final savedHistory = await PlayerHistory(LibraryStore.instance)
+          .load(seriesId);
       final entry = PlaybackResume.shelfEntry(
         saved: savedHistory,
         episodes: chapters,
@@ -899,9 +904,8 @@ Future<void> _openDramaSitePlayback(
       final engineBookId = 'engine:$siteId:$seriesId';
       var readerStart = safeIndex;
       try {
-        final saved = await ReaderHistory(
-          LibraryStore.instance,
-        ).load(engineBookId);
+        final saved = await ReaderHistory(LibraryStore.instance)
+            .load(engineBookId);
         final chapterId = saved?['chapterId']?.toString();
         final episode = num.tryParse(saved?['episode']?.toString() ?? '');
         var historyIndex = chapterId == null
@@ -950,9 +954,8 @@ Future<void> _openDramaSitePlayback(
         ),
       );
       try {
-        final saved = await ReaderHistory(
-          LibraryStore.instance,
-        ).load(engineBookId);
+        final saved = await ReaderHistory(LibraryStore.instance)
+            .load(engineBookId);
         final chapterId = saved?['chapterId']?.toString();
         final episode = num.tryParse(saved?['episode']?.toString() ?? '');
         var historyIndex = chapterId == null
@@ -1072,6 +1075,12 @@ Future<void> _openDramaSitePlayback(
             startIndex: resumeIndex,
             // 起播点直接进内核（prepare 前应用）：不先播一下再 seek。
             startPosition: resumePosition,
+            // 内嵌全屏交接（详情页全屏钮/转横屏）：进页即横屏全屏、
+            // 退出全屏退页回内嵌续播。此前这条链不带标记，整页以
+            // 竖屏浏览态打开，用户点了「全屏」却进不了横屏全屏，
+            // 内嵌播放器又已销毁，观感就是切横屏暂停+无法全屏。
+            openFullScreen: openFullScreen,
+            popOnFullscreenExit: popOnFullscreenExit,
             shortSeries: true,
             forceKernel: forcedKernel,
             onAddToShelf: () => addToShelf(kind: shelfKind('video')),
@@ -1556,6 +1565,22 @@ Future<void> _openDramaSiteItem(
           startIndex: index,
           initialDetail: detail,
         ),
+        // 内嵌全屏交接与选集播放分开：全屏要进页即横屏、按内嵌
+        // 销毁时落盘的历史进度续播、退出全屏退页回详情内嵌面。
+        onFullscreenSelection: (index, episodes, detail) =>
+            openDramaSitePlayback(
+              context,
+              siteId: siteId,
+              seriesId: item.id,
+              title: item.title,
+              cover: item.cover,
+              episodes: episodes,
+              startIndex: index,
+              initialDetail: detail,
+              resumeFromHistory: true,
+              openFullScreen: true,
+              popOnFullscreenExit: true,
+            ),
       ),
     ),
   );
@@ -1669,9 +1694,8 @@ Future<bool> openOrphanedVideoShelfItem(
   if (!looksLikeSiteItem && title.isEmpty) {
     // 认不出来源、也没有标题可搜：明说，别静默什么都不发生。
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('这条收藏缺来源站信息，回影视区重新收藏')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这条收藏缺来源站信息，回影视区重新收藏')));
     }
     return true;
   }

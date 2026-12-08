@@ -83,7 +83,7 @@ void main() {
   });
 
   testWidgets(
-    'an unknown size leaves the orientation alone, and a late size changes nothing',
+    'manual fullscreen with unknown size rotates once the size arrives',
     (tester) async {
       final orientations = _OrientationLog()..install(tester);
       // Starts unknown, exactly like a player created for the next episode.
@@ -96,12 +96,17 @@ void main() {
       // 尺寸未知时不发方向请求：沿用当前方向，连播切集不会突然翻一下（#59）。
       expect(orientations.requests, isEmpty);
 
-      // 尺寸到达后也不会补发：全屏形态已经定了，中途转向等于闪一下。
+      // 尺寸到达后补发方向：手动点全屏是明确意图，扣下永不补发
+      // 就是真机「点了全屏无法横屏」。连播切集不走手动切换，
+      // 不置位 pending，不受影响。
       player.width = 1920;
       player.height = 1080;
       await tester.pumpWidget(_app(player));
       await tester.pumpAndSettle();
-      expect(orientations.requests, isEmpty);
+      expect(orientations.last, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await player.dispose();
@@ -431,6 +436,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(orientations.last, isEmpty);
+    await player.dispose();
+  });
+
+  testWidgets('rotation lifecycle transient does not pause playback', (
+    tester,
+  ) async {
+    // 卓易通容器转屏送 inactive→hidden→resumed 瞬态：hidden 立刻
+    // 暂停就是「切换横屏会暂停」。宽限内回前台不暂停；真退后台
+    // 宽限到点照常暂停。
+    final player = FakeNativePlayer(width: 1920, height: 1080)
+      ..isPlaying = true
+      ..playbackRequested = true;
+    await tester.pumpWidget(_app(player));
+    await tester.pumpAndSettle();
+    player.calls.clear();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(milliseconds: 200));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(player.calls, isNot(contains('pause')));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 1));
+    expect(player.calls, contains('pause'));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpWidget(const SizedBox.shrink());
     await player.dispose();
   });
 }
