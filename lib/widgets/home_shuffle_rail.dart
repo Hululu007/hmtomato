@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,7 @@ class HomeShuffleFilmRail extends StatefulWidget {
     this.onOpen,
     this.loader,
     this.limit = 12,
+    this.loadTimeout = const Duration(seconds: 12),
   });
 
   final void Function(MediaItem item)? onOpen;
@@ -36,40 +38,75 @@ class HomeShuffleFilmRail extends StatefulWidget {
 
   final int limit;
 
+  /// 整轨加载上限：超时不再转圈，走缓存/重试兜底（2026-12-09 真机
+  /// 随机推荐无限转圈定根：各站取数无超时、Future.wait 等最慢一站，
+  /// 冷启 clientFor 还能等站点库装载 120 秒，JS 站单次 eval 上限 40 秒
+  /// 且分类+列表串行，12.70 猫源整包加载后更慢）。
+  final Duration loadTimeout;
+
+  /// 上次成功取到的条目（进程内缓存）：重进首页先出缓存再后台刷新。
+  static var cache = const <MediaItem>[];
+
+  @visibleForTesting
+  static void clearCacheForTest() => cache = const [];
+
   @override
   State<HomeShuffleFilmRail> createState() => _HomeShuffleFilmRailState();
 }
 
 class _HomeShuffleFilmRailState extends State<HomeShuffleFilmRail> {
   var _loading = true;
+  var _failed = false;
   var _items = const <MediaItem>[];
 
   @override
   void initState() {
     super.initState();
+    if (HomeShuffleFilmRail.cache.isNotEmpty) {
+      _items = HomeShuffleFilmRail.cache;
+      _loading = false;
+    }
     _load();
   }
 
   Future<void> _load() async {
+    if (_items.isEmpty) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
-      final items = widget.loader != null
-          ? await widget.loader!()
-          : await loadShuffleFilmItems(limit: widget.limit);
+      final items = await (widget.loader != null
+              ? widget.loader!()
+              : loadShuffleFilmItems(limit: widget.limit))
+          .timeout(widget.loadTimeout);
       if (!mounted) return;
       setState(() {
-        _items = items;
         _loading = false;
+        if (items.isNotEmpty) {
+          _items = items;
+          HomeShuffleFilmRail.cache = items;
+          _failed = false;
+        } else if (_items.isEmpty) {
+          // 真空（无候选站/全站无内容）：整块隐藏，不留空标题。
+          _failed = false;
+        }
       });
     } catch (_) {
+      // 超时/异常：有缓存继续显示缓存；没缓存出重试行，不无限转圈。
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _failed = _items.isEmpty;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     // 没有内容就整块不占位：没有成人站 / 没解锁的用户不该看到一条空标题。
-    if (!_loading && _items.isEmpty) {
+    if (!_loading && _items.isEmpty && !_failed) {
       // slivers 里只能放 sliver：空态用 SliverToBoxAdapter 包一层。
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
@@ -84,7 +121,26 @@ class _HomeShuffleFilmRailState extends State<HomeShuffleFilmRail> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const HomeSectionHeader(title: '随机推荐'),
-          if (_loading)
+          if (_failed && _items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '暂时没取到推荐',
+                      style: TextStyle(fontSize: 13, color: Colors.white70),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('home-shuffle-retry'),
+                    onPressed: _load,
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            )
+          else if (_loading)
             SizedBox(
               height: railHeight,
               child: const Center(
@@ -166,9 +222,17 @@ Future<List<MediaItem>> loadShuffleFilmItems({
   Random? random,
   int limit = 12,
   int extraStations = 3,
+  Duration stationTimeout = const Duration(seconds: 8),
+  Duration overallTimeout = const Duration(seconds: 10),
 }) async {
   final rng = random ?? Random();
-  await SourceRegistry.instance.load();
+  try {
+    await SourceRegistry.instance.load().timeout(
+      const Duration(seconds: 8),
+    );
+  } catch (_) {
+    // 登记表装载慢就用已装载部分继续，不把整轨拖死。
+  }
   final registry = SourceRegistry.instance;
   final candidates = [
     for (final entry in registry.custom)
@@ -217,7 +281,19 @@ Future<List<MediaItem>> loadShuffleFilmItems({
     }
   }
 
-  final batches = await Future.wait(picked.map(fetchOne));
+  // 每站 8 秒封顶、整批 10 秒封顶：慢站/挂站直接弃，先到的先用，
+  // 不再等最慢一站把整轨拖成无限转圈。
+  final batches = <List<MediaItem>>[];
+  try {
+    await Future.wait([
+      for (final entry in picked)
+        fetchOne(entry)
+            .timeout(stationTimeout, onTimeout: () => const <MediaItem>[])
+            .then(batches.add),
+    ]).timeout(overallTimeout);
+  } on TimeoutException {
+    // 用已到批次继续混排。
+  }
   final items = [for (final batch in batches) ...batch];
   if (items.isEmpty) return const [];
   items.shuffle(rng);

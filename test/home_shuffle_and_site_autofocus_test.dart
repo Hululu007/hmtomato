@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,6 +26,7 @@ void main() {
   );
 
   group('首页随机推荐轨道', () {
+    setUp(HomeShuffleFilmRail.clearCacheForTest);
     testWidgets('有数据时按条出卡，点卡回调同一条', (tester) async {
       final opened = <String>[];
       await tester.pumpWidget(
@@ -62,6 +65,82 @@ void main() {
       );
       await tester.pump();
       expect(find.text('随机推荐'), findsNothing);
+    });
+
+    testWidgets('加载超时不出无限转圈，出重试且重试能出内容', (tester) async {
+      HomeShuffleFilmRail.clearCacheForTest();
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                HomeShuffleFilmRail(
+                  loadTimeout: const Duration(seconds: 5),
+                  loader: () {
+                    calls++;
+                    // 第一次永不返回（挂站），重试后正常返回。
+                    return calls == 1
+                        ? Completer<List<MediaItem>>().future
+                        : Future.value([item('9', '重试片')]);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byKey(const ValueKey('home-shuffle-retry')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('home-shuffle-retry')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('home-shuffle-9')), findsOneWidget);
+      HomeShuffleFilmRail.clearCacheForTest();
+    });
+
+    testWidgets('有缓存时先出缓存不转圈，刷新失败也保留缓存', (tester) async {
+      HomeShuffleFilmRail.clearCacheForTest();
+      // 先成功一次灌缓存。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                HomeShuffleFilmRail(loader: () async => [item('7', '缓存片')]),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('home-shuffle-7')), findsOneWidget);
+      // 重进：loader 挂死也应立即显示缓存、无转圈。
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                HomeShuffleFilmRail(
+                  key: const ValueKey('second'),
+                  loadTimeout: const Duration(seconds: 5),
+                  loader: () => Completer<List<MediaItem>>().future,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('home-shuffle-7')), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byKey(const ValueKey('home-shuffle-7')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-shuffle-retry')), findsNothing);
+      HomeShuffleFilmRail.clearCacheForTest();
     });
   });
 
