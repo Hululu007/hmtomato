@@ -1495,7 +1495,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     try {
       if (widget.tmdbDetailLoader == null) {
         final config = await TmdbConfig.load();
-        if (!config.configured && mounted) {
+        if (!config.available && mounted) {
           setState(() => _tmdbKeyMissing = true);
         }
       }

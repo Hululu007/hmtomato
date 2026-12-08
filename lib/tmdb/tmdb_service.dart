@@ -114,7 +114,23 @@ class TmdbService {
     // 或出错时回落到不要 key 的公开源；没填 key 时直接走不要 key
     // 的源，绝不静默跳过。只有 key 无效时不回落、直接抛错。
     TmdbMetadata? meta;
-    if (effectiveConfig.configured) {
+    // 免填顺序（2026-12-08 定版）：Worker（可选）→ 用户自填 key
+    // （优先覆盖，key 无效直接抛让用户修设置）→ 内置默认 key 池
+    // 轮换（一枚失效/限流自动切下一枚，全池无果再降级）→ 无 key 源。
+    if (effectiveConfig.workerConfigured) {
+      try {
+        meta = await _fetchTmdb(
+          effectiveConfig.forWorker(),
+          query,
+          title: title,
+          year: year,
+          typeHint: typeHint,
+        );
+      } catch (_) {
+        meta = null;
+      }
+    }
+    if (meta == null && effectiveConfig.configured) {
       try {
         meta = await _fetchTmdb(
           effectiveConfig,
@@ -124,10 +140,28 @@ class TmdbService {
           typeHint: typeHint,
         );
       } catch (e) {
-        // key 无效直接抛（配置错误要让用户知道）；其它 TMDB 故障
-        // （超时/断网/限流/脏数据）一律回落到无 key 源。
         if (e is TmdbConnectionException && e.invalidKey) rethrow;
         meta = null;
+      }
+    }
+    if (meta == null) {
+      for (final builtinKey in TmdbConfig.builtinApiKeys) {
+        if (builtinKey.trim().isEmpty ||
+            builtinKey.trim() == effectiveConfig.apiKey.trim()) {
+          continue;
+        }
+        try {
+          meta = await _fetchTmdb(
+            effectiveConfig.copyWith(apiKey: builtinKey),
+            query,
+            title: title,
+            year: year,
+            typeHint: typeHint,
+          );
+        } catch (_) {
+          meta = null;
+        }
+        if (meta != null) break;
       }
     }
     meta ??= await _fetchKeyless(query, year: year, typeHint: typeHint);
@@ -148,7 +182,10 @@ class TmdbService {
     String? year,
     String? typeHint,
   }) async {
-    final search = await _getJson(effectiveConfig.searchMultiUri(query));
+    final search = await _getJson(
+      effectiveConfig.searchMultiUri(query),
+      headers: effectiveConfig.authHeaders,
+    );
     final results = search['results'] as List<dynamic>? ?? const <dynamic>[];
     final best = _pickBest(
       results,
@@ -160,6 +197,7 @@ class TmdbService {
     var meta = best;
     final detail = await _getJson(
       effectiveConfig.detailUri(meta.mediaType, meta.tmdbId),
+      headers: effectiveConfig.authHeaders,
     );
     meta = meta.withDetail(detail);
     if (meta.isTv) {
@@ -168,6 +206,7 @@ class TmdbService {
         try {
           final seasonJson = await _getJson(
             effectiveConfig.seasonUri(meta.tmdbId, season),
+            headers: effectiveConfig.authHeaders,
           );
           final episodes =
               seasonJson['episodes'] as List<dynamic>? ?? const <dynamic>[];
@@ -395,10 +434,23 @@ class TmdbService {
   }
 
   Future<bool> testConnection(TmdbConfig config) async {
-    if (!config.configured) {
+    if (config.workerConfigured) {
+      await _getJson(config.forWorker().configurationUri());
+      return true;
+    }
+    final key = config.configured
+        ? config.apiKey
+        : (TmdbConfig.builtinApiKeys.isNotEmpty
+              ? TmdbConfig.builtinApiKeys.first
+              : '');
+    if (key.trim().isEmpty) {
       throw const TmdbConnectionException('请先填写 API Key');
     }
-    await _getJson(config.configurationUri());
+    final effective = config.copyWith(apiKey: key);
+    await _getJson(
+      effective.configurationUri(),
+      headers: effective.authHeaders,
+    );
     return true;
   }
 
@@ -456,10 +508,15 @@ class TmdbService {
     return cleaned;
   }
 
-  Future<Map<String, dynamic>> _getJson(Uri uri) async {
+  Future<Map<String, dynamic>> _getJson(
+    Uri uri, {
+    Map<String, String> headers = const {},
+  }) async {
     http.Response response;
     try {
-      response = await _client.get(uri).timeout(requestTimeout);
+      response = await _client
+          .get(uri, headers: headers.isEmpty ? null : headers)
+          .timeout(requestTimeout);
     } on TimeoutException {
       throw const TmdbConnectionException('TMDB 连接超时，请检查网络');
     } on SocketException {

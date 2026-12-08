@@ -51,8 +51,9 @@ typedef TmdbDetailMetadataLoader = Future<TmdbMetadata?> Function({
 });
 
 /// 详情页专用入口：复用网盘刮削的 [TmdbService] 客户端与本地缓存，
-/// 但收紧触发条件——成人/番号内容不查、没配 key 不查、任何失败都
-/// 回 null 让详情页按站内资料照常显示。key 只从既有设置读取。
+/// 但收紧触发条件——成人/番号内容不查、任何失败都回 null 让详情页
+/// 按站内资料照常显示。免填定版（2026-12-08）：内置默认 key 池
+/// 兜底，用户自填 key 优先，Worker 可选。
 class TmdbDetailFillService {
   TmdbDetailFillService({
     TmdbDetailConfigLoader? configLoader,
@@ -86,7 +87,7 @@ class TmdbDetailFillService {
     }
     try {
       final config = await _configLoader();
-      if (!config.configured) return null;
+      if (!config.available) return null;
       final metadata = await _metadataLoader(
         title: cleanTitle,
         year: normalizeTmdbDetailYear(year),

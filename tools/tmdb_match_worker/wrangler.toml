@@ -1,0 +1,7 @@
+name = "hmfq-tmdb-match"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# TMDB key 不写在这里：部署后用 `wrangler secret put TMDB_API_KEY` 注入。
+# 可选 KV 缓存未启用，默认走 Cache API（caches.default），够用再加。

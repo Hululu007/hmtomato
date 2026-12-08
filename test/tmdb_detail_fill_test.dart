@@ -128,7 +128,7 @@ void main() {
     await ShelfStore.instance.clear();
   });
 
-  test('无 key 不刮削，成人内容不刮削，失败降级为 null', () async {
+  test('无用户 key 走内置池刮削，成人内容不刮削，失败降级为 null', () async {
     var metadataCalls = 0;
     final noKey = TmdbDetailFillService(
       configLoader: () async => const TmdbConfig(),
@@ -138,8 +138,11 @@ void main() {
             return null;
           },
     );
+    // 2026-12-08 免填定版：无用户 key 也走内置默认池发起刮削，
+    // loader 无果时降级 null。
     expect(await noKey.load(title: '此刻的生活', episodeCount: 2), isNull);
-    expect(metadataCalls, 0);
+    expect(metadataCalls, 1);
+    metadataCalls = 0;
 
     final adult = TmdbDetailFillService(
       configLoader: () async => const TmdbConfig(apiKey: 'test-key'),
