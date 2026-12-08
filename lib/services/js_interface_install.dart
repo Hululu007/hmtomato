@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'js_catvod_runtime.dart';
 import 'js_spider_package.dart';
 import 'source_registry.dart';
 
@@ -141,7 +142,20 @@ Future<JsInterfaceInstallResult> installJsInterfaceSource({
 
   final notes = List<String>.of(warnings);
   final analyzed = analyzeJsSpider(source);
-  final sites = analyzed.sites;
+  var sites = analyzed.sites;
+  // 路由型接口导入时整包真加载枚举一遍对账静态抽取：打包形态
+  // （Fastify 整包、module.exports 挂站）静态正则可能漏站/错名，
+  // 真枚举为准。枚举失败不挡导入（静态站单照登记），但把诊断
+  // 写进 warnings，不静默——点站时还会再报同一错误。
+  if (analyzed.form == JsSpiderForm.catvodServer) {
+    try {
+      final enumerated = await enumerateCatVodSites(script: source);
+      final runtimeSites = JsSpiderSite.listFromJson(enumerated);
+      if (runtimeSites.isNotEmpty) sites = runtimeSites;
+    } catch (error) {
+      notes.add('接口整包加载枚举失败（先按静态站单登记）：$error');
+    }
+  }
   final summaryBits = <String>[
     analyzed.formLabel,
     if (sites.length > 1) '${sites.length} 个站',

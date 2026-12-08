@@ -9,6 +9,7 @@ import 'jar_bridge.dart';
 import 'js_bridge.dart';
 import 'js_catvod_runtime.dart';
 import 'js_spider_package.dart';
+import 'js_xptv_runtime.dart';
 import 'py_bridge.dart';
 import 'shell_proxy_url.dart';
 
@@ -385,6 +386,51 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   bool get _serverForm => form == JsSpiderForm.catvodServer;
 
+  bool get _xptvForm => form == JsSpiderForm.xptv;
+
+  // ---- XPTV 单站蜘蛛映射 ----
+  // getConfig.tabs 即分类，tab.ext 须原样回传 getCards：ext 编进
+  // categoryId（base64url JSON），无状态跨页。卡片 ext 同理编进
+  // vod_id 回传 getTracks，track ext 编进 playId 回传 getPlayinfo。
+  static String _xptvEncode(Object? value) =>
+      'xptv:${base64Url.encode(utf8.encode(jsonEncode(value ?? const {})))}';
+
+  static Map<String, dynamic> _xptvDecode(String text) {
+    if (!text.startsWith('xptv:')) return const {};
+    try {
+      final decoded = jsonDecode(
+        utf8.decode(base64Url.decode(text.substring(5))),
+      );
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return const {};
+  }
+
+  Future<Map<String, dynamic>> _xptv(
+    String action, [
+    Map<String, dynamic> ext = const {},
+  ]) => callXptvSpider(script: script, action: action, ext: ext);
+
+  /// getCards/search 的卡片表归一：vod_id 换成 ext 编码（详情回传用），
+  /// 其余字段与 TVBox 列表同名直接走 parseTvboxItems。
+  Map<String, dynamic> _xptvCardsJson(Map<String, dynamic> json) {
+    final rows = _rows(json['list']);
+    return {
+      'list': [
+        for (final row in rows)
+          {
+            ...row,
+            'vod_id': _xptvEncode({
+              'vod_id': _text(row['vod_id']),
+              'vod_name': _text(row['vod_name']),
+              'vod_pic': _text(row['vod_pic']),
+              'ext': row['ext'],
+            }),
+          },
+      ],
+    };
+  }
+
   bool _inited = false;
 
   /// 路由型接口按 TVBox 协议先打一次 `/init`（不少包在里面做鉴权/预热），
@@ -411,6 +457,17 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<List<DramaSiteCategory>> categories() async {
+    if (_xptvForm) {
+      final config = await _xptv('getConfig');
+      final cats = [
+        for (final tab in xptvCategories(config))
+          if (_text(tab['name']).isNotEmpty)
+            DramaSiteCategory(_xptvEncode(tab['ext']), _text(tab['name'])),
+      ];
+      return cats.isEmpty
+          ? const [DramaSiteCategory('all', '全部')]
+          : cats;
+    }
     if (_serverForm) {
       await _ensureInit();
       return parseTvboxCategories(await _route('/home', const {}));
@@ -421,6 +478,13 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
+    if (_xptvForm) {
+      final ext = _xptvDecode(categoryId);
+      final json = await _xptv('getCards', {...ext, 'page': page});
+      final items = parseTvboxItems(_xptvCardsJson(json));
+      // XPTV 不回 pagecount：本页有货就允许翻下一页，空页自然停。
+      return DramaSiteCatalogPage(items: items, hasMore: items.isNotEmpty);
+    }
     if (_serverForm) {
       await _ensureInit();
       return parseTvboxCatalog(
@@ -442,13 +506,55 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<DramaSiteDetail> detail(String seriesId) async {
+    if (_xptvForm) {
+      final card = _xptvDecode(seriesId);
+      final ext = card['ext'];
+      final json = await _xptv(
+        'getTracks',
+        ext is Map ? Map<String, dynamic>.from(ext) : const {},
+      );
+      final flags = <String>[];
+      final groups = <String>[];
+      for (final group in _rows(json['list'])) {
+        final tracks = _rows(group['tracks']);
+        if (tracks.isEmpty) continue;
+        flags.add(_text(group['title']).isEmpty ? '播放' : _text(group['title']));
+        groups.add([
+          for (final track in tracks)
+            '${_text(track['name']).isEmpty ? '播放' : _text(track['name'])}\$'
+                '${_xptvEncode({'ext': track['ext'], 'pan': _text(track['pan'])})}',
+        ].join('#'));
+      }
+      if (groups.isEmpty) {
+        throw StateError('XPTV 蜘蛛详情没有线路（getTracks 回空）');
+      }
+      return parseTvboxDetail({
+        'list': [
+          {
+            'vod_id': seriesId,
+            'vod_name': _text(card['vod_name']),
+            'vod_pic': _text(card['vod_pic']),
+            'vod_play_from': flags.join('\$\$\$'),
+            'vod_play_url': groups.join('\$\$\$'),
+          },
+        ],
+      });
+    }
     if (_serverForm) {
       await _ensureInit();
-      return parseTvboxDetail(
-        await _route('/detail', {
-          'id': [seriesId],
-        }),
-      );
+      try {
+        return parseTvboxDetail(
+          await _route('/detail', {
+            'id': [seriesId],
+          }),
+        );
+      } catch (_) {
+        // 打包型猫源（XPTV bundle 的 jable 等）detail 入参认字符串 id，
+        // 数组形态直接抛错：换字符串再试一次，两次都失败抛第二次的诊断。
+        return parseTvboxDetail(
+          await _route('/detail', {'id': seriesId}),
+        );
+      }
     }
     final json = await JsBridge.run(
       script: script,
@@ -460,6 +566,10 @@ class JsSiteContentClient extends DramaSiteContentClient
 
   @override
   Future<List<DramaSiteItem>> search(String query) async {
+    if (_xptvForm) {
+      final json = await _xptv('search', {'text': query, 'page': 1});
+      return parseTvboxItems(_xptvCardsJson(json));
+    }
     if (_serverForm) {
       await _ensureInit();
       return parseTvboxItems(
@@ -482,6 +592,26 @@ class JsSiteContentClient extends DramaSiteContentClient
       throw StateError('选集缺少播放线路信息');
     }
     final playId = parts.sublist(1).join('\u0001');
+    if (_xptvForm) {
+      final track = _xptvDecode(playId);
+      final pan = _text(track['pan']);
+      if (pan.isNotEmpty) {
+        throw StateError('该集是网盘分享链接，不走直链播放：$pan');
+      }
+      final ext = track['ext'];
+      final json = await _xptv(
+        'getPlayinfo',
+        ext is Map ? Map<String, dynamic>.from(ext) : const {},
+      );
+      final urls = json['urls'];
+      final headersRaw = json['headers'];
+      return parseTvboxPlay({
+        'url': urls is List ? urls : _text(urls),
+        'header': headersRaw is List && headersRaw.isNotEmpty
+            ? headersRaw.first
+            : headersRaw,
+      });
+    }
     if (_serverForm) {
       await _ensureInit();
       return parseTvboxPlay(
@@ -501,7 +631,7 @@ class JsSiteContentClient extends DramaSiteContentClient
   Future<LocalProxyResponse?> localProxy(Uri uri) async {
     // 路由型接口的本地代理是 `app.get('/proxy/:a/:b/…')` 那种路径参数
     // 形态，壳这边还没有对应的转接口径：如实回「未实现」，不拿空包糊弄。
-    if (_serverForm) return null;
+    if (_serverForm || _xptvForm) return null;
     Map<String, dynamic> json;
     try {
       json = await JsBridge.run(

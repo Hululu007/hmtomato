@@ -724,8 +724,11 @@ static int get_class_atom(REParseState *s, CharRange *cr,
             if (ret >= 0) {
                 c = ret;
             } else {
-                if (ret == -2 && *p != '\0' && strchr("^$\\.*+?()[]{}|/", *p)) {
-                    /* always valid to escape these characters */
+                if (ret == -2 && *p != '\0' &&
+                    (strchr("^$\\.*+?()[]{}|/", *p) ||
+                     (inclass && *p == '-'))) {
+                    /* always valid to escape these characters;
+                       \- is also valid inside a character class */
                     goto normal_char;
                 } else if (s->is_utf16) {
                 invalid_escape:
