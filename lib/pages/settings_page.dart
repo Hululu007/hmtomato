@@ -17,6 +17,7 @@ import '../services/source_registry.dart';
 import '../services/file_text_picker.dart';
 import '../services/book_open_preferences.dart';
 import '../services/episode_still_preferences.dart';
+import '../services/film_strip_preview_preferences.dart';
 import '../services/library_store.dart';
 import '../services/live_settings.dart';
 import '../services/site_health.dart';
@@ -70,6 +71,7 @@ class SettingsPage extends StatelessWidget {
             _oledModeItem(),
           _backgroundItem(),
           _episodeStillsItem(),
+          _filmStripPreviewItem(),
           if (!isWindowsDesktop)
             SettingsItem(
               icon: LucideIcons.layout_grid,
@@ -720,6 +722,28 @@ class SettingsPage extends StatelessWidget {
     onTap: (context, setState) => unawaited(
       EpisodeStillPreferences.instance.setShowStills(
         !EpisodeStillPreferences.instance.showStills.value,
+      ),
+    ),
+  );
+
+  /// 胶片轮播预览：影视区与演员库分类导航上方胶片带自动滚动 +
+  /// 可见卡静音预览播放（共用一个开关）。关掉变静态海报带。
+  SettingsItem _filmStripPreviewItem() => SettingsItem(
+    icon: LucideIcons.film,
+    title: '胶片轮播预览',
+    subtitle: '影视区与演员库分类导航上方胶片带滚动并静音预览，关掉只显示海报',
+    trailingBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: FilmStripPreviewPreferences.instance.enabled,
+      builder: (context, value, _) => SettingsSwitch(
+        value: value,
+        semanticLabel: '胶片轮播预览',
+        onChanged: (v) =>
+            unawaited(FilmStripPreviewPreferences.instance.set(v)),
+      ),
+    ),
+    onTap: (context, setState) => unawaited(
+      FilmStripPreviewPreferences.instance.set(
+        !FilmStripPreviewPreferences.instance.enabled.value,
       ),
     ),
   );

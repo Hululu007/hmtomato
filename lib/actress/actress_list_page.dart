@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../widgets/film_strip/film_strip_preview.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/xp/xp_whos_crawl_window.dart';
 import 'actress_av_style.dart';
@@ -37,6 +38,7 @@ import 'actress_adapter_store.dart';
 import 'actress_adapter_player.dart';
 import 'actress_adapter_http.dart';
 import 'actress_nvku_page.dart';
+import 'actress_play.dart';
 import 'actress_roster_sources.dart';
 
 /// 女优库浏览页：人物列表 + 搜索/性别筛选/排序 + 同步横幅。
@@ -192,6 +194,12 @@ class _ActressListPageState extends State<ActressListPage> {
   Timer? _searchDebounce;
 
   var _persons = <ActressPerson>[];
+
+  /// 胶片带作品（2026-12-08 用户令）：导入库只读取前几位演员的
+  /// 有封面作品，(作品, 所属演员) 成对，点卡进演员详情页内播。
+  /// 未导入数据库整条隐藏（_noLibraryDb 时不加载、不占位）。
+  var _stripWorks = <(ActressWork, ActressPerson)>[];
+  var _stripLoading = false;
   var _loading = true;
   var _loadingMore = false;
   var _hasMore = true;
@@ -1469,6 +1477,96 @@ class _ActressListPageState extends State<ActressListPage> {
     NvkuEntryCache.clear();
   }
 
+  /// 胶片带数据：名单就绪后只读导入库，取前几位演员的有封面
+  /// 作品（只取分类/标题/封面/播放链接，不写不爬不同步）。
+  /// 加载失败/无作品整条隐藏。
+  void _loadStripWorks() {
+    if (_stripLoading || _stripWorks.isNotEmpty || _persons.isEmpty) return;
+    _stripLoading = true;
+    unawaited(() async {
+      try {
+        final picked = <(ActressWork, ActressPerson)>[];
+        for (final person in _persons.take(12)) {
+          if (picked.length >= 8) break;
+          if (person.localId <= 0) continue;
+          final works = await _db.worksForPerson(
+            person.localId,
+            offset: 0,
+            limit: 4,
+          );
+          for (final work in works) {
+            if (picked.length >= 8) break;
+            if (work.coverUrl.isNotEmpty) picked.add((work, person));
+          }
+        }
+        if (mounted && picked.isNotEmpty) {
+          setState(() => _stripWorks = picked);
+        }
+      } catch (_) {
+        // 胶片带是锦上添花，读失败整条隐藏不报错。
+      } finally {
+        _stripLoading = false;
+      }
+    }());
+  }
+
+  Widget _buildFilmStrip() {
+    if (_stripWorks.isEmpty) {
+      _loadStripWorks();
+      return const SizedBox.shrink();
+    }
+    final byId = {
+      for (final (work, person) in _stripWorks)
+        '${work.personId}:${work.codeKey}:${work.titleKey}': (work, person),
+    };
+    return FilmStripPreview(
+      items: [
+        for (final (work, person) in _stripWorks)
+          FilmStripItem(
+            id: '${work.personId}:${work.codeKey}:${work.titleKey}',
+            title: work.displayTitle,
+            cover: work.coverUrl,
+            badge: work.category.isNotEmpty
+                ? work.category
+                : person.displayName,
+          ),
+      ],
+      resolve: (stripItem) async {
+        final entry = byId[stripItem.id];
+        if (entry == null) return null;
+        final (work, _) = entry;
+        // 预览取流走详情页同一条静默换线链，预算压到预览口径：
+        // 解不出保持海报，不弹错。只读口径不变（探活只读）。
+        final chain = ActressPlayChain(
+          repository: widget.repository,
+          store: widget.store,
+          avId: work.playCode,
+          titleQuery: work.title,
+          resolveTimeout: const Duration(seconds: 4),
+          totalBudget: const Duration(seconds: 8),
+          preferSiteId: work.site.isEmpty ? null : work.site,
+        );
+        final candidate = await chain.nextPlayable(
+          profileEpoch: widget.store.profileEpoch,
+        );
+        if (candidate == null || candidate.detail.episodes.isEmpty) {
+          return null;
+        }
+        final plan = await widget.repository.resolve(
+          candidate.detail.drama,
+          candidate.detail.episodes[candidate.episodeIndex],
+        );
+        return plan.url.isEmpty
+            ? null
+            : FilmStripSource(plan.url, keyHex: plan.decryptionKey);
+      },
+      onTap: (stripItem) {
+        final entry = byId[stripItem.id];
+        if (entry != null) _openPerson(entry.$2);
+      },
+    );
+  }
+
   void _openPerson(ActressPerson person) {
     // 列表页的标签维度已于 2026-11-29 整维撤除，不再往详情
     // 页传 initialTag；详情页自身的标签片与标签筛选照旧。
@@ -1649,6 +1747,10 @@ class _ActressListPageState extends State<ActressListPage> {
             Column(
         children: [
           if (!widget.showTitle) _buildEmbeddedToolbar(colors),
+          // 胶片轮播带（2026-12-08 用户令）：分类/导航行
+          // （_buildSexFilterRow）正上方，与影视区同一组件；
+          // 未导入数据库整条隐藏只给空态引导（下面细条）。
+          if (!_noLibraryDb) _buildFilmStrip(),
           // 2026-11-22 用户令「把演员那一栏所有全部放最顶部」：全部/
           // 女优/男优 + 排序这一排提到最顶，紧跟工具栏；原先它压在
           // 绑定行、库瓦片、搜索框下面，要往下翻才够得着。

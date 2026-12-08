@@ -136,7 +136,12 @@ class PlayerPlaybackInfo {
 
 /// Flutter-side wrapper of the native ExoPlayer host.
 class NativePlayer {
-  NativePlayer({this.audioOnly = false});
+  NativePlayer({this.audioOnly = false, this.preview = false});
+
+  /// 胶片带静音预览播放器：起播不走 [beforePlay] 门禁——预览是
+  /// 无声的，不该把正在听的听书/音频会话暂停掉；也不参与
+  /// 「新播放暂停旧播放」的互斥（并发上限由胶片带自己管，≤3）。
+  final bool preview;
 
   static const _channel = AppMethodChannel('fqapp/native_player');
   static const _events = AppEventChannel('fqapp/native_player/events');
@@ -532,7 +537,7 @@ class NativePlayer {
     final previous = _playWhenReady;
     _updatePlayWhenReady(value);
     try {
-      if (value) {
+      if (value && !preview) {
         await beforePlay?.call(this);
         if (_disposed || generation != _playWhenReadyGeneration) return;
       }
@@ -616,9 +621,7 @@ class NativePlayer {
     if (playerId == null) return null;
     try {
       final reply = await _channel
-          .invokeMapMethod<String, dynamic>('getPlaybackInfo', {
-            'id': playerId,
-          })
+          .invokeMapMethod<String, dynamic>('getPlaybackInfo', {'id': playerId})
           .timeout(_methodTimeout);
       if (reply == null) return null;
       return PlayerPlaybackInfo.fromMap(reply);
