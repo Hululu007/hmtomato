@@ -29,7 +29,7 @@ import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_dialog_shell.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
-const _beige = XpPalette.beige;
+final _beige = XpPalette.beige; // 主题动态色板后非 const
 const _silverFace = Color(0xFFD6D0C4); // xp_dialog 动作行 TextButton 底
 const _darkSheet = Color(0xFF1A0F3C); // moyiSheetFill：深底调用点自带底
 
@@ -255,7 +255,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.createTheme(Brightness.dark),
-          home: const Scaffold(
+          home: Scaffold(
             body: Column(
               children: [
                 XpDialogShell(

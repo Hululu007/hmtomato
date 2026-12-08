@@ -41,6 +41,7 @@ import '../widgets/site_grid_dialog.dart';
 import '../widgets/home/home_cell_blocks.dart';
 import '../widgets/app_update_prompt.dart';
 import '../widgets/film_strip/film_site_strip.dart';
+import '../widgets/film_strip/film_strip_preview.dart';
 import '../widgets/home/home_cell_renderers.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
@@ -216,6 +217,11 @@ class _HomePageState extends ConsumerState<HomePage> {
       Future<List<MediaItem>> drama() async {
         try {
           await SourceRegistry.instance.load();
+          // 站点库未装载完不走 clientFor 的 120 秒冷启等待，
+          // 轮播先用随机影视兜底，下次进首页再补短剧源。
+          if (SourceRegistry.instance.customById(_dramaSiteId) == null) {
+            return const [];
+          }
           final client =
               await SourceRegistry.instance.clientFor(_dramaSiteId);
           if (client == null) return const [];
@@ -245,7 +251,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       }
 
       final results = await Future.wait([
-        drama(),
+        drama().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => const <MediaItem>[],
+        ),
         loadShuffleFilmItems(limit: 12),
       ]);
       if (!mounted) return;

@@ -730,15 +730,16 @@ void main() {
       return box.decoration as BoxDecoration;
     }
 
-    // 顶栏写死 dark: true（home_page.dart:571），任何主题下都走
-    // 魔蚁渐变底，color 恒为空——浅色纯色 canvas 的旧断言已过时。
+    // 12.71 顶部分类导航改玻璃拟态：半透明渐变底（alpha<1），
+    // color 恒为空，浅/深主题都走玻璃渐变。
     expect(tabBarDecoration().color, isNull);
-    expect(tabBarDecoration().gradient, moyiPageGradient);
+    final lightGradient = tabBarDecoration().gradient! as LinearGradient;
+    expect(lightGradient.colors.every((c) => c.a < 1), isTrue);
     mode.value = ThemeMode.dark;
     await tester.pumpAndSettle();
-    // 深色下同样是魔蚁渐变底，color 为空、gradient 为 moyiPageGradient。
     expect(tabBarDecoration().color, isNull);
-    expect(tabBarDecoration().gradient, moyiPageGradient);
+    final darkGradient = tabBarDecoration().gradient! as LinearGradient;
+    expect(darkGradient.colors.every((c) => c.a < 1), isTrue);
     expect(tester.takeException(), isNull);
   });
 
