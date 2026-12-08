@@ -146,6 +146,17 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   int _layoutGeneration = 0;
   bool _editing = false;
   bool _importingBook = false;
+
+  /// 正在打开的书名（null = 没有进行中的打开）。
+  ///
+  /// 为什么要有这个：站内条目的打开链要真打一次上游（目录、必要时取第一条
+  /// 流），慢站上要好几秒；这几秒里界面一点反应都没有，用户就会觉得
+  /// 「点了没反应 / 书架卡死」。有了它，点下去立刻在工具栏下出一条细进度
+  /// 条 + 书名，进页面后自己消失。
+  String? _openingTitle;
+
+  /// 同一次打开还没结束：防止连点把同一条链跑两遍（重复请求更慢）。
+  String? _openingItemId;
   final Set<String> _selected = {};
   int _todayMinutes = 0;
   List<_ShelfEntry> _novels = const [];
@@ -448,6 +459,7 @@ class _LibraryPageState extends State<LibraryPage>
                         ),
                 ),
                 if (!_editing) _toolbar(palette),
+                if (!_editing && _openingTitle != null) _openingIndicator(),
                 if (!_editing && _tab == 4 && _filmSources.length > 1)
                   _filmSourceBar(palette),
                 Expanded(

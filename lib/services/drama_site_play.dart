@@ -34,6 +34,7 @@ import 'player_kernel.dart';
 import 'player_preferences.dart';
 import 'reader_history.dart';
 import 'episode_source_cache.dart';
+import 'drama_detail_cache.dart';
 import 'local_media_proxy.dart';
 import 'media_history_store.dart';
 import 'nonvideo_play.dart';
@@ -600,8 +601,18 @@ Future<void> _openDramaSitePlayback(
       entry == null ? fallback : engineShelfKindFor(entry.contentType);
   DramaSiteDetail? cachedDetail;
   Future<DramaSiteDetail> loadSiteDetail() async {
-    cachedDetail ??= await client.detail(seriesId);
-    return cachedDetail!;
+    final ready = cachedDetail;
+    if (ready != null) return ready;
+    // 目录短缓存：同一本书几分钟内被反复点开（退出再进、切源回来）时
+    // 直接复用，不再每次都打一次上游 detail —— 这是「点开反应慢」
+    // 里最常撞上的那一步（小说站一本整章节表就要几秒）。
+    final loaded = await DramaSiteDetailCache.instance.resolve(
+      siteId: siteId,
+      seriesId: seriesId,
+      loader: () => client.detail(seriesId),
+    );
+    cachedDetail = loaded;
+    return loaded;
   }
 
   var resolvedEpisodes = episodes;
@@ -742,21 +753,41 @@ Future<void> _openDramaSitePlayback(
     );
   }
 
-  DramaPlaySource first;
-  PlayUrlKind firstKind;
-  try {
-    final resolvedFirst = await resolveAdapted(chapters[safeIndex]);
-    first = resolvedFirst.source;
-    firstKind = resolvedFirst.kind;
-  } catch (error) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('取流失败：${error is StateError ? error.message : error}'),
-        ),
-      );
+  // 打开形态：优先用**已经知道的信息**判，判得出来就不为「判形态」白取一次流。
+  // 来源优先级：书架分区声明（preferKind）→ 站点登记的内容类型 → 站内分型。
+  // 以前这里无条件先取一次第一集流，只为看它长什么样；对小说/漫画/听书站
+  // 这一步纯属白等（正文和图集本来就在页面里，取出来的「地址」还得再解析），
+  // 真机上就是点一下转好几秒。全判不出来（老条目、未登记站）才真取一次。
+  final registeredTypeForOpen = registeredPlayTypeFor(entry?.contentType);
+  final predictedKind =
+      preferKind ??
+      switch (registeredTypeForOpen) {
+        RegisteredPlayType.novel => PlayUrlKind.novel,
+        RegisteredPlayType.comic => PlayUrlKind.pics,
+        RegisteredPlayType.audio => PlayUrlKind.audio,
+        null => null,
+      } ??
+      (engineReadingKindOf(siteId) == 'audio' ? PlayUrlKind.audio : null);
+
+  DramaPlaySource? first;
+  PlayUrlKind? firstKind;
+  if (predictedKind == null) {
+    try {
+      final resolvedFirst = await resolveAdapted(chapters[safeIndex]);
+      first = resolvedFirst.source;
+      firstKind = resolvedFirst.kind;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '取流失败：${error is StateError ? error.message : error}',
+            ),
+          ),
+        );
+      }
+      return;
     }
-    return;
   }
   if (!context.mounted) return;
   // 听书站的「集」就是音频流：站方给的常是 m3u8 或没有扩展名的直链，
@@ -767,14 +798,13 @@ Future<void> _openDramaSitePlayback(
   // 听书 tab → 听书播放器），站方明确回的是视频流时才让视频说了算。
   // 以前只按第一条集数的地址形态猜，站点把正文/图集藏在 HTML 页后面时
   // 就被判成 video，拿视频内核去播网页 —— 书架里点开黑屏就是这么来的。
-  final declaredKind =
-      preferKind ??
-      (engineReadingKindOf(siteId) == 'audio' ? PlayUrlKind.audio : null);
-  final openKind = resolveShelfOpenKind(
-    preferred: declaredKind,
-    detected: firstKind,
-    firstUrl: first.url,
-  );
+  final openKind =
+      predictedKind ??
+      resolveShelfOpenKind(
+        preferred: null,
+        detected: firstKind!,
+        firstUrl: first?.url ?? '',
+      );
   switch (openKind) {
     case PlayUrlKind.novel:
       final engineBookId = 'engine:$siteId:$seriesId';
@@ -930,7 +960,9 @@ Future<void> _openDramaSitePlayback(
       // 镜像批件③：首集源带 forceMpv（网盘光盘镜像/ISO/VOB）时
       // 强制 MPV 起播；只有真改道（用户所选核不是 MPV）才出声
       // 提示，不许无声换核。普通源恒按用户所选核起播、无回退。
-      final forcedKernel = first.forceMpv ? PlaybackKernel.mpv : null;
+      final forcedKernel = (first?.forceMpv ?? false)
+          ? PlaybackKernel.mpv
+          : null;
       if (forcedKernel != null &&
           effectivePlaybackKernel(PlayerPreferences.kernel.value) !=
               PlaybackKernel.mpv) {

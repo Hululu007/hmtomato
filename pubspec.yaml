@@ -158,6 +158,10 @@ flutter:
     - assets/config/device_pool.example.json
     - assets/filters/
     - assets/plugins/
+    # 源检测风险规则库（101 条，v2026-10-15.1，与原「源检测」工具同版）：
+    # 给已登记源做静态体检（外发/隐私读取/动态执行/混淆等），打分口径
+    # 见 lib/services/source_detect.dart 顶部注释。
+    - assets/detect/
     - assets/onekey_templates.json
     # 统一分类浏览页数据：200 核心视频站的静态分类按名归并
     # （127 站有静态 CATS、1600 去重名；73 站无静态分类，见

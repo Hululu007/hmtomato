@@ -22,6 +22,7 @@ import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'builtin_site_modules_page.dart';
 import 'local_html_viewer_page.dart';
 import 'site_browse_page.dart';
+import 'source_detect_page.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import '../widgets/xp/xp_window_kit.dart';
 
@@ -815,6 +816,36 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                         onTap: _jobService.state.value.running
                             ? null
                             : _startUnifiedImport,
+                      ),
+                    ),
+                    _rowCard(
+                      ListTile(
+                        key: const ValueKey('source-management-detect'),
+                        leading: const Icon(
+                          Icons.health_and_safety_outlined,
+                          color: moyiGold,
+                        ),
+                        title: const Text(
+                          '源检测',
+                          style: TextStyle(color: moyiBodyOnDark),
+                        ),
+                        subtitle: const Text(
+                          '对这里已登记的源做有效性四步检测（结构 / 可达 / 取样 / 播放）'
+                          '与 101 条风险扫描，出可用·部分·失效清单',
+                          style: TextStyle(color: moyiMutedOnDark),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                          color: moyiMutedOnDark,
+                        ),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SourceDetectPage(),
+                            ),
+                          );
+                          await _refresh();
+                        },
                       ),
                     ),
                   ]),

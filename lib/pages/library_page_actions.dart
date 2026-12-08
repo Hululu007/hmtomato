@@ -95,6 +95,34 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     );
   }
 
+  /// 书架页顶部的「正在打开」细提示：点下去立刻出现，打开结束自己消失。
+  Widget _openingIndicator() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(moyiGold),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '正在打开《${_openingTitle ?? ''}》…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 演员库收藏的引用（`local:<vodId>` / `code:<番号>`）；不是演员库条目返回 null。
   ///
   /// 新版本写入时 source 带 `actress:` 前缀；更早的收藏只剩
@@ -116,7 +144,30 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
   }
 
   /// 优先用缓存续读；未命中时保留离线阅读与详情页加载入口。
+  ///
+  /// 外层只负责「打开中」状态与防连点：点下去立刻出一条进度提示，
+  /// 真要做的活（判分区、取目录、跳页）都在 [_openResolved] 里。
   Future<void> _open(MediaItem item, {bool importedResume = false}) async {
+    if (_openingItemId == item.id) return;
+    if (mounted) {
+      setState(() {
+        _openingItemId = item.id;
+        _openingTitle = item.title;
+      });
+    }
+    try {
+      await _openResolved(item, importedResume: importedResume);
+    } finally {
+      _openingItemId = null;
+      _openingTitle = null;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _openResolved(
+    MediaItem item, {
+    bool importedResume = false,
+  }) async {
     // 先定分区：书架分 tab 和这里走哪条详情链用同一份判据，避免「影视
     // 条目被当书打开」这种错位（旧版本存的条目 kind / source 经常残缺）。
     final section = shelfSectionOf(item);
@@ -190,7 +241,11 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       return;
     }
     if (!mounted) return;
-    if (await _openCached(item)) return;
+    // 离线直读只对小说有意义：只有小说有章节缓存。漫画/听书/影视在这里
+    // 会先白探一次网络状态、再空跑一遍缓存查询，纯白等（点开慢的一环）。
+    if (section == ShelfSection.novel) {
+      if (await _openCached(item)) return;
+    }
     if (!mounted) return;
     if (importedResume) {
       await Navigator.push(
