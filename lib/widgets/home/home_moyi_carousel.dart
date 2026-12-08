@@ -1,26 +1,97 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/media_item.dart';
+import '../../services/film_strip_preview_preferences.dart';
+import '../../services/native_player.dart';
+import '../../services/preview_player_budget.dart';
+import '../film_strip/film_strip_preview.dart'
+    show FilmStripSource, kFilmStripResolveTimeout;
 import 'home_media_card.dart';
 import 'home_moyi_style.dart';
 
 /// 魔蚁式大轮播的选片口径（对照魔蚁 neon 首页的 `_featured`）：
 /// 有封面的优先、最多 6 张；一张有封面的都没有时退回前 6 张
 /// （封面由 [StoryCover] 的几何占位兜底，整区不因此消失）。
-List<MediaItem> moyiCarouselItems(
-  List<MediaItem> items, {
-  int max = 6,
-}) {
-  final withCover = [
+List<MediaItem> moyiCarouselItems(List<MediaItem> items, {int max = 6}) {
+  // 只许视频类进轮播（2026-12-09 用户令）：小说/漫画/听书一律不进，
+  // 无视频数据时返回空、轮播整区隐藏，不拿书凑。
+  final videos = [
     for (final item in items)
+      if (isVideoKind(item.kind)) item,
+  ];
+  final withCover = [
+    for (final item in videos)
       if (item.cover.trim().isNotEmpty) item,
   ];
-  final picked = withCover.isEmpty ? items : withCover;
+  final picked = withCover.isEmpty ? videos : withCover;
   return picked.take(max).toList();
 }
+
+/// 首页轮播数据源：短剧区 + 影视区混合、随机洗牌（每次进首页一轮）。
+/// 只视频、按标题去重、封面优先，洗牌后取 [max] 张。
+List<MediaItem> moyiHeroMixedItems({
+  required List<MediaItem> drama,
+  required List<MediaItem> film,
+  Random? random,
+  int max = 6,
+}) {
+  final seen = <String>{};
+  final merged = <MediaItem>[];
+  for (final item in [...drama, ...film]) {
+    if (!isVideoKind(item.kind)) continue;
+    if (!seen.add(item.title.trim())) continue;
+    merged.add(item);
+  }
+  merged.shuffle(random ?? Random());
+  return moyiCarouselItems(merged, max: max);
+}
+
+/// hero 预览状态机（纯逻辑口径，widget 按此驱动）：
+/// idle 海报 → resolving 取流 → playing 静音播 10 秒 → 推进下一张；
+/// resolving/playing 失败或超时 → failed 海报并恢复 5 秒自动翻页。
+enum HeroPreviewPhase { idle, resolving, playing, failed }
+
+/// 预览播满后推进到哪一页（单张时原地回卷重播）。
+int heroPreviewNextPage(int page, int count) =>
+    count <= 1 ? page : (page + 1) % count;
+
+const Duration kHeroPreviewSettle = Duration(milliseconds: 600);
+const Duration kHeroPreviewPlay = Duration(seconds: 10);
+const Duration kHeroAutoAdvance = Duration(seconds: 5);
+
+/// hero 预览播放器抽象（真机走 NativePlayer 预览模式，测试注入假的）。
+abstract interface class HeroPreviewPlayer {
+  int? get textureId;
+  Future<void> create(String url, String keyHex);
+  Future<void> setVolume(double volume);
+  Future<void> play();
+  Future<void> seek(Duration position);
+  Future<void> dispose();
+}
+
+class _NativeHeroPreviewPlayer implements HeroPreviewPlayer {
+  final NativePlayer _player = NativePlayer(preview: true);
+  @override
+  int? get textureId => _player.textureId;
+  @override
+  Future<void> create(String url, String keyHex) => _player.create(url, keyHex);
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+  @override
+  Future<void> play() => _player.play();
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
+typedef HeroPreviewResolver = Future<FilmStripSource?> Function(MediaItem item);
+typedef HeroPreviewPlayerFactory = HeroPreviewPlayer Function();
 
 /// 魔蚁式大轮播：居中大卡、左右露出相邻卡片边缘、圆点指示器，
 /// 卡片底部是标题 + 分类标签彩色圆点 + 粉色「马上看」按钮。
@@ -32,25 +103,56 @@ class MoyiHeroCarousel extends StatefulWidget {
   final List<MediaItem> items;
   final void Function(MediaItem item) onOpen;
 
+  /// 当前项静音预览取流（详情→第一集→playerContent 既有链）；
+  /// null 或返回 null 时保持海报、按 5 秒节奏自动翻页。
+  final HeroPreviewResolver? resolvePreview;
+
+  /// 成人门禁等外部判据：false 时只翻海报不预览。
+  final bool previewAllowed;
+  final HeroPreviewPlayerFactory? playerFactory;
+
   const MoyiHeroCarousel({
     super.key,
     required this.items,
     required this.onOpen,
+    this.resolvePreview,
+    this.previewAllowed = true,
+    this.playerFactory,
   });
 
   @override
   State<MoyiHeroCarousel> createState() => _MoyiHeroCarouselState();
 }
 
-class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
+class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
+    with WidgetsBindingObserver {
   late final PageController _pages = PageController(viewportFraction: 0.68);
   Timer? _timer;
+  Timer? _settleTimer;
+  Timer? _playTimer;
   int _page = 0;
+  HeroPreviewPhase _phase = HeroPreviewPhase.idle;
+  HeroPreviewPlayer? _player;
+  int _generation = 0;
+  bool _appActive = true;
+  bool _disposing = false;
+
+  bool get _previewEnabled =>
+      widget.resolvePreview != null &&
+      widget.previewAllowed &&
+      FilmStripPreviewPreferences.instance.loaded &&
+      FilmStripPreviewPreferences.instance.enabled.value;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    FilmStripPreviewPreferences.instance.load().then((_) {
+      if (mounted) _schedulePreview();
+    });
+    FilmStripPreviewPreferences.instance.enabled.addListener(_onSwitch);
     _armTimer();
+    _schedulePreview();
   }
 
   @override
@@ -59,33 +161,157 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
     final oldId = oldWidget.items.firstOrNull?.id;
     final newId = widget.items.firstOrNull?.id;
     if (oldId != newId && _pages.hasClients) {
+      _stopPreview();
       _pages.jumpToPage(0);
       _page = 0;
+      _schedulePreview();
     }
     _armTimer();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 切 tab 后 TickerMode 关闭：立即停播，不在后台偷播。
+    if (!TickerMode.valuesOf(context).enabled) _stopPreview();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    if (!_appActive) _stopPreview();
+  }
+
+  void _onSwitch() {
+    if (!_previewEnabled) {
+      _stopPreview();
+      _armTimer();
+    } else {
+      _schedulePreview();
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// 5 秒自动翻页：预览取流/播放期间暂停（不 arm）。
   void _armTimer() {
     _timer?.cancel();
     if (widget.items.length < 2) return;
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+    if (_phase == HeroPreviewPhase.resolving ||
+        _phase == HeroPreviewPhase.playing) {
+      return;
+    }
+    _timer = Timer.periodic(kHeroAutoAdvance, (_) {
       if (!mounted ||
           !_pages.hasClients ||
           !TickerMode.valuesOf(context).enabled) {
         return;
       }
-      final next = (_page + 1) % widget.items.length;
-      _pages.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
-      );
+      _advance();
     });
+  }
+
+  void _advance() {
+    final next = heroPreviewNextPage(_page, widget.items.length);
+    if (next == _page) return;
+    _pages.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// 当前项停稳后才取流预览（滑页动画/手势中不抢跑）。
+  void _schedulePreview() {
+    _settleTimer?.cancel();
+    if (!_previewEnabled || widget.items.isEmpty) return;
+    _settleTimer = Timer(kHeroPreviewSettle, () {
+      if (mounted && _appActive) unawaited(_startPreview());
+    });
+  }
+
+  Future<void> _startPreview() async {
+    if (!_previewEnabled ||
+        widget.items.isEmpty ||
+        _page >= widget.items.length ||
+        !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    final generation = ++_generation;
+    final item = widget.items[_page];
+    setState(() => _phase = HeroPreviewPhase.resolving);
+    _timer?.cancel();
+    try {
+      final source = await widget.resolvePreview!(item).timeout(
+        kFilmStripResolveTimeout,
+      );
+      if (!mounted || generation != _generation) return;
+      if (source == null) return _failPreview();
+      final player = widget.playerFactory?.call() ?? _NativeHeroPreviewPlayer();
+      _player = player;
+      PreviewPlayerBudget.instance.setHeroActive(true);
+      await player.create(source.url, source.keyHex);
+      if (!mounted || generation != _generation) return;
+      await player.setVolume(0);
+      await player.play();
+      if (!mounted || generation != _generation) return;
+      setState(() => _phase = HeroPreviewPhase.playing);
+      _playTimer?.cancel();
+      _playTimer = Timer(kHeroPreviewPlay, () {
+        if (!mounted || generation != _generation) return;
+        if (widget.items.length <= 1) {
+          // 单张：停播后重新停稳预览（取流走缓存），等效回卷重播。
+          _stopPreview();
+          _schedulePreview();
+        } else {
+          _stopPreview();
+          _advance();
+        }
+      });
+    } catch (_) {
+      if (mounted && generation == _generation) _failPreview();
+    }
+  }
+
+  void _failPreview() {
+    _releasePlayer();
+    if (mounted) setState(() => _phase = HeroPreviewPhase.failed);
+    _armTimer();
+  }
+
+  void _releasePlayer() {
+    final player = _player;
+    _player = null;
+    PreviewPlayerBudget.instance.setHeroActive(false);
+    if (player != null) unawaited(player.dispose().catchError((_) {}));
+  }
+
+  void _stopPreview({bool keepPhase = false}) {
+    _generation++;
+    _settleTimer?.cancel();
+    _playTimer?.cancel();
+    _releasePlayer();
+    if (!keepPhase &&
+        mounted &&
+        !_disposing &&
+        _phase != HeroPreviewPhase.idle) {
+      setState(() => _phase = HeroPreviewPhase.idle);
+    } else {
+      _phase = HeroPreviewPhase.idle;
+    }
+  }
+
+  void _open(MediaItem item) {
+    _stopPreview();
+    widget.onOpen(item);
   }
 
   @override
   void dispose() {
+    _disposing = true;
+    WidgetsBinding.instance.removeObserver(this);
+    FilmStripPreviewPreferences.instance.enabled.removeListener(_onSwitch);
     _timer?.cancel();
+    _stopPreview();
     _pages.dispose();
     super.dispose();
   }
@@ -102,14 +328,19 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              // 手机上是宽 × 0.92（390 宽 → 约 359 高，与参考图同比例）；
-              // 宽窗封顶 420：桌面/大屏上轮播再高会把推荐流与短页自动续载
-              // 一起顶出首屏（maxScrollExtent 变大后 _maybeLoadMore 不触发）。
-              height: (width * 0.92).clamp(0.0, 420.0),
+              // 横向长方形 16:9（2026-12-09 用户令）：卡宽 = 视口宽×0.68，
+              // 高按 16:9 反推，另加上下内边距 16 与底部信息面板占位，
+              // 面板压在画面下沿（版式不变，只改比例）。
+              height: (width * 0.68 * 9 / 16 + 76).clamp(0.0, 340.0),
               child: PageView.builder(
                 controller: _pages,
                 itemCount: items.length,
-                onPageChanged: (page) => setState(() => _page = page),
+                onPageChanged: (page) {
+                  _stopPreview();
+                  setState(() => _page = page);
+                  _armTimer();
+                  _schedulePreview();
+                },
                 itemBuilder: (context, index) =>
                     _heroCard(items[index], index == _page, width),
               ),
@@ -134,7 +365,7 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
           duration: const Duration(milliseconds: 260),
           child: GestureDetector(
             key: ValueKey('moyi-hero-${item.id}'),
-            onTap: () => widget.onOpen(item),
+            onTap: () => _open(item),
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
@@ -155,12 +386,52 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    StoryCover(
-                      item: item,
-                      cacheWidth:
-                          (width * 0.68 * MediaQuery.devicePixelRatioOf(context))
-                              .ceil(),
+                    // 竖封面进横框：模糊底铺满 + 原图居中完整显示，
+                    // 不裁切不拉伸；预览视频同口径 contain 完整画面。
+                    Positioned.fill(
+                      child: ImageFiltered(
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX: 18,
+                          sigmaY: 18,
+                        ),
+                        child: StoryCover(
+                          item: item,
+                          cacheWidth:
+                              (width *
+                                      0.68 *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .ceil(),
+                        ),
+                      ),
                     ),
+                    Positioned.fill(
+                      child: StoryCover(
+                        item: item,
+                        fit: BoxFit.contain,
+                        cacheWidth:
+                            (width *
+                                    0.68 *
+                                    MediaQuery.devicePixelRatioOf(context))
+                                .ceil(),
+                      ),
+                    ),
+                    if (active &&
+                        _phase == HeroPreviewPhase.playing &&
+                        _player?.textureId != null)
+                      Positioned.fill(
+                        child: AnimatedOpacity(
+                          opacity: 1,
+                          duration: const Duration(milliseconds: 350),
+                          child: FittedBox(
+                            fit: BoxFit.contain,
+                            child: SizedBox(
+                              width: 320,
+                              height: 180,
+                              child: Texture(textureId: _player!.textureId!),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -184,9 +455,8 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
                       child: Container(
                         padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
                         decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF1A0F2E,
-                          ).withValues(alpha: 0.82),
+                          color: const Color(0xFF1A0F2E)
+                              .withValues(alpha: 0.82),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: Colors.white.withValues(alpha: 0.08),
@@ -226,7 +496,7 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
                             GestureDetector(
                               key: ValueKey('moyi-hero-watch-${item.id}'),
                               behavior: HitTestBehavior.opaque,
-                              onTap: () => widget.onOpen(item),
+                              onTap: () => _open(item),
                               child: Container(
                                 height: 34,
                                 alignment: Alignment.center,
@@ -320,9 +590,7 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel> {
               height: 4,
               decoration: BoxDecoration(
                 gradient: i == _page ? MoyiStyle.hotGradient : null,
-                color: i == _page
-                    ? null
-                    : Colors.white.withValues(alpha: 0.22),
+                color: i == _page ? null : Colors.white.withValues(alpha: 0.22),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

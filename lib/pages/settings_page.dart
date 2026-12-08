@@ -732,7 +732,7 @@ class SettingsPage extends StatelessWidget {
   SettingsItem _filmStripPreviewItem() => SettingsItem(
     icon: LucideIcons.film,
     title: '胶片轮播预览',
-    subtitle: '影视区与演员库分类导航上方胶片带滚动并静音预览，关掉只显示海报',
+    subtitle: '首页轮播与影视区/演员库胶片带静音预览播放，关掉只显示海报',
     trailingBuilder: (context) => ValueListenableBuilder<bool>(
       valueListenable: FilmStripPreviewPreferences.instance.enabled,
       builder: (context, value, _) => SettingsSwitch(
