@@ -452,12 +452,28 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
               _coreSection()
             else if (visible.isEmpty)
               Padding(
-                padding: EdgeInsets.symmetric(vertical: 22),
-                child: Center(
-                  child: Text(
-                    '这个分类下没有插件',
-                    style: TextStyle(color: moyiMutedNow, fontSize: 12),
-                  ),
+                padding: const EdgeInsets.symmetric(vertical: 22),
+                child: Column(
+                  children: [
+                    Text(
+                      _entries.isEmpty ? '插件市场没拉到，检查网络后重试' : '这个分类下没有插件',
+                      style: TextStyle(color: moyiMutedNow, fontSize: 12),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: () => unawaited(_load(refresh: true)),
+                          child: const Text('重试'),
+                        ),
+                        TextButton(
+                          onPressed: _installFromLink,
+                          child: const Text('订阅导入插件'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               )
             else
@@ -1071,7 +1087,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             padding: EdgeInsets.zero,
-            tooltip: '从链接装插件',
+            tooltip: '订阅导入插件',
             onPressed: _installFromLink,
             icon: Icon(Icons.add, size: 20, color: moyiMutedNow),
           ),
