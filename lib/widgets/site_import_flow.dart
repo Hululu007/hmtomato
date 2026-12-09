@@ -9,11 +9,16 @@ import '../hiker/haikuo_codec.dart';
 import '../hiker/haikuo_program.dart';
 import '../hiker/haikuo_store.dart';
 import '../hiker/hiker_sites.dart';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../actress/all_files_access_prompt.dart';
 import '../services/file_text_picker.dart';
 import '../services/js_interface_install.dart';
 import '../services/local_file_import.dart';
 import '../services/source_registry.dart';
 import '../services/sql_text_stream.dart' show importFailureZh;
+
 import 'package:fqapp/widgets/hiker_import_progress_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
@@ -74,13 +79,23 @@ Future<SiteImportFlowResult> runSiteImportFlow(
             ),
             onTap: () => Navigator.pop(dialogContext, 'local'),
           ),
+          ListTile(
+            key: const ValueKey('site-import-route-pyfolder'),
+            leading: Icon(
+              Icons.folder_copy_outlined,
+              color: XpPalette.iconAccent,
+            ),
+            title: const Text('绑定文件夹批量导入', style: TextStyle(fontSize: 15)),
+            subtitle: const Text(
+              '扫描绑定文件夹里的 .py 批量注册站点，同名替换（默认 $kDefaultPyFolderPath）',
+              style: TextStyle(fontSize: 12),
+            ),
+            onTap: () => Navigator.pop(dialogContext, 'pyfolder'),
+          ),
           if (includeHikerRoute)
             ListTile(
               key: const ValueKey('site-import-route-hiker'),
-              leading: Icon(
-                Icons.waves_outlined,
-                color: XpPalette.iconAccent,
-              ),
+              leading: Icon(Icons.waves_outlined, color: XpPalette.iconAccent),
               title: const Text('导入海阔规则', style: TextStyle(fontSize: 15)),
               subtitle: const Text(
                 '海阔小程序规则：选文件、粘贴口令或填链接，导入后进站点列表「扩展区」',
@@ -116,6 +131,7 @@ Future<SiteImportFlowResult> runSiteImportFlow(
     return const SiteImportFlowResult([]);
   }
   if (route == 'local') return _importLocalFilesFlow(context);
+  if (route == 'pyfolder') return _importPyFolderFlow(context);
   if (route == 'hiker') {
     return _importHikerFlow(context, storeOverride: haikuoStoreOverride);
   }
@@ -153,10 +169,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
           ),
           ListTile(
             key: const ValueKey('hiker-import-route-code'),
-            leading: Icon(
-              Icons.content_paste,
-              color: XpPalette.iconAccent,
-            ),
+            leading: Icon(Icons.content_paste, color: XpPalette.iconAccent),
             title: const Text('粘贴口令', style: TextStyle(fontSize: 15)),
             subtitle: const Text(
               '海阔 ￥ 口令、rule:// 或规则 JSON 文本',
@@ -312,11 +325,7 @@ Future<SiteImportFlowResult> _importHikerFlow(
           final candidates = HaikuoClipboardScan.extract(text);
           if (candidates.length >= 2) {
             collectBatch(
-              await importHaikuoCandidates(
-                store,
-                candidates,
-                origin: '口令',
-              ),
+              await importHaikuoCandidates(store, candidates, origin: '口令'),
             );
           } else {
             collect(await store.importText(text, origin: '口令'));
@@ -344,9 +353,9 @@ Future<SiteImportFlowResult> _importHikerFlow(
       context,
       '导入完成',
       '已导入 $importedCount 个海阔站，在站点列表「扩展区」里'
-      '${replacedNames.isEmpty || batchSummaries.isNotEmpty ? '' : '\n已替换同名规则 ${replacedNames.join('、')}'}'
-      '${batchSummaries.isEmpty ? '' : '\n${batchSummaries.join('\n')}'}'
-      '${failures.isEmpty ? '' : '\n另有 ${failures.length} 条没导成：${failures.first}'}',
+          '${replacedNames.isEmpty || batchSummaries.isNotEmpty ? '' : '\n已替换同名规则 ${replacedNames.join('、')}'}'
+          '${batchSummaries.isEmpty ? '' : '\n${batchSummaries.join('\n')}'}'
+          '${failures.isEmpty ? '' : '\n另有 ${failures.length} 条没导成：${failures.first}'}',
     );
   } else if (batchSummaries.isNotEmpty) {
     await _showImportMessageDialog(context, '没导成', batchSummaries.join('\n'));
@@ -461,6 +470,243 @@ Future<SiteImportFlowResult> _importLocalFilesFlow(BuildContext context) async {
   if (!context.mounted) return SiteImportFlowResult(batch.importedSiteIds);
   await _showImportMessageDialog(context, '批量导入结果', batch.summaryText);
   return SiteImportFlowResult(batch.importedSiteIds);
+}
+
+/// 绑定文件夹支路：路径框（预填上次绑定、默认 MYTV/py）→
+/// 扫描 .py 批量导入（进度框第 i/N 个）→ 汇总框。读不到
+/// 文件夹时先弹既有全部文件访问权限提醒，再报原因。
+Future<SiteImportFlowResult> _importPyFolderFlow(BuildContext context) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (!context.mounted) return const SiteImportFlowResult([]);
+  final controller = TextEditingController(
+    text: prefs.getString(kPyFolderImportPathKey) ?? kDefaultPyFolderPath,
+  );
+  final folderPath = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => XpAlertDialog(
+      key: const ValueKey('site-import-pyfolder-dialog'),
+      title: const Text(
+        '绑定文件夹批量导入',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+      content: TextField(
+        key: const ValueKey('site-import-pyfolder-path'),
+        controller: controller,
+        style: const TextStyle(fontSize: 14),
+        decoration: const InputDecoration(
+          labelText: 'py 文件夹路径',
+          hintText: kDefaultPyFolderPath,
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('site-import-pyfolder-cancel'),
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          key: const ValueKey('site-import-pyfolder-ok'),
+          onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+          child: const Text('导入'),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  if (folderPath == null || folderPath.isEmpty || !context.mounted) {
+    return const SiteImportFlowResult([]);
+  }
+  await prefs.setString(kPyFolderImportPathKey, folderPath);
+  // 先扫描出文件列表勾选（默认全选，可全选/反选），再导入选中。
+  List<String> scanned;
+  try {
+    scanned = await LocalFileImportService.instance.scanPyFolder(folderPath);
+  } catch (e) {
+    if (context.mounted && isAllFilesAccessDeniedError(e)) {
+      await AllFilesAccessPromptCoordinator.instance.maybeShow(
+        context,
+        scene: AllFilesAccessPromptScene.externalLibrary,
+      );
+    }
+    if (context.mounted) {
+      await _showImportMessageDialog(
+        context,
+        '导入失败',
+        e is StateError ? e.message : importFailureZh(e),
+      );
+    }
+    return const SiteImportFlowResult([]);
+  }
+  if (!context.mounted) return const SiteImportFlowResult([]);
+  final selected = await showDialog<List<String>>(
+    context: context,
+    builder: (_) => _PyFolderPickDialog(paths: scanned),
+  );
+  if (selected == null || selected.isEmpty || !context.mounted) {
+    return const SiteImportFlowResult([]);
+  }
+  final progressLabel = ValueNotifier<String>('正在导入…');
+  final navigator = Navigator.of(context);
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => XpAlertDialog(
+        key: const ValueKey('site-import-pyfolder-progress'),
+        content: Row(
+          children: [
+            CircularProgressIndicator(color: XpPalette.iconAccent),
+            const SizedBox(width: 16),
+            Expanded(
+              child: ValueListenableBuilder<String>(
+                valueListenable: progressLabel,
+                builder: (_, label, _) =>
+                    Text(label, style: const TextStyle(fontSize: 14)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  LocalImportBatchResult? batch;
+  Object? failure;
+  try {
+    batch = await LocalFileImportService.instance.importPyFiles(
+      selected,
+      onProgress: (index, total, fileName) {
+        progressLabel.value = '正在导入 第 ${index + 1}/$total 个：$fileName';
+      },
+    );
+  } catch (e) {
+    failure = e;
+  } finally {
+    navigator.pop();
+  }
+  if (!context.mounted) {
+    return SiteImportFlowResult(batch?.importedSiteIds ?? const []);
+  }
+  if (failure != null) {
+    if (isAllFilesAccessDeniedError(failure)) {
+      await AllFilesAccessPromptCoordinator.instance.maybeShow(
+        context,
+        scene: AllFilesAccessPromptScene.externalLibrary,
+      );
+    }
+    if (context.mounted) {
+      await _showImportMessageDialog(
+        context,
+        '导入失败',
+        failure is StateError ? failure.message : importFailureZh(failure),
+      );
+    }
+    return const SiteImportFlowResult([]);
+  }
+  await _showImportMessageDialog(context, '批量导入结果', batch!.summaryText);
+  return SiteImportFlowResult(batch.importedSiteIds);
+}
+
+/// py 文件列表勾选框：默认全选，全选/反选一键切换，确认回
+/// 选中路径列表、取消回 null。
+class _PyFolderPickDialog extends StatefulWidget {
+  const _PyFolderPickDialog({required this.paths});
+
+  final List<String> paths;
+
+  @override
+  State<_PyFolderPickDialog> createState() => _PyFolderPickDialogState();
+}
+
+class _PyFolderPickDialogState extends State<_PyFolderPickDialog> {
+  late final Set<String> _selected = {...widget.paths};
+
+  @override
+  Widget build(BuildContext context) {
+    return XpAlertDialog(
+      key: const ValueKey('site-import-pyfolder-pick-dialog'),
+      title: Text(
+        '选择要导入的 py（已选 ${_selected.length}/${widget.paths.length}）',
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                TextButton(
+                  key: const ValueKey('site-import-pyfolder-select-all'),
+                  onPressed: () =>
+                      setState(() => _selected.addAll(widget.paths)),
+                  child: const Text('全选'),
+                ),
+                TextButton(
+                  key: const ValueKey('site-import-pyfolder-invert'),
+                  onPressed: () => setState(() {
+                    final inverted = widget.paths
+                        .where((p) => !_selected.contains(p))
+                        .toSet();
+                    _selected
+                      ..clear()
+                      ..addAll(inverted);
+                  }),
+                  child: const Text('反选'),
+                ),
+              ],
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: widget.paths.length,
+                itemBuilder: (_, i) {
+                  final path = widget.paths[i];
+                  return CheckboxListTile(
+                    key: ValueKey('site-import-pyfolder-item-$i'),
+                    dense: true,
+                    value: _selected.contains(path),
+                    title: Text(
+                      path.split('/').last,
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      path,
+                      style: const TextStyle(fontSize: 11),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onChanged: (checked) => setState(() {
+                      if (checked ?? false) {
+                        _selected.add(path);
+                      } else {
+                        _selected.remove(path);
+                      }
+                    }),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('site-import-pyfolder-pick-cancel'),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          key: const ValueKey('site-import-pyfolder-pick-ok'),
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.pop(context, [
+                  for (final path in widget.paths)
+                    if (_selected.contains(path)) path,
+                ]),
+          child: const Text('导入选中'),
+        ),
+      ],
+    );
+  }
 }
 
 /// 远程配置支路：「添加接口」框（配置名称选填 + 接口地址 +
@@ -682,10 +928,7 @@ class _RemoteConfigDialogState extends State<_RemoteConfigDialog> {
               Text(
                 _error,
                 key: const ValueKey('site-import-remote-error'),
-                style: TextStyle(
-                  color: XpPalette.destructiveInk,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: XpPalette.destructiveInk, fontSize: 13),
               ),
             ],
           ],

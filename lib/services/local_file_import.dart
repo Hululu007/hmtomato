@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,12 +66,10 @@ Future<bool> consumeSiteGridOpenImportZoneOnce() async {
 String describeImportedEntries(List<SourceEntry> entries) {
   if (entries.isEmpty) return '已导入';
   const shownMax = 5;
-  final shown = entries.take(shownMax).map(
-    (e) => '${e.name}（${zoneLabelForEntry(e)}）',
-  );
-  final tail = entries.length > shownMax
-      ? '等共 ${entries.length} 个站'
-      : '';
+  final shown = entries
+      .take(shownMax)
+      .map((e) => '${e.name}（${zoneLabelForEntry(e)}）');
+  final tail = entries.length > shownMax ? '等共 ${entries.length} 个站' : '';
   return '已导入 ${entries.length} 个站：${[...shown, if (tail.isNotEmpty) tail].join('、')}';
 }
 
@@ -197,9 +196,7 @@ enum LocalImportKind {
 /// 不硬猜、不静默跳过。
 LocalImportKind classifyLocalImportFile(String name, String text) {
   final lowerName = name.toLowerCase();
-  final ext = lowerName.contains('.')
-      ? lowerName.split('.').last
-      : '';
+  final ext = lowerName.contains('.') ? lowerName.split('.').last : '';
   final trimmed = text.trimLeft();
   if (ext == 'py') return LocalImportKind.py;
   if (ext == 'js') return LocalImportKind.js;
@@ -216,9 +213,7 @@ LocalImportKind classifyLocalImportFile(String name, String text) {
       LocalJsonKind.tvbox => LocalImportKind.jsonTvbox,
       LocalJsonKind.xbpq => LocalImportKind.jsonXbpq,
       LocalJsonKind.hiker => LocalImportKind.jsonHiker,
-      null => throw StateError(
-        '$name：JSON 内容无法识别（不是书源、TVBox 配置、XBPQ 规则或海阔规则）',
-      ),
+      null => throw StateError('$name：JSON 内容无法识别（不是书源、TVBox 配置、XBPQ 规则或海阔规则）'),
     };
   }
   if (text.contains('class Spider') || text.contains('def homeContent')) {
@@ -283,9 +278,7 @@ class LocalImportBatchResult {
     ];
     for (final result in results) {
       if (result.ok) {
-        final sites = result.sites
-            .map((s) => '${s.name}（${s.zone}）')
-            .join('、');
+        final sites = result.sites.map((s) => '${s.name}（${s.zone}）').join('、');
         lines.add('成功：${result.fileName} → $sites');
       } else {
         lines.add('失败：${result.fileName}（${result.error}）');
@@ -295,6 +288,24 @@ class LocalImportBatchResult {
   }
 
   String get summaryText => summaryLines.join('\n');
+}
+
+/// py 文件夹批量导入的默认绑定路径（2026-12-09 用户令）。
+const kDefaultPyFolderPath = '/storage/emulated/0/MYTV/py/';
+
+/// 绑定路径的持久化键：用户改过路径后下次打开预填改过的。
+const kPyFolderImportPathKey = 'py_folder_import_path';
+
+/// 从一堆路径里挑 .py（大小写不敏感、跳过隐藏文件），按路径排序
+/// 保证每批顺序稳定。纯函数，单测覆盖。
+List<String> selectPyFolderPaths(Iterable<String> paths) {
+  final selected = [
+    for (final path in paths)
+      if (path.toLowerCase().endsWith('.py') &&
+          !path.split('/').last.startsWith('.'))
+        path,
+  ]..sort();
+  return selected;
 }
 
 /// 本地文件批量导入服务：单例，背后是 SourceRegistry.instance。
@@ -359,6 +370,90 @@ class LocalFileImportService {
     return batch;
   }
 
+  /// py 文件夹批量导入（2026-12-09 用户令，站点列表「+」菜单
+  /// 「绑定文件夹批量导入」背后）：递归扫描绑定文件夹里的 .py，
+  /// 逐个注册站点；同名旧 py 站先删后导（替换不追加）；单个
+  /// 失败跳过进汇总报数、不中断整批。文件夹不存在/读不到时
+  /// 抛 StateError，文案带权限签名，调用方据此弹全部文件
+  /// 访问权限提醒（既有弹窗）。
+  /// 扫描绑定文件夹里的 .py 路径（递归、排序），供导入前
+  /// 文件列表全选/反选勾选。读不到时抛带权限签名的 StateError。
+  Future<List<String>> scanPyFolder(String folderPath) async {
+    final dir = Directory(folderPath.trim());
+    try {
+      if (!await dir.exists()) {
+        throw StateError('文件夹不存在或没有全部文件访问权限：${dir.path}');
+      }
+      final pyPaths = selectPyFolderPaths([
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        ))
+          if (entity is File) entity.path,
+      ]);
+      if (pyPaths.isEmpty) {
+        throw StateError('文件夹里没有 .py 文件：${dir.path}');
+      }
+      return pyPaths;
+    } on FileSystemException catch (e) {
+      throw StateError('读不到文件夹（没有全部文件访问权限）：${e.message}');
+    }
+  }
+
+  Future<LocalImportBatchResult> importPyFolder(
+    String folderPath, {
+    void Function(int index, int total, String fileName)? onProgress,
+  }) async {
+    final pyPaths = await scanPyFolder(folderPath);
+    return importPyFiles(pyPaths, onProgress: onProgress);
+  }
+
+  /// 导入勾选的 .py 文件列表（全选/反选后调用）：同名替换、
+  /// 失败跳过报数。
+  Future<LocalImportBatchResult> importPyFiles(
+    List<String> pyPaths, {
+    void Function(int index, int total, String fileName)? onProgress,
+  }) async {
+    final results = <LocalImportFileResult>[];
+    for (var i = 0; i < pyPaths.length; i++) {
+      final path = pyPaths[i];
+      final fileName = path.split('/').last;
+      onProgress?.call(i, pyPaths.length, fileName);
+      try {
+        final bytes = await File(path).readAsBytes();
+        final text = decodePickedText(bytes);
+        // 先验形态再动旧站：坏文件不许把同名好站顶掉。
+        if (classifyLocalImportFile(fileName, text) != LocalImportKind.py ||
+            text.trim().isEmpty) {
+          throw StateError('不是可用的 py 蜘蛛文件');
+        }
+        final base = _fileBase(fileName);
+        final registry = SourceRegistry.instance;
+        await registry.load();
+        for (final old in [
+          for (final entry in registry.custom)
+            if (entry.kind == SourceKind.pyImport && entry.name == base)
+              entry.id,
+        ]) {
+          await registry.removeCustom(old);
+        }
+        final batch = await importPickedFiles([
+          (name: fileName, bytes: bytes, error: null),
+        ]);
+        results.addAll(batch.results);
+      } catch (e) {
+        results.add(
+          LocalImportFileResult(
+            fileName: fileName,
+            ok: false,
+            error: e.toString(),
+          ),
+        );
+      }
+    }
+    return LocalImportBatchResult(results: results);
+  }
+
   /// 海阔小程序规则文件（2026-12-06 加）：走海阔自己的导入链——与
   /// 站源管理里的「导入海阔规则」同一条（同名默认替换、规则落海阔
   /// 仓库、影视区插件区出现条目），这里只是把它接进统一的批量导入
@@ -377,8 +472,7 @@ class LocalFileImportService {
       fileName: fileName,
       ok: true,
       sites: [
-        for (final program in programs)
-          (name: program.name, zone: '影视区'),
+        for (final program in programs) (name: program.name, zone: '影视区'),
       ],
       siteIds: [for (final program in programs) 'hiker:${program.id}'],
     );
@@ -393,9 +487,7 @@ class LocalFileImportService {
     final registry = SourceRegistry.instance;
     switch (kind) {
       case LocalImportKind.py:
-        return [
-          await registry.addPyImport(base, text, fileBaseName: base),
-        ];
+        return [await registry.addPyImport(base, text, fileBaseName: base)];
       case LocalImportKind.js:
         return [await registry.addJsImport(base, text)];
       case LocalImportKind.jsonLegado:
@@ -419,9 +511,7 @@ class LocalFileImportService {
         // 由 importPickedFiles 里的分支直接落账，不走这里。
         throw StateError('海阔规则文件应走海阔导入链，不进站源登记表');
       case LocalImportKind.html:
-        return [
-          await registry.addHtmlImport(base, text, fileBaseName: base),
-        ];
+        return [await registry.addHtmlImport(base, text, fileBaseName: base)];
     }
   }
 
