@@ -757,7 +757,12 @@ class _LivePageState extends State<LivePage> {
     // 列源前先走装载就绪口（2026-11-29 复盘）：站点库的 26 个
     // 直播源靠 SiteLibraryService.load() 组装进 sqlSources，
     // 冷启那程没装上时这里补装，不再只剩内置片库＋哔哩哔哩。
-    await SiteLibraryService.instance.ensureLoadedForRead();
+    // 装载无界等待会让弹窗永远打不开（装载卡住时用户点切源没反应）：
+    // 最多等 3 秒，超时先按现有源表开弹窗，装载在后台继续、下次
+    // 打开即齐。
+    await SiteLibraryService.instance
+        .ensureLoadedForRead()
+        .timeout(const Duration(seconds: 3), onTimeout: () {});
     if (!mounted) return;
     final sources = [
       ...LiveSources.builtin,

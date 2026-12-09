@@ -388,10 +388,11 @@ void main() {
     );
     expect(find.byTooltip('上一章'), findsOneWidget);
     expect(find.byTooltip('下一章'), findsOneWidget);
-    // bjg + AudioLabelSeekBar: 两端是 -10 s / +10 s 文字（步长原官方 15 s，用户 2026-12-06 令改 10 s），播放头挂时间药丸。
+    // bjg + AudioLabelSeekBar: 两端是步长文字（现行默认定步 5 s，
+    // 标签随 PlayerMenuPreferences.seekStep 走），播放头挂时间药丸。
     expect(find.byKey(const ValueKey('audio-seek')), findsOneWidget);
-    expect(find.text('-10 s'), findsOneWidget);
-    expect(find.text('+10 s'), findsOneWidget);
+    expect(find.text('-5 s'), findsOneWidget);
+    expect(find.text('+5 s'), findsOneWidget);
     expect(find.byKey(const Key('audio-time-pill')), findsOneWidget);
     expect(find.byTooltip('后退10秒'), findsNothing);
     expect(find.byTooltip('前进10秒'), findsNothing);
@@ -498,8 +499,8 @@ void main() {
       AudioTimeSeekRow.realHeight,
     );
 
-    // −10s / +10s：12sp ink。
-    for (final text in ['-10 s', '+10 s']) {
+    // −5s / +5s（默认定步）：12sp ink。
+    for (final text in ['-5 s', '+5 s']) {
       final label = tester.widget<Text>(find.text(text));
       expect(label.style?.fontSize, 12);
       expect(label.style?.color, theme.ink);

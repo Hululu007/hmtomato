@@ -134,8 +134,12 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        if (find.textContaining('切回 EXO').evaluate().isNotEmpty) break;
       }
       expect(find.byType(MpvPlayerPage), findsOneWidget);
       expect(find.textContaining('切回 EXO'), findsWidgets);

@@ -105,8 +105,9 @@ void main() {
         expect(copied, isNot(contains('"attempt":999')));
         expect(copied, isNot(contains('private-token')));
         await tester.pump(const Duration(seconds: 30));
-        // 起播 + 两次静默重试都失败才出提示，之后不再自己重来。
-        expect(session.requests, ['1', '1', '1']);
+        // 起播 + 回退阶梯三步（换地址/换变体/换解码路）都失败才出
+        // 提示，之后不再自己重来。
+        expect(session.requests, ['1', '1', '1', '1']);
         expect(session.players, isEmpty);
       },
     );
@@ -122,6 +123,12 @@ void main() {
     testWidgets(
       'native ${scenario.code}/${scenario.status} is explained without leaking its message',
       (tester) async {
+        // 本组验错误面文案：关自动回退，否则原生错误先走阶梯静默
+        // 重试、错误面不出现（阶梯本身另有 playback_fallback_test）。
+        SharedPreferences.setMockInitialValues({
+          'player_playback_rate': 1.25,
+          'playerCoreFallbackMode': 'off',
+        });
         final session = _Session();
         await _mount(tester, session);
         session.players.single.emitPosition(const Duration(seconds: 37));

@@ -321,7 +321,8 @@ void main() {
       await waitFor(() => jobService.state.value.progress?.statements == 111);
       await tester.pumpWidget(page());
       await settle();
-      expect(find.textContaining('已处理 111 条'), findsOneWidget);
+      // 进度在管理页与悬浮窗两处同显（设计内双显）。
+      expect(find.textContaining('已处理 111 条'), findsNWidgets(2));
 
       // 销毁导入页（切走界面）：任务在服务里照常推进。
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
@@ -332,7 +333,7 @@ void main() {
       // 回页：进度接续显示最新值，不是发起时的旧值。
       await tester.pumpWidget(page());
       await settle();
-      expect(find.textContaining('已处理 222 条'), findsOneWidget);
+      expect(find.textContaining('已处理 222 条'), findsNWidgets(2));
 
       // 再销毁页面，让任务在无页面时跑完。
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));

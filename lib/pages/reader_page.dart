@@ -177,6 +177,13 @@ class _ReaderPageState extends State<ReaderPage>
   /// 7 个进 ReaderPage 的入口共用同一把。
   final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
+  /// 打开 material_ui 面板/对话框用的 context：State 自己的 context 在
+  /// ReaderMaterialLocalizations 包裹之上，mui 的 showModalBottomSheet
+  /// 在调用方 context 上查 mui 本地化会抛 No MaterialLocalizations；
+  /// 消息条的 context 在包裹之内，拿它当调用方。
+  BuildContext get _muiContext =>
+      _scaffoldMessengerKey.currentContext ?? context;
+
   /// Calls [setState] on behalf of the logic split into the `reader/` parts.
   ///
   /// Those extensions are methods of this State at runtime, but the analyzer

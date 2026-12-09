@@ -6,8 +6,9 @@ import 'package:fqapp/services/live_sources.dart';
 import 'package:fqapp/source_picker_sheet.dart';
 
 /// 公共弹窗独立测试：不经过 LivePage（编译图小），只验弹窗本体——
-/// 28 个内置源全进弹窗、有导入源时分平台源 / 导入源两组、点 tile
-/// 回源 id。页面级选源出频道由 live_picker_whoslib_test 覆盖。
+/// 原生 2 源（内置片库+哔哩哔哩；其余直播源由站点库导入供数，
+/// 未导入时不在表里）全进弹窗、有导入源时分平台源 / 导入源两组、
+/// 点 tile 回源 id。页面级选源出频道由 live_picker_whoslib_test 覆盖。
 void main() {
   Finder pickerTiles() => find.byWidgetPredicate(
     (widget) =>
@@ -87,19 +88,17 @@ void main() {
     return picked.future;
   }
 
-  testWidgets('弹窗列出全部 28 个内置源，首项内置片库', (tester) async {
+  testWidgets('弹窗列出原生 2 个内置源，首项内置片库', (tester) async {
     await openPicker(tester);
-    expect(pickerTiles(), findsNWidgets(28));
+    expect(pickerTiles(), findsNWidgets(2));
     expect(find.text('内置片库'), findsOneWidget);
-    expect(find.text('日本有码'), findsOneWidget);
-    expect(find.text('欧美大屌'), findsOneWidget);
     expect(find.text('哔哩哔哩'), findsOneWidget);
     expect(find.text('平台源'), findsNothing);
   });
 
   testWidgets('有导入源时分平台源 / 导入源两组，点 tile 回 id', (tester) async {
     final future = await openPicker(tester, withImported: true);
-    expect(find.text('平台源 28'), findsOneWidget);
+    expect(find.text('平台源 2'), findsOneWidget);
     // 导入组在列表下方：ListView 懒加载，滚到 tile 建出来为止。
     await scrollPickerIntoView(
       tester,
@@ -107,27 +106,26 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('导入源 1'), findsOneWidget);
-    expect(pickerTiles(), findsNWidgets(29));
+    expect(pickerTiles(), findsNWidgets(3));
     await tester.ensureVisible(
-      find.byKey(const ValueKey('site-picker-row-m3u_oumei')),
+      find.byKey(const ValueKey('site-picker-row-bilibili')),
     );
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('site-picker-row-m3u_oumei')),
+      find.byKey(const ValueKey('site-picker-row-bilibili')),
     );
     await tester.pumpAndSettle();
-    expect(await future, 'm3u_oumei');
+    expect(await future, 'bilibili');
   });
 
-  testWidgets('搜索过滤：输“日本”只剩两条有码源', (tester) async {
+  testWidgets('搜索过滤：输“哔哩”只剩哔哩哔哩', (tester) async {
     await openPicker(tester);
     await tester.enterText(
       find.byKey(const ValueKey('site-picker-search')),
-      '日本',
+      '哔哩',
     );
     await tester.pumpAndSettle();
-    expect(find.text('日本有码'), findsOneWidget);
-    expect(find.text('日本有码 2'), findsOneWidget);
-    expect(find.text('欧美大屌'), findsNothing);
+    expect(find.text('哔哩哔哩'), findsOneWidget);
+    expect(find.text('内置片库'), findsNothing);
   });
 }

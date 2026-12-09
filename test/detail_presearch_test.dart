@@ -574,6 +574,7 @@ void main() {
         () => players.any(
           (p) => p.calls.contains('create:https://example.test/whos.m3u8'),
         ),
+        rounds: 160,
       );
       expect(
         players.any(

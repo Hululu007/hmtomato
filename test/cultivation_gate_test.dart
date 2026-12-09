@@ -8,6 +8,7 @@ import 'package:fqapp/pages/cultivation_create_page.dart';
 import 'package:fqapp/services/cultivation.dart';
 import 'package:fqapp/services/game_service.dart';
 import 'package:fqapp/widgets/cultivation_level_up_dialog.dart';
+import 'package:fqapp/widgets/editable_bottom_nav_bar.dart';
 
 /// 硬门槛与升境弹窗：首次启动未建档时只显示全屏创建人物界面
 /// （无跳过、无关闭、返回键绕不过去），建档后进主界面；修为跨过
@@ -79,7 +80,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(EditableBottomNavBar), findsOneWidget);
 
     await tester.runAsync(() => GameService.instance.resetForTest());
   });
@@ -109,7 +110,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(EditableBottomNavBar), findsOneWidget);
     expect(
       CultivationService.instance.snapshot.hasProfile,
       isTrue,
@@ -118,7 +119,7 @@ void main() {
     await tester.runAsync(() => GameService.instance.resetForTest());
   });
 
-  testWidgets('升境弹窗：跨过元婴期列出影视区第 1 档与直播成人源', (tester) async {
+  testWidgets('升境弹窗：跨过元婴期列出影视区第 2 档与直播成人源', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -153,7 +154,7 @@ void main() {
 
     expect(find.text('元婴已成，影视区开！'), findsOneWidget);
     expect(find.text('元婴出窍，天地任逍遥。'), findsOneWidget);
-    expect(find.textContaining('影视区（第 1 档站）'), findsOneWidget);
+    expect(find.textContaining('影视区（第 2 档站）'), findsOneWidget);
     expect(find.textContaining('直播成人源'), findsOneWidget);
     expect(find.textContaining('当前修为 3000'), findsOneWidget);
     expect(

@@ -76,7 +76,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
     _ideasSheetOpen = true;
     try {
       await showModalBottomSheet<void>(
-        context: context,
+        context: _muiContext,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: false,

@@ -1784,7 +1784,10 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
         // 等重搜落定再竞速（单线搜索自带超时，不会久等）。
         await Future.wait([
           for (final line in _lines)
-            if (line.status == _LineStatus.searching) line.resolve(),
+            if (line.status == _LineStatus.searching)
+              // 单线重搜失败只让该线落 failed（_runLineSearch 已记），
+              // 这里等落定不许把异常抛成未处理异步错误。
+              line.resolve().then((_) => null, onError: (_) => null),
         ]).timeout(widget.raceGate, onTimeout: () => const []);
       }
     }

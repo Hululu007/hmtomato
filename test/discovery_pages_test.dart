@@ -626,16 +626,27 @@ void main() {
       expect(find.text('5'), findsOneWidget);
     });
 
-    testWidgets('an empty reply list says so', (tester) async {
+    testWidgets('an empty reply list despite a claimed count is a failure',
+        (tester) async {
       await pump(
         tester,
         replyLoader: (_) async => const CommentReplyPage(totalCount: 5),
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('detail_reply_toggle_7532767563971527448')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('detail_reply_toggle_7532767563971527448')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('暂无回复'), findsOneWidget);
+      // 上游错误命名空间回 200+空列表：按失败处理可重试，不把
+      // 回复数改写成 0（lib 定版口径）。
+      expect(
+        find.byKey(const ValueKey('detail_reply_error_7532767563971527448')),
+        findsOneWidget,
+      );
+      expect(find.text('回复 5'), findsOneWidget);
     });
   });
 

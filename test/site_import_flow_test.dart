@@ -204,7 +204,7 @@ void main() {
       expect(find.text('导入本地文件'), findsOneWidget);
       expect(find.text('从手机里选 .py/.json/.html 文件，可多选批量导入'), findsOneWidget);
       expect(find.text('添加远程配置'), findsOneWidget);
-      expect(find.text('填 TVBox 配置地址或选本地配置文件'), findsOneWidget);
+      expect(find.text('填 TVBox 配置或猫源 js 地址，也能选本地文件'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('site-import-route-cancel')));
       await tester.pumpAndSettle();
       expect(result, isNotNull);
@@ -224,7 +224,10 @@ void main() {
       expect(find.text('配置名称（选填）'), findsOneWidget);
       expect(find.text('接口地址'), findsOneWidget);
       expect(find.text('选择本地文件'), findsOneWidget);
-      expect(find.text('支持在线配置链接或本地 JSON 文件'), findsOneWidget);
+      expect(find.text(
+          '在线可填 TVBox 配置（config.json）、猫源 js 地址（index.js）、'
+          '校验地址（index.js.md5）或整包 .zip；也能选本地 JSON、js 文件。',
+        ), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('site-import-remote-submit')));
       await tester.pumpAndSettle();
       expect(
@@ -266,7 +269,7 @@ void main() {
       expect(error, findsOneWidget);
       expect(
         tester.widget<Text>(error).data,
-        contains('需要以 http 开头'),
+        contains('接口地址要带 http:// 或 https://'),
       );
     });
   });

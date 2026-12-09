@@ -109,6 +109,8 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await _flush(tester);
       expect(session.store.entry?['position'], 37);
+      // 暂停本身有 700ms 转屏宽限。
+      await tester.pump(const Duration(milliseconds: 750));
       expect(session.players.single.isPlaying, false);
     },
   );
@@ -279,6 +281,11 @@ void main() {
   testWidgets(
     'a native playback error retries the same episode at its saved position',
     (tester) async {
+      // 本例验错误面+手动重试：关自动回退阶梯（另有专测）。
+      SharedPreferences.setMockInitialValues({
+        'player_playback_rate': 1.25,
+        'playerCoreFallbackMode': 'off',
+      });
       final session = _Session();
       await _mount(tester, session);
       session.players.single.emitPosition(const Duration(seconds: 62));
@@ -307,7 +314,8 @@ void main() {
           if (chapter.itemId != '1') {
             return Future.value(_source(chapter.itemId));
           }
-          return attempts++ < 3
+          // 起播 + 回退阶梯三步共 4 次失败才落错误面。
+          return attempts++ < 4
               ? Future.error(StateError('source unavailable'))
               : retry.future;
         },
@@ -318,7 +326,7 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, '重试'));
       await tester.pump(const Duration(milliseconds: 350));
       await _flush(tester);
-      expect(session.requests, ['1', '1', '1', '1']);
+      expect(session.requests, ['1', '1', '1', '1', '1']);
       await _choose(tester, 3);
       retry.completeError(StateError('stale retry failed'));
       await _flush(tester);

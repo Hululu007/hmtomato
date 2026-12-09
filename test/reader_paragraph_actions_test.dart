@@ -724,7 +724,7 @@ void main() {
   });
 
   testWidgets(
-    'a cache written before the timeline is refetched only when asked to listen',
+    'a cache written before the timeline refreshes on open, listen reuses it',
     (tester) async {
       final cache = MemoryChapterCache();
       cache.content['reader-test'] = {'c1': _legacyHtml()};
@@ -752,9 +752,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // Reading old text must never wait on the timeline: the cached chapter is
-      // used as-is, so no request is made for it.
-      expect(requests.where((id) => id == 'c1'), isEmpty);
+      // Old text shows immediately; the missing timeline/block-type
+      // markers are backfilled by one background refresh on open.
+      expect(requests.where((id) => id == 'c1'), hasLength(1));
       expect(
         find.textContaining('“对不起......”', findRichText: true),
         findsOneWidget,
@@ -764,8 +764,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('reader-action-listen')));
       await tester.pumpAndSettle();
 
-      // Asking to listen from a paragraph pays for the timeline exactly once,
-      // and the resulting position comes from the freshly parsed chapter.
+      // Listening reuses the backfilled timeline (no second fetch), and
+      // the resulting position comes from the freshly parsed chapter.
       await tester.tap(find.text('智能朗读'));
       await tester.pumpAndSettle();
       expect(requests.where((id) => id == 'c1'), hasLength(1));

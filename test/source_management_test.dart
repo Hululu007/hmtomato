@@ -89,6 +89,13 @@ void main() {
       const MaterialApp(home: SourceManagementPage()),
     );
     await tester.pump(const Duration(milliseconds: 200));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.text('Python 内容源').evaluate().isNotEmpty) break;
+    }
     // ListView 懒加载：滚到目标组再断言。
     // scrollUntilVisible 结尾的 ensureVisible 是 100ms 动画，返回时动画
     // 还没跑完，目标行下一行还没建出来；先 settle 再断言。

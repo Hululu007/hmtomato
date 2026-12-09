@@ -202,7 +202,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('continuous seeking only redraws the timeline and commits once', (
+  testWidgets('continuous seeking only redraws the timeline and lands on release', (
     tester,
   ) async {
     final player = await _mount(tester);
@@ -228,9 +228,14 @@ void main() {
     expect(builds['PlayerPage'] ?? 0, 0);
     await gesture.up();
     await tester.pumpAndSettle();
+    // 拖动贴预览帧会发节流预览 seek；松手落点 seek 是末条且对准终点。
+    final seeks = player.calls
+        .where((call) => call.startsWith('seek:'))
+        .toList();
+    expect(seeks, isNotEmpty);
     expect(
-      player.calls.where((call) => call.startsWith('seek:')),
-      hasLength(1),
+      int.parse(seeks.last.substring(5, seeks.last.length - 2)),
+      closeTo(end * 120000, 1),
     );
     expect(player.position.inMilliseconds, closeTo(end * 120000, 1));
     expect(player.isPlaying, true);

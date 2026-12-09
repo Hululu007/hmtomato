@@ -11,7 +11,8 @@ import 'package:fqapp/widgets/home/home_sheet.dart';
 import 'package:fqapp/widgets/home/home_stream_footer.dart';
 import 'package:fqapp/widgets/series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/settings/settings_widgets.dart';
-import 'package:fqapp/widgets/shelf/shelf_design.dart';
+import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
 Widget _app(Widget child, {ThemeData? theme}) => MaterialApp(
   theme: theme ?? AppTheme.createTheme(Brightness.light),
@@ -407,7 +408,7 @@ void main() {
     expect(tapped, 1);
   });
 
-  testWidgets('showSettingsConfirmDialog 破坏性确认使用书架删除红', (tester) async {
+  testWidgets('showSettingsConfirmDialog 破坏性确认使用 XP 深红', (tester) async {
     bool? confirmed;
     await tester.pumpWidget(
       MaterialApp(
@@ -439,7 +440,8 @@ void main() {
     );
     expect(
       confirmButton.style!.foregroundColor!.resolve(const {}),
-      ShelfTokens.deleteRed,
+      // XP 米底上书架删除红对比不足，现行口径为 destructiveInk 深红。
+      XpPalette.destructiveInk,
     );
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
@@ -482,7 +484,7 @@ void main() {
     expect(side?.color, Colors.black);
     expect(side?.width, 1);
     expect(
-      Theme.of(tester.element(find.byType(AlertDialog))).colorScheme.surface,
+      Theme.of(tester.element(find.byType(XpAlertDialog))).colorScheme.surface,
       Colors.white,
     );
   });

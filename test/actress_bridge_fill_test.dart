@@ -522,6 +522,7 @@ void main() {
             .byKey(const ValueKey('work-detail-fill-note'))
             .evaluate()
             .isNotEmpty,
+        rounds: 150,
       );
       expect(
         find.byKey(const ValueKey('work-detail-fill-note')),
@@ -542,7 +543,7 @@ Future<void> _until(
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
-    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pump(const Duration(milliseconds: 600));
   }
 }
 

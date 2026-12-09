@@ -623,6 +623,11 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
           importSummary = describeImportedEntries(added);
         }
       }
+      // py/jar/xbpq/书源分支此前没给 importSummary，成功提示是空
+      // SnackBar：统一用 describeImportedEntries 补齐（站名+分区）。
+      if (importSummary.isEmpty) {
+        importSummary = describeImportedEntries(added);
+      }
       await _refresh();
       if (mounted) {
         ScaffoldMessenger.of(

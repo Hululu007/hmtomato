@@ -295,9 +295,9 @@ void main() {
           displayed ? 'firstFrame' : 'error',
         );
         expect(session.store.entry?['episodeId'], displayed ? '2' : '1');
-        final spinner = displayed ? findsNothing : findsOneWidget; // 静默重试中
-        expect(find.byType(CircularProgressIndicator), spinner);
-        if (displayed) await tester.tap(find.text('重试'));
+        // 出画后失败也先走回退阶梯静默重试（换解码路），不直接落
+        // 错误面：两种情形都转圈等新线。
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 350));
         await _flush(tester);
         // 起播时 3、4、5 已随 5 集窗口预取好；缓存的 2 号地址坏了，
@@ -310,7 +310,7 @@ void main() {
         session.players.last.emitFirstFrame();
         await _flush(tester);
         expect(session.samples.last.source, 'network');
-        expect(session.samples.last.trigger, displayed ? 'retry' : 'autoRetry');
+        expect(session.samples.last.trigger, 'autoRetry');
         expect(session.players.last.isPlaying, true);
       },
     );
