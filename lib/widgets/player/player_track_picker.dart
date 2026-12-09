@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
@@ -240,6 +242,22 @@ class _OnlineSubtitleBlockState extends State<_OnlineSubtitleBlock> {
     }
   }
 
+  /// 挂载/调整后记站点快照（偏移按站记忆+选中源，换集恢复）。
+  void _recordSnapshot(MountedSubtitle mountedSub) {
+    unawaited(
+      SubtitleSiteMemory.recordMounted(
+        mountedSub,
+        keyword: AutoSubtitle.keywordForTitle(widget.seriesTitle),
+      ),
+    );
+  }
+
+  /// 开关/偏移/字号调整：即时生效并落站点快照。
+  void _updateMounted(MountedSubtitle next) {
+    mountedSubtitle.value = next;
+    _recordSnapshot(next);
+  }
+
   Future<void> _download(OnlineSubtitle sub) async {
     setState(() {
       _busy = true;
@@ -248,6 +266,7 @@ class _OnlineSubtitleBlockState extends State<_OnlineSubtitleBlock> {
     try {
       final mountedSub = await _service.download(sub);
       mountedSubtitle.value = mountedSub;
+      _recordSnapshot(mountedSub);
       if (mounted) {
         setState(() => _status = '已挂载：${mountedSub.name}');
       }
@@ -275,6 +294,7 @@ class _OnlineSubtitleBlockState extends State<_OnlineSubtitleBlock> {
     try {
       final mountedSub = await _service.importLocalFile(file.path);
       mountedSubtitle.value = mountedSub;
+      _recordSnapshot(mountedSub);
       if (mounted) setState(() => _status = '已挂载：${mountedSub.name}');
     } catch (e) {
       if (mounted) setState(() => _status = '$e');
@@ -304,37 +324,45 @@ class _OnlineSubtitleBlockState extends State<_OnlineSubtitleBlock> {
                 trailing: Switch(
                   value: mounted.enabled,
                   onChanged: (v) =>
-                      mountedSubtitle.value = mounted.copyWith(enabled: v),
+                      _updateMounted(mounted.copyWith(enabled: v)),
                 ),
               ),
               Row(
                 children: [
                   TextButton(
-                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
-                      delayMs: mounted.delayMs - 500,
+                    onPressed: () => _updateMounted(
+                      mounted.copyWith(delayMs: mounted.delayMs - 500),
                     ),
                     child: const Text('提前0.5s'),
                   ),
                   TextButton(
-                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
-                      delayMs: mounted.delayMs + 500,
+                    onPressed: () => _updateMounted(
+                      mounted.copyWith(delayMs: mounted.delayMs + 500),
                     ),
                     child: const Text('延后0.5s'),
                   ),
                   TextButton(
-                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
-                      fontScale: (mounted.fontScale - 0.1).clamp(0.6, 2.0),
+                    onPressed: () => _updateMounted(
+                      mounted.copyWith(
+                        fontScale: (mounted.fontScale - 0.1).clamp(0.6, 2.0),
+                      ),
                     ),
                     child: const Text('字号-'),
                   ),
                   TextButton(
-                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
-                      fontScale: (mounted.fontScale + 0.1).clamp(0.6, 2.0),
+                    onPressed: () => _updateMounted(
+                      mounted.copyWith(
+                        fontScale: (mounted.fontScale + 0.1).clamp(0.6, 2.0),
+                      ),
                     ),
                     child: const Text('字号+'),
                   ),
                   TextButton(
-                    onPressed: () => mountedSubtitle.value = null,
+                    onPressed: () {
+                      mountedSubtitle.value = null;
+                      // 卸载清快照源（换集不重挂），偏移记忆保留。
+                      unawaited(SubtitleSiteMemory.clearSource());
+                    },
                     child: const Text('卸载'),
                   ),
                 ],

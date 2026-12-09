@@ -25,6 +25,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'gbk_codec.dart' show gbkDecode;
+
 enum SubtitleSite { assrt, subhd, zimuku, avsub, javsub, xunlei, cat }
 
 extension SubtitleSiteLabel on SubtitleSite {
@@ -353,8 +355,9 @@ class SubtitleCue {
 }
 
 Duration _parseTime(String raw) {
-  final m = RegExp(r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})')
-      .firstMatch(raw.trim());
+  final m = RegExp(
+    r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})',
+  ).firstMatch(raw.trim());
   if (m == null) return Duration.zero;
   final ms = m.group(4)!.padRight(3, '0');
   return Duration(
@@ -447,18 +450,150 @@ List<SubtitleCue> parseSubtitleCues(String fileName, String content) {
   return parseSrtCues(content);
 }
 
-/// 字幕文本解码：UTF-8 优先，失败按 GBK 字节直转（latin1 保字节
-/// 不丢，中文会乱——GBK 真解码需额外包，先保不崩，报告标注）。
+/// UTF-16 解码（手写，含代理对直通）：[littleEndian] 定字节序，
+/// 奇数尾字节丢弃，BOM 字符剥掉。
+String _decodeUtf16(List<int> bytes, {required bool littleEndian}) {
+  final units = <int>[];
+  for (var i = 0; i + 1 < bytes.length; i += 2) {
+    units.add(
+      littleEndian
+          ? bytes[i] | (bytes[i + 1] << 8)
+          : (bytes[i] << 8) | bytes[i + 1],
+    );
+  }
+  var text = String.fromCharCodes(units);
+  if (text.startsWith('\uFEFF')) text = text.substring(1);
+  return text;
+}
+
+/// 无 BOM 的 UTF-16 嗅探：文本字节里本不该有 0x00（UTF-8/GBK/
+/// latin1 字幕都不会），ASCII 字符在 UTF-16 里一半字节为 0，
+/// 奇偶位零字节分布一边倒即判定字节序。返回 true=LE、false=BE、
+/// null=不像 UTF-16。
+bool? _sniffUtf16(List<int> bytes) {
+  if (bytes.length < 8) return null;
+  final sample = bytes.length < 4096 ? bytes.length : 4096;
+  var evenZero = 0, oddZero = 0;
+  for (var i = 0; i < sample; i++) {
+    if (bytes[i] != 0) continue;
+    if (i.isEven) {
+      evenZero++;
+    } else {
+      oddZero++;
+    }
+  }
+  // LE：ASCII 的高字节在奇数位；BE 反之。要求零字节够多且一边倒，
+  // 防二进制垃圾误判。
+  if (oddZero >= 8 && oddZero > evenZero * 3) return true;
+  if (evenZero >= 8 && evenZero > oddZero * 3) return false;
+  return null;
+}
+
+/// GB18030 双字节段判定+解码：走树内 GBK 解码表（gbk_codec，
+/// GB18030 双字节区与 GBK 同表）；四字节生僻字序列（81-FE,
+/// 30-39, 81-FE, 30-39）无现成表，降级为单个替换符整段吞掉，
+/// 不让尾字节漏成 ASCII 数字垃圾（不为此引大依赖，报告标注）。
+/// 返回 null 表示不像 GBK/GB18030（高字节不成对或成对太少，
+/// 多半是 latin1 西文，交回兜底，防 café 类文本被误吞成汉字）。
+String? _tryDecodeGb18030(List<int> bytes) {
+  var pairs = 0, invalid = 0, i = 0;
+  while (i < bytes.length) {
+    final b = bytes[i];
+    if (b < 0x80) {
+      i++;
+      continue;
+    }
+    if (b == 0x80) {
+      i++; // GBK 的 € 单字节。
+      continue;
+    }
+    // GB18030 四字节序列。
+    if (b >= 0x81 &&
+        b <= 0xFE &&
+        i + 3 < bytes.length &&
+        bytes[i + 1] >= 0x30 &&
+        bytes[i + 1] <= 0x39 &&
+        bytes[i + 2] >= 0x81 &&
+        bytes[i + 2] <= 0xFE &&
+        bytes[i + 3] >= 0x30 &&
+        bytes[i + 3] <= 0x39) {
+      pairs++;
+      i += 4;
+      continue;
+    }
+    final trail = i + 1 < bytes.length ? bytes[i + 1] : -1;
+    final validTrail =
+        (trail >= 0x40 && trail <= 0x7E) || (trail >= 0x80 && trail <= 0xFE);
+    if (b >= 0x81 && b <= 0xFE && validTrail) {
+      pairs++;
+      i += 2;
+    } else {
+      invalid++;
+      i++;
+    }
+  }
+  if (invalid > 0 || pairs < 2) return null;
+  // 解码：四字节段换替换符，其余整段交 GBK 表。
+  final out = StringBuffer();
+  var runStart = 0;
+  i = 0;
+  while (i < bytes.length) {
+    final b = bytes[i];
+    final isFourByte =
+        b >= 0x81 &&
+        b <= 0xFE &&
+        i + 3 < bytes.length &&
+        bytes[i + 1] >= 0x30 &&
+        bytes[i + 1] <= 0x39 &&
+        bytes[i + 2] >= 0x81 &&
+        bytes[i + 2] <= 0xFE &&
+        bytes[i + 3] >= 0x30 &&
+        bytes[i + 3] <= 0x39;
+    if (!isFourByte) {
+      i++;
+      continue;
+    }
+    if (i > runStart) out.write(gbkDecode(bytes.sublist(runStart, i)));
+    out.writeCharCode(0xFFFD);
+    i += 4;
+    runStart = i;
+  }
+  if (bytes.length > runStart) {
+    out.write(gbkDecode(bytes.sublist(runStart)));
+  }
+  return out.toString();
+}
+
+/// 字幕文本解码探测（顺序定版）：BOM（UTF-8/UTF-16LE/BE）→
+/// UTF-8 严格 → UTF-16LE/BE 嗅探 → GB18030（GBK 表+四字节
+/// 降级）→ latin1 兜底。无 BOM 的 UTF-16 里 ASCII 段字节对
+/// UTF-8 严格解码「合法」但满是 NUL，含 NUL 即判不是 UTF-8
+/// 文本、落到 UTF-16 嗅探，否则探测序会把 UTF-16 吞掉。
 String decodeSubtitleBytes(List<int> bytes) {
-  var data = bytes;
-  if (data.length >= 3 && data[0] == 0xEF && data[1] == 0xBB) {
-    data = data.sublist(3);
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xEF &&
+      bytes[1] == 0xBB &&
+      bytes[2] == 0xBF) {
+    return utf8.decode(bytes.sublist(3), allowMalformed: true);
+  }
+  if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+    return _decodeUtf16(bytes.sublist(2), littleEndian: true);
+  }
+  if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+    return _decodeUtf16(bytes.sublist(2), littleEndian: false);
   }
   try {
-    return utf8.decode(data);
-  } catch (_) {
-    return latin1.decode(data);
+    final text = utf8.decode(bytes);
+    if (!text.contains('\x00')) return text;
+  } catch (_) {}
+  final utf16Le = _sniffUtf16(bytes);
+  if (utf16Le != null) {
+    final text = _decodeUtf16(bytes, littleEndian: utf16Le);
+    if (!text.contains('\x00')) return text;
   }
+  final gb = _tryDecodeGb18030(bytes);
+  if (gb != null) return gb;
+  return latin1.decode(bytes);
 }
 
 /// 从下载包字节里挑字幕文件（纯函数）：zip 解包挑
@@ -516,6 +651,9 @@ class MountedSubtitle {
     this.enabled = true,
     this.delayMs = 0,
     this.fontScale = 1.0,
+    this.sourceId = '',
+    this.cacheFile = '',
+    this.localPath = '',
   });
 
   final String name;
@@ -526,6 +664,17 @@ class MountedSubtitle {
   final int delayMs;
   final double fontScale;
 
+  /// 选中字幕源标识（快照恢复用）：在线 `online:{站}:{id}`、
+  /// 本地 `local:{文件名}`、缓存直挂沿用落缓存时的标识。
+  final String sourceId;
+
+  /// 在线字幕缓存文件名（online_subtitles 目录下），换集/重进
+  /// 按快照重挂时读它；本地导入为空。
+  final String cacheFile;
+
+  /// 本地导入文件路径，换集/重进按快照重挂时读它；在线为空。
+  final String localPath;
+
   MountedSubtitle copyWith({bool? enabled, int? delayMs, double? fontScale}) {
     return MountedSubtitle(
       name: name,
@@ -533,6 +682,9 @@ class MountedSubtitle {
       enabled: enabled ?? this.enabled,
       delayMs: delayMs ?? this.delayMs,
       fontScale: fontScale ?? this.fontScale,
+      sourceId: sourceId,
+      cacheFile: cacheFile,
+      localPath: localPath,
     );
   }
 
@@ -560,6 +712,282 @@ class MountedSubtitle {
 /// 全局挂载点：字幕菜单写入，播放器字幕层监听。
 final ValueNotifier<MountedSubtitle?> mountedSubtitle =
     ValueNotifier<MountedSubtitle?>(null);
+
+/// 在线字幕缓存文件名（落缓存与快照重挂共用同一拼法）。
+String cacheFileNameFor(OnlineSubtitle sub, String fileName) =>
+    '${sub.site.name}_${sub.id}_$fileName'.replaceAll(RegExp(r'[^\w.\-]'), '_');
+
+/// 一个视频站点的字幕快照：偏移/开关/字号 + 选中字幕源标识
+/// （在线站+id 或本地文件名）+ 重挂凭据（缓存文件名/本地路径）
+/// + 当时片名关键词。换集/重进同站时恢复：同片按凭据重挂文件，
+/// 异片只把偏移等设置套到新挂字幕上（旧片文件不串到新片）。
+class SubtitleSiteSnapshot {
+  const SubtitleSiteSnapshot({
+    this.delayMs = 0,
+    this.fontScale = 1.0,
+    this.enabled = true,
+    this.sourceId = '',
+    this.sourceName = '',
+    this.cacheFile = '',
+    this.localPath = '',
+    this.keyword = '',
+    this.updatedAtMs = 0,
+  });
+
+  final int delayMs;
+  final double fontScale;
+  final bool enabled;
+  final String sourceId;
+  final String sourceName;
+  final String cacheFile;
+  final String localPath;
+  final String keyword;
+  final int updatedAtMs;
+
+  bool get hasSource => sourceId.isNotEmpty;
+
+  /// 把快照的偏移/开关/字号套到一份已挂字幕上（源标识不动）。
+  MountedSubtitle applyTo(MountedSubtitle mounted) => mounted.copyWith(
+    delayMs: delayMs,
+    fontScale: fontScale,
+    enabled: enabled,
+  );
+
+  SubtitleSiteSnapshot copyWith({
+    int? delayMs,
+    double? fontScale,
+    bool? enabled,
+    String? sourceId,
+    String? sourceName,
+    String? cacheFile,
+    String? localPath,
+    String? keyword,
+    int? updatedAtMs,
+  }) => SubtitleSiteSnapshot(
+    delayMs: delayMs ?? this.delayMs,
+    fontScale: fontScale ?? this.fontScale,
+    enabled: enabled ?? this.enabled,
+    sourceId: sourceId ?? this.sourceId,
+    sourceName: sourceName ?? this.sourceName,
+    cacheFile: cacheFile ?? this.cacheFile,
+    localPath: localPath ?? this.localPath,
+    keyword: keyword ?? this.keyword,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+
+  Map<String, Object?> toJson() => {
+    'delayMs': delayMs,
+    'fontScale': fontScale,
+    'enabled': enabled,
+    'sourceId': sourceId,
+    'sourceName': sourceName,
+    'cacheFile': cacheFile,
+    'localPath': localPath,
+    'keyword': keyword,
+    'updatedAtMs': updatedAtMs,
+  };
+
+  static SubtitleSiteSnapshot fromJson(Map<dynamic, dynamic> json) =>
+      SubtitleSiteSnapshot(
+        delayMs: (json['delayMs'] as num?)?.toInt() ?? 0,
+        fontScale: (json['fontScale'] as num?)?.toDouble() ?? 1.0,
+        enabled: json['enabled'] as bool? ?? true,
+        sourceId: '${json['sourceId'] ?? ''}',
+        sourceName: '${json['sourceName'] ?? ''}',
+        cacheFile: '${json['cacheFile'] ?? ''}',
+        localPath: '${json['localPath'] ?? ''}',
+        keyword: '${json['keyword'] ?? ''}',
+        updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// 字幕偏移按站记忆（Momomo79 行为落壳，自写）：每个视频站点
+/// （引擎站 id / 海阔 programId / 平台剧 'platform'）一份快照，
+/// SharedPreferences 持久化。进集/换集调 [restoreForSite]，
+/// 用户改偏移/换字幕/卸载时调 [recordMounted]/[clearSource]。
+class SubtitleSiteMemory {
+  SubtitleSiteMemory._();
+
+  static const _prefsKey = 'subtitle_site_memory_v1';
+
+  /// 快照封顶站数，超了按 updatedAtMs 淘汰最旧。
+  static const maxSites = 64;
+
+  /// 当前播放所在站点 key（播放页进集/换集时写入）；字幕菜单
+  /// 改偏移时按它落盘。详情预取不知站点，不写。
+  static String currentSiteKey = '';
+
+  static Map<String, SubtitleSiteSnapshot>? _cache;
+
+  @visibleForTesting
+  static void resetForTest() {
+    _cache = null;
+    currentSiteKey = '';
+  }
+
+  static Map<String, SubtitleSiteSnapshot> decodeMap(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map) {
+        return {
+          for (final e in data.entries)
+            if (e.value is Map)
+              '${e.key}': SubtitleSiteSnapshot.fromJson(e.value as Map),
+        };
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static String encodeMap(Map<String, SubtitleSiteSnapshot> map) =>
+      jsonEncode({for (final e in map.entries) e.key: e.value.toJson()});
+
+  /// 淘汰到封顶以内（纯函数）：留 updatedAtMs 最新的 [maxSites] 站。
+  static Map<String, SubtitleSiteSnapshot> prune(
+    Map<String, SubtitleSiteSnapshot> map,
+  ) {
+    if (map.length <= maxSites) return map;
+    final entries = map.entries.toList()
+      ..sort((a, b) => b.value.updatedAtMs.compareTo(a.value.updatedAtMs));
+    return {for (final e in entries.take(maxSites)) e.key: e.value};
+  }
+
+  static Future<Map<String, SubtitleSiteSnapshot>> _load() async {
+    final cached = _cache;
+    if (cached != null) return cached;
+    var map = <String, SubtitleSiteSnapshot>{};
+    try {
+      final sp = await SharedPreferences.getInstance();
+      map = decodeMap(sp.getString(_prefsKey));
+    } catch (_) {}
+    return _cache = map;
+  }
+
+  static Future<void> _save() async {
+    final map = _cache;
+    if (map == null) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_prefsKey, encodeMap(map));
+    } catch (_) {}
+  }
+
+  static Future<SubtitleSiteSnapshot?> snapshotFor(String siteKey) async {
+    if (siteKey.isEmpty) return null;
+    return (await _load())[siteKey];
+  }
+
+  /// 记录一份挂载状态到站点快照：偏移/开关/字号/源标识/重挂
+  /// 凭据全量取自 [mounted]，[keyword] 空时保留旧快照的。
+  /// siteKey 空取 [currentSiteKey]，仍空则不记（详情预取）。
+  static Future<void> recordMounted(
+    MountedSubtitle mounted, {
+    String siteKey = '',
+    String keyword = '',
+  }) async {
+    final key = siteKey.isNotEmpty ? siteKey : currentSiteKey;
+    if (key.isEmpty) return;
+    final map = await _load();
+    final old = map[key];
+    map[key] = SubtitleSiteSnapshot(
+      delayMs: mounted.delayMs,
+      fontScale: mounted.fontScale,
+      enabled: mounted.enabled,
+      sourceId: mounted.sourceId,
+      sourceName: mounted.name,
+      cacheFile: mounted.cacheFile,
+      localPath: mounted.localPath,
+      keyword: keyword.isNotEmpty ? keyword : (old?.keyword ?? ''),
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _cache = prune(map);
+    await _save();
+  }
+
+  /// 用户卸载字幕：清源标识与重挂凭据（换集不再自动重挂回来），
+  /// 偏移/字号保留——按站偏移记忆不随卸载丢。
+  static Future<void> clearSource({String siteKey = ''}) async {
+    final key = siteKey.isNotEmpty ? siteKey : currentSiteKey;
+    if (key.isEmpty) return;
+    final map = await _load();
+    final old = map[key];
+    if (old == null) return;
+    map[key] = old.copyWith(
+      sourceId: '',
+      sourceName: '',
+      cacheFile: '',
+      localPath: '',
+      enabled: true,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _save();
+  }
+
+  /// 进集/换集恢复：记当前站点；已有挂载只套偏移/开关/字号；
+  /// 无挂载且快照关键词与当前片一致时，按缓存文件/本地路径
+  /// 重挂选中字幕。异片不重挂旧文件。失败静默返回 false。
+  /// [cacheDirPath] 仅测试注入，生产走应用支持目录。
+  static Future<bool> restoreForSite(
+    String siteKey, {
+    String keyword = '',
+    String? cacheDirPath,
+  }) async {
+    if (siteKey.isEmpty) return false;
+    currentSiteKey = siteKey;
+    final snap = await snapshotFor(siteKey);
+    if (snap == null) return false;
+    final mounted = mountedSubtitle.value;
+    if (mounted != null) {
+      mountedSubtitle.value = snap.applyTo(mounted);
+      if (keyword.isNotEmpty && keyword == snap.keyword) {
+        AutoSubtitle._mountedKeyword = keyword;
+      }
+      return true;
+    }
+    if (!snap.hasSource || keyword.isEmpty || keyword != snap.keyword) {
+      return false;
+    }
+    try {
+      final String path;
+      final String fileName;
+      if (snap.cacheFile.isNotEmpty) {
+        final dirPath =
+            cacheDirPath ??
+            '${(await getApplicationSupportDirectory()).path}/online_subtitles';
+        path = '$dirPath/${snap.cacheFile}';
+        fileName = snap.cacheFile;
+      } else if (snap.localPath.isNotEmpty) {
+        path = snap.localPath;
+        fileName = path.split(Platform.pathSeparator).last;
+      } else {
+        return false;
+      }
+      final file = File(path);
+      if (!await file.exists()) return false;
+      final picked = pickSubtitleFromPack(await file.readAsBytes(), fileName);
+      final cues = parseSubtitleCues(
+        picked.name,
+        decodeSubtitleBytes(picked.bytes),
+      );
+      if (cues.isEmpty) return false;
+      mountedSubtitle.value = MountedSubtitle(
+        name: snap.sourceName.isNotEmpty ? snap.sourceName : keyword,
+        cues: cues,
+        enabled: snap.enabled,
+        delayMs: snap.delayMs,
+        fontScale: snap.fontScale,
+        sourceId: snap.sourceId,
+        cacheFile: snap.cacheFile,
+        localPath: snap.localPath,
+      );
+      AutoSubtitle._mountedKeyword = keyword;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
 
 /// 三站搜索+下载服务。网络失败逐站吞掉、汇总其余站结果；
 /// 全失败抛错给 UI 明说。
@@ -722,7 +1150,12 @@ class OnlineSubtitleService {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   /// AVSub 下载（实探通）：字幕页取 revid → download_page →
@@ -758,9 +1191,9 @@ class OnlineSubtitleService {
 
     final page = await req(sub.downloadUrl);
     final html = decodeSubtitleBytes(page.bodyBytes);
-    final revid = RegExp(r'name="revid" value="(\d+)"')
-        .firstMatch(html)
-        ?.group(1);
+    final revid = RegExp(
+      r'name="revid" value="(\d+)"',
+    ).firstMatch(html)?.group(1);
     if (revid == null) throw SubtitlePackException('AVSub 取不到下载参数');
     final dlPage =
         'https://www.avsubtitles.com/download_page.php?subid=${sub.id}&revid=$revid';
@@ -780,7 +1213,12 @@ class OnlineSubtitleService {
     );
     if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   /// JavSub 下载（未验：沙箱 CF 挡）：详情页找 srt/zip 直链。
@@ -789,8 +1227,9 @@ class OnlineSubtitleService {
     String keyword = '',
   }) async {
     final html = await _get(sub.downloadUrl);
-    final m = RegExp(r'href="([^"]+\.(?:srt|ass|vtt|zip)(?:\?[^"]*)?)"')
-        .firstMatch(html);
+    final m = RegExp(
+      r'href="([^"]+\.(?:srt|ass|vtt|zip)(?:\?[^"]*)?)"',
+    ).firstMatch(html);
     if (m == null) throw SubtitlePackException('JavSub 详情页没有下载链');
     final url = m.group(1)!.startsWith('http')
         ? m.group(1)!
@@ -814,7 +1253,12 @@ class OnlineSubtitleService {
     );
     if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   Future<String> _resolveDownloadUrl(OnlineSubtitle sub) async {
@@ -850,10 +1294,7 @@ class OnlineSubtitleService {
       final dir = await getApplicationSupportDirectory();
       final cacheDir = Directory('${dir.path}/online_subtitles');
       await cacheDir.create(recursive: true);
-      final safe = '${sub.site.name}_${sub.id}_$fileName'.replaceAll(
-        RegExp(r'[^\w.\-]'),
-        '_',
-      );
+      final safe = cacheFileNameFor(sub, fileName);
       await File('${cacheDir.path}/$safe').writeAsBytes(bytes);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('online_subtitle_last', safe);
@@ -883,7 +1324,12 @@ class OnlineSubtitleService {
     if (cues.isEmpty) {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
-    return MountedSubtitle(name: name, cues: cues);
+    return MountedSubtitle(
+      name: name,
+      cues: cues,
+      sourceId: 'local:$name',
+      localPath: path,
+    );
   }
 }
 
@@ -1027,22 +1473,37 @@ class AutoSubtitle {
 
   /// 进详情/起播调用：自动搜挂，失败静默。同一关键词本会话只试
   /// 一次；已挂同片不重复；手动换过的字幕不被同片自动顶掉。
+  /// [siteKey] 为当前视频站点（播放页传，详情预取不传）：挂上后
+  /// 套该站快照偏移并把选中源记回快照；不传不套不记（不用残留
+  /// 的当前站，防详情预取污染上一站快照），进播放页时补套。
   static Future<void> autoMountForTitle(
     String title, {
     OnlineSubtitleService? service,
+    String siteKey = '',
   }) async {
     await load();
     if (!enabled.value) return;
     final keyword = keywordForTitle(title);
     if (keyword.isEmpty) return;
-    if (_mountedKeyword == keyword && mountedSubtitle.value != null) return;
+    final key = siteKey;
+    if (siteKey.isNotEmpty) SubtitleSiteMemory.currentSiteKey = siteKey;
+    if (_mountedKeyword == keyword && mountedSubtitle.value != null) {
+      // 已挂同片（详情预取/快照重挂）：补套该站偏移即可。
+      await _applySiteSnapshot(key, keyword);
+      return;
+    }
     if (!_tried.add(keyword)) {
       // 本会话试过：只走缓存直挂（详情预取后点播即挂）。
-      await _mountFromCache(keyword);
+      if (await _mountFromCache(keyword)) {
+        await _applySiteSnapshot(key, keyword);
+      }
       return;
     }
     try {
-      if (await _mountFromCache(keyword)) return;
+      if (await _mountFromCache(keyword)) {
+        await _applySiteSnapshot(key, keyword);
+        return;
+      }
       final svc = service ?? OnlineSubtitleService();
       final results = await svc.searchAll(keyword);
       for (final candidate in rankedCandidates(results, keyword)) {
@@ -1050,6 +1511,7 @@ class AutoSubtitle {
           final mounted = await svc.download(candidate, keyword: keyword);
           mountedSubtitle.value = mounted;
           _mountedKeyword = keyword;
+          await _applySiteSnapshot(key, keyword);
           return;
         } catch (_) {
           continue; // 换下一候选，全失败静默。
@@ -1058,6 +1520,23 @@ class AutoSubtitle {
     } catch (_) {
       // 静默：自动字幕失败不打扰播放。
     }
+  }
+
+  /// 自动挂上后套站点快照（偏移/开关/字号）并把当前选中源
+  /// 记回快照；无站点 key（详情预取且未进播放页）不记不套，
+  /// 进播放页时 restoreForSite 补套。
+  static Future<void> _applySiteSnapshot(String siteKey, String keyword) async {
+    if (siteKey.isEmpty) return;
+    final mounted = mountedSubtitle.value;
+    if (mounted == null) return;
+    final snap = await SubtitleSiteMemory.snapshotFor(siteKey);
+    final applied = snap == null ? mounted : snap.applyTo(mounted);
+    mountedSubtitle.value = applied;
+    await SubtitleSiteMemory.recordMounted(
+      applied,
+      siteKey: siteKey,
+      keyword: keyword,
+    );
   }
 
   static Future<bool> _mountFromCache(String keyword) async {
@@ -1072,7 +1551,12 @@ class AutoSubtitle {
       final bytes = await file.readAsBytes();
       final cues = parseSubtitleCues(fileName, decodeSubtitleBytes(bytes));
       if (cues.isEmpty) return false;
-      mountedSubtitle.value = MountedSubtitle(name: keyword, cues: cues);
+      mountedSubtitle.value = MountedSubtitle(
+        name: keyword,
+        cues: cues,
+        sourceId: 'cache:$fileName',
+        cacheFile: fileName,
+      );
       _mountedKeyword = keyword;
       return true;
     } catch (_) {
