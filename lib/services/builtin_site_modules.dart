@@ -1,3 +1,4 @@
+import 'shell_only.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -252,8 +253,12 @@ class BuiltinSiteModules {
       // 为准重写——旧版只在快照不存在时写，新版新增/下线模块永远
       // 进不了快照，恢复/播种都看不到。资产读不到时退回盘上快照。
       String? assetText;
+      if (kShellOnly) {
+        // 空壳版资产不打包：站表只留番茄短剧/红果/镜像（内嵌清单）。
+        assetText = kShellModulesJson;
+      }
       try {
-        assetText = await rootBundle.loadString(assetPath);
+        assetText ??= await rootBundle.loadString(assetPath);
       } catch (error) {
         AppLog.w('builtin-sites', '随包模块清单资产读取失败，用盘上快照', error: error);
       }

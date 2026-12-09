@@ -1,3 +1,4 @@
+import 'services/shell_only.dart';
 import 'auth/auth_block_page.dart';
 import 'auth/auth_gate.dart';
 import 'services/audio_downloader.dart';
@@ -240,6 +241,7 @@ Future<void> _initializeLocalData() async {
   // 内置核心模式（默认空壳只番茄红果，市场装核心包全开）：
   // 必须在读站表前定模式，否则首帧会把摘除站露出来。
   await BuiltinCoreMode.load();
+  await ActressModuleGate.load();
   await BuiltinSiteModules.load();
 
   await Future.wait<void>([
@@ -802,6 +804,15 @@ class _RootShellState extends State<RootShell>
   /// 上锁页；首页影视区门（unlockedVideo，元婴）是另一把锁、
   /// 本批不动。门禁只看修为快照，不动修仙体系。
   Widget _actressLibraryTab() {
+    if (!ActressModuleGate.available) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text('演员库未安装\n到插件市场安装「演员库」插件后显示',
+              textAlign: TextAlign.center),
+        ),
+      );
+    }
     if (!MidnightGate.activated.value) {
       return const Center(
         child: Padding(

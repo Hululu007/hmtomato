@@ -1,3 +1,4 @@
+import '../../services/shell_only.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -199,7 +200,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
 
   List<String> get _categories {
     // 「内核」是固定分类：换引擎本体也走这个市场。
-    final names = <String>{'全部插件', '内核'};
+    final names = <String>{'全部插件', if (!kShellOnly) '内核'};
     // 只按「站点插件」出分类：模块/直播/app/env 这类本版没有消费端，
     // 列出来只会误导（2026-12-15 用户令：只认站点插件）。
     for (final entry in _entries.where((e) => e.installable)) {

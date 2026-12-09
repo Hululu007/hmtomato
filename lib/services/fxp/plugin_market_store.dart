@@ -1,3 +1,4 @@
+import '../shell_only.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -136,6 +137,8 @@ class MarketPluginEntry {
       'jar' => true,
       // 海阔规则包：载荷进海阔仓库，站表零回落同路。
       'hiker' => true,
+      // 空壳版演员库走市场模块包安装。
+      'module' => kShellOnly,
       _ => false,
     };
   }
@@ -686,6 +689,10 @@ class PluginMarketStore {
         }
       }
     }
+    if (manifest.moduleId == 'actress') {
+      await ActressModuleGate.setInstalled(true);
+      added++;
+    }
     for (final row in manifest.stations) {
       if (row.kind == 'jarImport') {
         if (await _installFxpJarRow(manifest, files, row)) {
@@ -843,6 +850,9 @@ class PluginMarketStore {
 
   /// 卸载：把装进来的站点从站点表里摘掉（站点按插件前缀登记）。
   Future<MarketInstallOutcome> uninstall(MarketPluginEntry entry) async {
+    if (entry.fxpKind == 'module') {
+      await ActressModuleGate.setInstalled(false);
+    }
     final registry = SourceRegistry.instance;
     await registry.load();
     // 合集/核心包卸载真消失：按账删市场装的模块（随包内置

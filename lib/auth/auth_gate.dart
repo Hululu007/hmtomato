@@ -1,3 +1,4 @@
+import '../services/shell_only.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -21,7 +22,7 @@ const String kAuthFeedUrl = 'https://t.me/s/hmsjjq';
 /// 主源拉到即以主源为唯一权威（主源拉闸不被备用覆盖、主源正常不被
 /// 备用误拦），备用内容走同一套解析与验签判定，不放宽任何规则。
 const String kAuthFeedBackupUrl =
-    'https://raw.githubusercontent.com/hoyittvggfh45/hmtomato/main/auth/feed.txt';
+    'https://raw.githubusercontent.com/hoyittvggfh45/hmtomato-shell/main/auth/feed.txt';
 
 /// CF 线路（用户 2026-12-09 批准新增第三源）：Cloudflare Worker 托管
 /// 同一鉴权帖原文（纯文本，与 auth/feed.txt 同格式，部署见
@@ -275,6 +276,12 @@ class AuthGate {
     DateTime Function()? clock,
     bool? android,
   }) async {
+    // 空壳版不鉴权（用户 2026-12-09 令）：直接放行，内置版不变。
+    if (kShellOnly) {
+      final boot = AuthBoot(version: 1, seed: 'shell-only-unlocked');
+      _boot = boot;
+      return AuthDecision.pass(boot, state: 'shell-only');
+    }
     // 桌面/测试构建没有 Android 包签名概念，鉴权门只对 Android 壳生效。
     if (!(android ?? Platform.isAndroid)) {
       final boot = AuthBoot(version: 1, seed: 'desktop-bypass-unlocked');

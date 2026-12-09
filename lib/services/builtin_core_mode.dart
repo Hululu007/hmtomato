@@ -1,3 +1,4 @@
+import 'shell_only.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,7 +36,7 @@ class BuiltinCoreMode {
 
   /// 内置核心是否已装（= 内置站全开）。未装载时按空壳算：
   /// 默认空壳是定版口径，宁可先空后开、不许先全开再摘。
-  static bool get isCoreInstalled => _installed;
+  static bool get isCoreInstalled => !kShellOnly && _installed;
 
   static bool get isShell => !_installed;
 
