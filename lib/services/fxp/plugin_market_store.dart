@@ -15,6 +15,7 @@ import 'package:archive/archive_io.dart';
 import '../../hiker/haikuo_store.dart';
 import '../builtin_core_mode.dart';
 import '../builtin_site_modules.dart';
+import '../enc_plugin_store.dart';
 import '../idj_plugin_store.dart';
 import '../jar_bridge.dart';
 import '../site_library.dart';
@@ -220,7 +221,9 @@ int compareMarketVersions(String a, String b) {
       .trim()
       .replaceFirst(RegExp(r'^[vV]'), '')
       .split('.')
-      .map((s) => int.tryParse(RegExp(r'^\d+').firstMatch(s)?.group(0) ?? '') ?? 0)
+      .map(
+        (s) => int.tryParse(RegExp(r'^\d+').firstMatch(s)?.group(0) ?? '') ?? 0,
+      )
       .toList();
   final pa = parts(a);
   final pb = parts(b);
@@ -251,8 +254,11 @@ bool marketIsNew(
   final updated = marketUpdatedAtOf(entry);
   if (updated == null) return false;
   final today = now ?? DateTime.now();
-  final cutoff = DateTime(today.year, today.month, today.day)
-      .subtract(const Duration(days: kMarketNewWindowDays));
+  final cutoff = DateTime(
+    today.year,
+    today.month,
+    today.day,
+  ).subtract(const Duration(days: kMarketNewWindowDays));
   return !updated.isBefore(cutoff);
 }
 
@@ -481,6 +487,28 @@ class PluginMarketStore {
     if (entry.isSiteModule) {
       onProgress?.call(0.62, '正在装站点合集…');
       return _installSiteModuleBytes(bytes, entry, onProgress: onProgress);
+    }
+
+    if (entry.isEnc) {
+      onProgress?.call(0.65, '正在安装 enc 插件…');
+      try {
+        final info = await EncPluginStore.instance.installBytes(
+          bytes,
+          name: entry.name,
+        );
+        final installed = await installedVersions();
+        installed[entry.pluginId] = entry.version;
+        await _writeInstalled(installed);
+        return MarketInstallOutcome(
+          ok: true,
+          message: '已安装 enc 插件「${info.name}」',
+        );
+      } catch (e) {
+        return MarketInstallOutcome(
+          ok: false,
+          message: e is FormatException ? e.message : 'enc 插件安装失败',
+        );
+      }
     }
 
     if (entry.isIdj) {

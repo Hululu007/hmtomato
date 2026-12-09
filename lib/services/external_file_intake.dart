@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../actress/actress_db_import.dart';
 import '../actress/actress_db_source.dart';
 import '../actress/import_job_service.dart';
+import 'enc_plugin_store.dart';
 import 'idj_plugin_store.dart';
 import 'local_file_import.dart';
 import 'site_library.dart';
@@ -37,6 +38,9 @@ enum ExternalIntakeRoute {
   /// .idjplugin 插件包：走插件商店安装链。
   idjPlugin,
 
+  /// .webox.enc 插件包：走 enc 插件店安装登记。
+  encPlugin,
+
   /// 数据库文件：走统一导入认库分发链。
   library,
 
@@ -55,6 +59,9 @@ ExternalIntakeRoute routeExternalIntakeFile(
   final lowerName = name.toLowerCase();
   final ext = lowerName.contains('.') ? lowerName.split('.').last : '';
   if (ext == 'idjplugin') return ExternalIntakeRoute.idjPlugin;
+  if (looksLikeEncPlugin(lowerName, head)) {
+    return ExternalIntakeRoute.encPlugin;
+  }
   if (ext == 'jar') return ExternalIntakeRoute.localJar;
   if (ext == 'sql' || ext == 'db' || ext == 'gz') {
     return ExternalIntakeRoute.library;
@@ -98,9 +105,7 @@ class ExternalIntakeResult {
 class ExternalFileIntakeChannel {
   ExternalFileIntakeChannel._();
 
-  static const MethodChannel _channel = MethodChannel(
-    'fqapp/external_intake',
-  );
+  static const MethodChannel _channel = MethodChannel('fqapp/external_intake');
 
   /// 注册原生推送回调：App 运行中点开文件、原生拷好后推一次
   /// {name, path, ownedCopy, error?}。
@@ -172,6 +177,7 @@ class ExternalFileIntakeService {
     return switch (route) {
       ExternalIntakeRoute.text => await _importText(name, bytes),
       ExternalIntakeRoute.idjPlugin => await _importIdjPlugin(name, bytes),
+      ExternalIntakeRoute.encPlugin => await _importEncPlugin(name, bytes),
       ExternalIntakeRoute.library => await _importLibrary(name, path),
       ExternalIntakeRoute.localJar => ExternalIntakeResult(
         fileName: name,
@@ -183,10 +189,7 @@ class ExternalFileIntakeService {
 
   /// 文本链：与站源管理页批量导入同一条——单文件成一批，
   /// 判型/登记/失败口径全复用，结果取批里唯一一条。
-  Future<ExternalIntakeResult> _importText(
-    String name,
-    List<int> bytes,
-  ) async {
+  Future<ExternalIntakeResult> _importText(String name, List<int> bytes) async {
     final batch = await LocalFileImportService.instance.importPickedFiles([
       (name: name, bytes: bytes, error: null),
     ]);
@@ -198,9 +201,7 @@ class ExternalFileIntakeService {
         message: importFailureZh(result.error),
       );
     }
-    final sites = result.sites
-        .map((s) => '${s.name}（${s.zone}）')
-        .join('、');
+    final sites = result.sites.map((s) => '${s.name}（${s.zone}）').join('、');
     return ExternalIntakeResult(
       fileName: name,
       ok: true,
@@ -232,15 +233,35 @@ class ExternalFileIntakeService {
     }
   }
 
+  Future<ExternalIntakeResult> _importEncPlugin(
+    String name,
+    List<int> bytes,
+  ) async {
+    try {
+      final info = await EncPluginStore.instance.installBytes(
+        bytes,
+        name: name.replaceAll(RegExp(r'\.webox\.enc$|\.enc$'), ''),
+      );
+      return ExternalIntakeResult(
+        fileName: name,
+        ok: true,
+        message: '已安装 enc 插件「${info.name}」',
+      );
+    } catch (e) {
+      return ExternalIntakeResult(
+        fileName: name,
+        ok: false,
+        message: e is FormatException ? e.message : 'enc 插件安装失败',
+      );
+    }
+  }
+
   /// 数据库链：与数据库管理页「选其他文件」同一条——统一分发
   /// 认库＋分段导入，由导入任务服务驱动（切后台照常跑完）；
   /// 这里等它落终局后取统一口汇总行。这里的 path 是原生层备
   /// 好的本地副本（content 拷贝或 file 原路径），分发只读不删，
   /// 临时副本的清理在原生侧 clearPendingFile 时做。
-  Future<ExternalIntakeResult> _importLibrary(
-    String name,
-    String path,
-  ) async {
+  Future<ExternalIntakeResult> _importLibrary(String name, String path) async {
     final job = ImportJobService.instance;
     if (job.isRunning) {
       return ExternalIntakeResult(
@@ -251,9 +272,7 @@ class ExternalFileIntakeService {
     }
     final dispatch = UnifiedImportDispatch(
       source: ActressDbSource.instance,
-      importService: ActressDbImportService(
-        source: ActressDbSource.instance,
-      ),
+      importService: ActressDbImportService(source: ActressDbSource.instance),
       siteLibrary: SiteLibraryService.instance,
     );
     final started = await job.start(
