@@ -219,16 +219,19 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
 
   List<MarketPluginEntry> get _visible {
     final keyword = _keyword.trim().toLowerCase();
-    return _entries
-        .where((entry) {
-          // 市场只列能真正装进本版的站点插件，别的分类不混进来。
-          if (!entry.installable) return false;
-          if (_category != '全部插件' && entry.category != _category) return false;
-          if (keyword.isEmpty) return true;
-          return entry.name.toLowerCase().contains(keyword) ||
-              entry.pluginId.toLowerCase().contains(keyword);
-        })
-        .toList(growable: false);
+    // 更新置顶（2026-12-09 用户令）：可更新的在最前，其余按
+    // updatedAt 最近更新在前；分类筛选/搜索后同口径排。
+    return sortMarketEntries(
+      _entries.where((entry) {
+        // 市场只列能真正装进本版的站点插件，别的分类不混进来。
+        if (!entry.installable) return false;
+        if (_category != '全部插件' && entry.category != _category) return false;
+        if (keyword.isEmpty) return true;
+        return entry.name.toLowerCase().contains(keyword) ||
+            entry.pluginId.toLowerCase().contains(keyword);
+      }),
+      installed: _installed,
+    );
   }
 
   bool _isInstalled(MarketPluginEntry entry) =>
@@ -416,9 +419,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   @override
   Widget build(BuildContext context) {
     final visible = _visible;
-    final installedEntries = _entries
-        .where((entry) => _isInstalled(entry))
-        .toList(growable: false);
+    final installedEntries = sortMarketEntries(
+      _entries.where((entry) => _isInstalled(entry)),
+      installed: _installed,
+    );
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       decoration: BoxDecoration(
@@ -1226,8 +1230,35 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
     );
   }
 
+  /// 游戏商城式绿色「新」标签：绿底白字小角标，近期更新/可更新
+  /// 的条目才挂（判定见 marketIsNew）。
+  Widget _newBadge() {
+    return Container(
+      key: const ValueKey('plugin-market-new-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: const Color(0xFF16A34A),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: const Text(
+        '新',
+        style: TextStyle(
+          fontSize: 9,
+          height: 1.1,
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
   Widget _card(MarketPluginEntry entry) {
     final installed = _isInstalled(entry);
+    final hasUpdate = marketHasUpdate(entry, _installed[entry.pluginId]);
+    final isNew = marketIsNew(
+      entry,
+      installedVersion: _installed[entry.pluginId],
+    );
     final supported = entry.unsupportedReason.isEmpty;
     final busy = _busyId == entry.pluginId;
     // 卡片是窄格子：字号、按钮、行高一起收，系统大字号也做上限，
@@ -1260,6 +1291,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     ),
                   ),
                 ),
+                if (isNew) ...[const SizedBox(width: 4), _newBadge()],
                 if (entry.category.isNotEmpty) ...[
                   const SizedBox(width: 4),
                   Text(
@@ -1297,6 +1329,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                   XpSilverButton(
                     label: !supported
                         ? '不支持'
+                        : hasUpdate
+                        ? '更新'
                         : installed
                         ? '卸载'
                         : '安装',
@@ -1308,6 +1342,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     enabled: !_bulkBusy,
                     onTap: !supported
                         ? () => _showUnsupported(entry)
+                        : hasUpdate
+                        ? () => unawaited(_install(entry))
                         : installed
                         ? () => unawaited(_uninstall(entry))
                         : () => unawaited(_install(entry)),
@@ -1366,6 +1402,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                   padding: const EdgeInsets.fromLTRB(14, 0, 12, 6),
                   child: Row(
                     children: [
+                      if (marketIsNew(
+                        entry,
+                        installedVersion: _installed[entry.pluginId],
+                      )) ...[_newBadge(), const SizedBox(width: 5)],
                       Expanded(
                         child: Text(
                           entry.name,
@@ -1375,9 +1415,38 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                         ),
                       ),
                       Text(
-                        'v${_installed[entry.pluginId] ?? entry.version}',
-                        style: TextStyle(fontSize: 10, color: moyiMutedNow),
+                        marketHasUpdate(entry, _installed[entry.pluginId])
+                            ? 'v${_installed[entry.pluginId]} → v${entry.version}'
+                            : 'v${_installed[entry.pluginId] ?? entry.version}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: marketHasUpdate(
+                                entry,
+                                _installed[entry.pluginId],
+                              )
+                              ? const Color(0xFF22C55E)
+                              : moyiMutedNow,
+                        ),
                       ),
+                      if (marketHasUpdate(
+                        entry,
+                        _installed[entry.pluginId],
+                      )) ...[
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: _busyId.isEmpty
+                              ? () => unawaited(_install(entry))
+                              : null,
+                          child: const Text(
+                            '更新',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF22C55E),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       GestureDetector(
                         onTap: _busyId.isEmpty
