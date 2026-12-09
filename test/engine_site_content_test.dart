@@ -37,6 +37,17 @@ void main() {
       'list': [],
     });
     expect(last.hasMore, false);
+    // pagecount=0（AV研究院 py 源）：总页数未知，有货可翻、空页停。
+    final unknown = parseTvboxCatalog({
+      'page': 1,
+      'pagecount': 0,
+      'list': [
+        {'vod_id': 'v1', 'vod_name': '剧一', 'vod_pic': 'https://x/p.jpg'},
+      ],
+    });
+    expect(unknown.hasMore, true);
+    final empty = parseTvboxCatalog({'page': 2, 'pagecount': 0, 'list': []});
+    expect(empty.hasMore, false);
   });
 
   test('TVBox 详情：多线路多集拆成选集，线路名前缀防重名', () {
