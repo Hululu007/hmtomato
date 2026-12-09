@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'player_extras.dart';
 import 'player_kernel.dart';
 
 class PlayerPreferences {
@@ -116,6 +117,43 @@ class PlayerPreferences {
     }
   }
 
+  static const _volumeGainKey = 'player_volume_gain';
+
+  /// 音量增益档位（批4，默认 100% 不增益）：超 100% 靠原生
+  /// LoudnessEnhancer，控制层监听此值即时下发；不支持的设备
+  /// 原生回 false 由界面提示，档位本身照常落盘。
+  static final ValueNotifier<double> volumeGain = ValueNotifier<double>(1);
+  static bool _volumeGainLoaded = false;
+
+  static Future<void> loadVolumeGain() async {
+    if (_volumeGainLoaded) return;
+    _volumeGainLoaded = true;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      volumeGain.value = VolumeGain.normalize(
+        preferences.getDouble(_volumeGainKey) ?? 1,
+      );
+    } catch (_) {
+      // 异常时退回 100%
+    }
+  }
+
+  @visibleForTesting
+  static void resetVolumeGainForTest() {
+    _volumeGainLoaded = false;
+    volumeGain.value = 1;
+  }
+
+  static Future<void> setVolumeGain(double value) async {
+    volumeGain.value = VolumeGain.normalize(value);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setDouble(_volumeGainKey, volumeGain.value);
+    } catch (_) {
+      // 忽略持久化失败
+    }
+  }
+
   static const _renderModeKey = 'player_render_mode';
 
   /// EXO 渲染方式选择（渲染切换批，默认表面）：起播关键路径上
@@ -184,6 +222,7 @@ class PlayerPreferences {
       throw StateError('Could not save the video decoder preference');
     }
   }
+
   static Future<double> loadPlaybackRate() async {
     final preferences = await SharedPreferences.getInstance();
     final saved = preferences.get(_playbackRateKey);
@@ -258,7 +297,6 @@ enum VideoDecoderPreference {
   final String label;
 }
 
-
 /// 解码器偏好的进程内缓存。
 ///
 /// `NativePlayer.create` 在起播关键路径上，不能 `await` 读盘：等待
@@ -284,6 +322,7 @@ class DecoderPreferenceCache {
     current = value;
   }
 }
+
 double normalizePlaybackRate(double value) {
   if (!value.isFinite || value <= 0) return 1;
   return PlayerPreferences.playbackRates.reduce(

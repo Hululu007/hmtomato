@@ -15,10 +15,12 @@ import '../../services/playback_fallback.dart';
 import '../../services/player_kernel.dart';
 import '../../services/player_layout_preferences.dart';
 import '../../services/player_menu_preferences.dart';
+import '../../services/player_extras.dart';
 import '../../services/player_preferences.dart';
 import '../../services/player_sleep_timer.dart';
 import 'playlet_danmaku_settings.dart';
 import 'player_side_panel.dart';
+import 'player_toast.dart';
 import 'player_track_picker.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 
@@ -214,6 +216,9 @@ Future<void> showPlayerEmbedMenu({
   bool mirrorV = false,
   ValueChanged<bool>? onMirrorHChanged,
   ValueChanged<bool>? onMirrorVChanged,
+  AbLoopController? abLoop,
+  Duration Function()? currentPosition,
+  Future<bool> Function(double gain)? onVolumeGainChanged,
 }) {
   final body = PlayerEmbedMenuBody(
     player: player,
@@ -232,6 +237,9 @@ Future<void> showPlayerEmbedMenu({
     mirrorV: mirrorV,
     onMirrorHChanged: onMirrorHChanged,
     onMirrorVChanged: onMirrorVChanged,
+    abLoop: abLoop,
+    currentPosition: currentPosition,
+    onVolumeGainChanged: onVolumeGainChanged,
   );
   if (landscape) {
     return PlayerSidePanel.show<void>(
@@ -311,6 +319,9 @@ class PlayerEmbedMenuBody extends StatefulWidget {
     this.mirrorV = false,
     this.onMirrorHChanged,
     this.onMirrorVChanged,
+    this.abLoop,
+    this.currentPosition,
+    this.onVolumeGainChanged,
   });
 
   final NativePlayer? player;
@@ -329,6 +340,14 @@ class PlayerEmbedMenuBody extends StatefulWidget {
   final bool mirrorV;
   final ValueChanged<bool>? onMirrorHChanged;
   final ValueChanged<bool>? onMirrorVChanged;
+
+  /// A-B 区间循环（批4）：控制层持有状态机，菜单只摆设 A/设 B/取消。
+  /// 为空时不摆行（与其它可选项同一口径）。
+  final AbLoopController? abLoop;
+  final Duration Function()? currentPosition;
+
+  /// 音量增益下发（批4）：回 false = 本机不支持，菜单 toast 如实提示。
+  final Future<bool> Function(double gain)? onVolumeGainChanged;
 
   @override
   State<PlayerEmbedMenuBody> createState() => _PlayerEmbedMenuBodyState();
@@ -443,6 +462,24 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
             label: '快进步长',
             value: '$step 秒',
             onTap: () => _pickSeekStep(context),
+          ),
+        ),
+        if (widget.abLoop != null)
+          _navRow(
+            key: const ValueKey('embed-menu-ab-loop'),
+            icon: Icons.repeat_on_outlined,
+            label: 'A-B 循环',
+            value: widget.abLoop!.label,
+            onTap: () => _pickAbLoop(context),
+          ),
+        ValueListenableBuilder<double>(
+          valueListenable: PlayerPreferences.volumeGain,
+          builder: (context, gain, _) => _navRow(
+            key: const ValueKey('embed-menu-volume-gain'),
+            icon: Icons.volume_up_outlined,
+            label: '音量增益',
+            value: VolumeGain.label(gain),
+            onTap: () => _pickVolumeGain(context),
           ),
         ),
         _navRow(
@@ -794,6 +831,56 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
       current: PlayerMenuPreferences.boostRate.value,
     );
     if (picked != null) await PlayerMenuPreferences.setBoostRate(picked);
+  }
+
+  /// A-B 循环（批4）：设 A/设 B 取点选瞬间的播放位置。
+  Future<void> _pickAbLoop(BuildContext context) async {
+    final loop = widget.abLoop;
+    if (loop == null) return;
+    final picked = await showEmbedRadioSheet<String>(
+      context,
+      title: 'A-B 循环 · ${loop.label}',
+      options: const [
+        ('setA', '设为 A 点', null),
+        ('setB', '设为 B 点', null),
+        ('clear', '取消循环', null),
+      ],
+      current: '',
+    );
+    if (picked == null || !mounted) return;
+    final pos = widget.currentPosition?.call() ?? Duration.zero;
+    final ok = switch (picked) {
+      'setA' => loop.setA(pos),
+      'setB' => loop.setB(pos),
+      _ => true,
+    };
+    if (picked == 'clear') loop.clear();
+    if (!ok && context.mounted) {
+      PlayerToast.show(
+        context,
+        picked == 'setB' ? 'B 点须晚于 A 点，先设 A 再设 B' : '设置失败',
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// 音量增益（批4）：档位落盘 + 即时下发原生；不支持如实提示。
+  Future<void> _pickVolumeGain(BuildContext context) async {
+    final picked = await showEmbedRadioSheet<double>(
+      context,
+      title: '音量增益',
+      options: [
+        for (final gain in VolumeGain.levels)
+          (gain, VolumeGain.label(gain), gain > 1 ? '超出系统音量上限放大' : null),
+      ],
+      current: PlayerPreferences.volumeGain.value,
+    );
+    if (picked == null) return;
+    await PlayerPreferences.setVolumeGain(picked);
+    final ok = await widget.onVolumeGainChanged?.call(picked) ?? true;
+    if (!ok && context.mounted) {
+      PlayerToast.show(context, '本机不支持音量增益，已保存档位');
+    }
   }
 
   /// ±快进/快退步长（用户 2026-12-08 令：默认从 10 s 收到 5 s）。
