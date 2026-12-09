@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_log.dart';
 import 'encrypted_hive.dart';
 import 'reader_underline_store.dart';
+import 'watch_stats_store.dart';
 
 part 'history_trim.dart';
 
@@ -642,6 +643,11 @@ class LibraryStore implements ReaderStore {
       if (keys.isEmpty) return false;
       await _histBox.deleteAll(keys);
       _localHistoryCount = null;
+      // 删历史记观影墓碑：同步/重导不再把这条复活（180 天/1200 条）。
+      // 墓碑写失败不影响删除本身。
+      try {
+        await WatchStatsStore.instance.recordDeleted(contentId);
+      } catch (_) {}
       return true;
     });
   }
@@ -665,6 +671,11 @@ class LibraryStore implements ReaderStore {
       if (keys.isEmpty) return 0;
       await _histBox.deleteAll(keys);
       _localHistoryCount = null;
+      try {
+        await WatchStatsStore.instance.recordDeletedAll(
+          wanted.map((entry) => entry.$2),
+        );
+      } catch (_) {}
       return keys.length;
     });
   }

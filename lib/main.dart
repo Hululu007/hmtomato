@@ -82,6 +82,8 @@ import 'services/short_series_font_scale.dart';
 import 'services/playlet_share.dart';
 import 'services/poster_cache.dart';
 import 'services/shelf_store.dart';
+import 'services/follow_store.dart';
+import 'services/watch_stats_store.dart';
 import 'services/swipe_guide_store.dart';
 import 'services/local_media_proxy.dart';
 import 'services/local_proxy_preferences.dart';
@@ -255,6 +257,12 @@ Future<void> _initializeLocalData() async {
     optional(() async {
       await DiggStore.instance.init();
       // DiggStore 自己把「不可用」当成「没有点赞」处理（见 _openBox）。
+    }),
+    // 追番关注 + 观影墓碑同样是可选本地数据：开箱失败不能拖住启动，
+    // 各自把「不可用」当成「没有关注/没有墓碑」处理（见 _openBox）。
+    optional(() async {
+      await FollowStore.instance.init();
+      await WatchStatsStore.instance.init();
     }),
     // 「上滑查看更多视频」的一次性标记同样是可选数据：读不到就当没弹过，
     // 弹一次的语义退化成「本次启动弹一次」也不能拖住启动。

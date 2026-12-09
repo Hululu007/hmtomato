@@ -12,6 +12,7 @@ import '../services/api_client.dart';
 import '../services/app_log.dart';
 import '../services/drama_download_store.dart';
 import '../services/episode_source_cache.dart';
+import '../services/follow_stats.dart';
 import '../services/intro_outro_skip.dart';
 import '../services/library_store.dart';
 import '../services/loopback_preheat.dart';
@@ -137,8 +138,8 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   bool _fillFrame = true;
   bool _controlsVisible = true;
   Map<String, dynamic>? _saved;
-  double _watchedSeconds = 0;
-  DateTime? _lastProgressTick;
+  // 观影心跳：只计有效时长（暂停/缓冲/位置不前进/seek 跳变不计）。
+  final WatchHeartbeat _heartbeat = WatchHeartbeat();
   int _loadGeneration = 0;
   bool _disposed = false;
 
@@ -366,6 +367,8 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     final generation = ++_loadGeneration;
     await _persistProgress();
     if (_disposed || generation != _loadGeneration) return;
+    // 切集后心跳按本集重计（完播「有效观看比」按集算，不跨集累加）。
+    _heartbeat.reset();
     _disposeController();
     _completedFired = false;
     _errorFired = false;
@@ -568,13 +571,11 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   // ── 进度落盘（与 PlayerPage 同条目形状） ──────────────────
 
   void _onProgressTick() {
-    final now = DateTime.now();
-    final last = _lastProgressTick;
-    _lastProgressTick = now;
-    if (last != null && _playing && !_buffering && _started) {
-      final elapsed = now.difference(last).inMilliseconds / 1000.0;
-      if (elapsed > 0 && elapsed <= 6) _watchedSeconds += elapsed;
-    }
+    _heartbeat.tick(
+      at: DateTime.now(),
+      positionSeconds: _position.inMilliseconds / 1000.0,
+      playing: _playing && !_buffering && _started,
+    );
     unawaited(_persistProgress());
   }
 
@@ -601,11 +602,15 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
       'duration': durationMs / 1000,
       'maxScroll': durationMs / 1000,
       'cover': widget.cover,
+      'completed': isCompleted(
+        positionSeconds: positionMs / 1000,
+        durationSeconds: durationMs / 1000,
+        effectiveSeconds: _heartbeat.totalCredited,
+      ),
       'time': DateTime.now().millisecondsSinceEpoch,
     };
     _saved = entry;
-    final seconds = _watchedSeconds;
-    _watchedSeconds = 0;
+    final seconds = _heartbeat.drain();
     try {
       await _history.save(entry, watchedSeconds: seconds);
     } catch (_) {
