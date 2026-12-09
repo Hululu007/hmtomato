@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 胶片轮播预览开关（影视区 + 演员库共用一个，2026-12-08 用户令）。
+/// 播放预览总开关（设置页「播放预览」，2026-12-09 用户令；
+/// 原「胶片轮播预览」同键扩口径，持久化值不丢）。
 ///
-/// 默认开：分类导航上方胶片带自动滚动、可见卡静音预览播放。
-/// 关：胶片带变静态海报带（不自动滚动、不取流预览，可手拖），
-/// 不整条隐藏——位置与版式保持，用户仍能点卡进详情。
+/// 默认开：列表封面卡内预览、胶片带预览、首页轮播预览现行口径。
+/// 关：三面全部不自动预览只显示封面（在播即时停、不取流），
+/// 版式位置保持，用户仍能点卡进详情。切换即时生效+持久化。
 class FilmStripPreviewPreferences {
   FilmStripPreviewPreferences._();
 

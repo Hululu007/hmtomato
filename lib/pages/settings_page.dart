@@ -749,17 +749,18 @@ class SettingsPage extends StatelessWidget {
     ),
   );
 
-  /// 胶片轮播预览：影视区与演员库分类导航上方胶片带自动滚动 +
-  /// 可见卡静音预览播放（共用一个开关）。关掉变静态海报带。
+  /// 播放预览总开关（用户 2026-12-09 令）：封面卡内预览、胶片带
+  /// 预览、首页轮播预览共用一个开关。默认开；关掉全部不自动
+  /// 预览只显示封面（在播的即时停），开恢复现行口径。
   SettingsItem _filmStripPreviewItem() => SettingsItem(
     icon: LucideIcons.film,
-    title: '胶片轮播预览',
-    subtitle: '首页轮播与影视区/演员库胶片带静音预览播放，关掉只显示海报',
+    title: '播放预览',
+    subtitle: '封面/胶片带/首页轮播自动静音预览，关掉只显示封面',
     trailingBuilder: (context) => ValueListenableBuilder<bool>(
       valueListenable: FilmStripPreviewPreferences.instance.enabled,
       builder: (context, value, _) => SettingsSwitch(
         value: value,
-        semanticLabel: '胶片轮播预览',
+        semanticLabel: '播放预览',
         onChanged: (v) =>
             unawaited(FilmStripPreviewPreferences.instance.set(v)),
       ),
