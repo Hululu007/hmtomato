@@ -19,6 +19,8 @@ import 'actress_adapter_http.dart';
 import 'actress_library_db.dart';
 import 'actress_work_detail_page.dart';
 import 'actress_adapter_store.dart';
+import '../services/actress_fav_store.dart';
+import '../services/fav_dashboard.dart' show ActressFav;
 
 /// 人物详情页：头像、名、标签、作品数 + 作品卡片网格。
 ///
@@ -741,9 +743,9 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       // 2026-11-26 照 AvPlay 详情页截图改浅色：白底 + 返回/
-      // 名字顶栏；右上只放宫格切换一个真动作（作品列数），
-      // AvPlay 的星标/爱心是人物收藏/关注，我们没有对应功能，
-      // 不编假按钮（见报告）。
+      // 名字顶栏；右上宫格切换（作品列数）+ 星标（女优收藏，
+      // 批6 落地 ActressFavStore 后补的真按钮，此前无对应功能
+      // 故不编假按钮）。
       backgroundColor: AvStyle.bg,
       appBar: AppBar(
         backgroundColor: AvStyle.bg,
@@ -755,6 +757,23 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
         ),
         actions: [
+          if (person != null)
+            ListenableBuilder(
+              listenable: ActressFavStore.instance.listenable,
+              builder: (context, _) {
+                final faved =
+                    ActressFavStore.instance.containsName(person.displayName);
+                return IconButton(
+                  key: const ValueKey('actress-detail-fav-toggle'),
+                  tooltip: faved ? '取消收藏' : '收藏女优',
+                  icon: Icon(
+                    faved ? Icons.star_rounded : Icons.star_border_rounded,
+                    color: faved ? Colors.amber : null,
+                  ),
+                  onPressed: () => unawaited(_toggleFav(person)),
+                );
+              },
+            ),
           IconButton(
             key: const ValueKey('actress-detail-view-toggle'),
             tooltip: '切换作品列数',
@@ -878,6 +897,42 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                   ],
                 ),
         ],
+      ),
+    );
+  }
+
+  /// 星标切换女优收藏（批6）：快照带头像/作品数/最近一部，
+  /// 收藏大屏女优页打开时再用库现数刷新。
+  Future<void> _toggleFav(ActressPerson person) async {
+    if (!ActressFavStore.instance.isReady) {
+      await ActressFavStore.instance.init();
+    }
+    var latestTitle = '';
+    var latestDate = '';
+    for (final work in _works) {
+      if (work.date.compareTo(latestDate) > 0) {
+        latestDate = work.date;
+        latestTitle = work.displayTitle;
+      }
+    }
+    final now = DateTime.now();
+    final added = await ActressFavStore.instance.toggle(
+      ActressFav(
+        name: person.displayName,
+        avatarUrl: person.avatarUrl,
+        localId: person.localId,
+        worksCount: _headerTotal > 0 ? _headerTotal : person.displayWorks,
+        latestWorkTitle: latestTitle,
+        latestWorkDate: latestDate,
+        addedAt: now,
+        updatedAt: now,
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(added ? '已收藏 ${person.displayName}' : '已取消收藏'),
+        duration: const Duration(seconds: 2),
       ),
     );
   }

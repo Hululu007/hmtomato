@@ -81,6 +81,7 @@ import 'services/zakatv_builtin.dart';
 import 'services/short_series_font_scale.dart';
 import 'services/playlet_share.dart';
 import 'services/poster_cache.dart';
+import 'services/actress_fav_store.dart';
 import 'services/shelf_store.dart';
 import 'services/swipe_guide_store.dart';
 import 'services/local_media_proxy.dart';
@@ -250,6 +251,8 @@ Future<void> _initializeLocalData() async {
     // The 加入书架 collection is optional data: a failure here must not block
     // startup, which is why it shares the retryable bootstrap with the history.
     ShelfStore.instance.init(),
+    // 女优收藏（批6）：与书架同为可选本地数据，开箱失败降级空收藏不挡启动。
+    ActressFavStore.instance.init(),
     // 短剧 feed 的 点赞 也是可选本地数据，与书架同一处理：开箱失败不能让
     // 启动失败，否则一个纯装饰性的集合会拖住短剧页之外的所有功能。
     optional(() async {
