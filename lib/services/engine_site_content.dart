@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'drama_playback.dart';
 import 'local_media_proxy.dart';
+import 'maccms_play_page.dart';
 import 'parse_fallback.dart';
 import 'player_tracks.dart';
 import 'drama_site_content.dart';
@@ -313,20 +314,39 @@ DramaPlaySource parseTvboxPlay(Map<String, dynamic> json) {
 }
 
 /// parseTvboxPlay + 解析兜底：parse=1/空址且有原播放页地址时，
-/// 按用户自加解析源轮换嗅探直链；无源/全失败回原错误。
+/// 苹果CMS 播放页先走 player_aaaa 直解（VIP 页封面反推探测），
+/// 再按用户自加解析源轮换嗅探直链；全失败回原错误。
+/// 蜘蛛回的地址本身是苹果CMS 播放页时同样直解，解不出保留原址。
 Future<DramaPlaySource> parseTvboxPlayWithFallback(
   Map<String, dynamic> json, {
   String pageUrl = '',
 }) async {
+  final cover = _text(json['pic']);
   try {
-    return parseTvboxPlay(json);
+    final source = parseTvboxPlay(json);
+    if (isMacCmsPlayUrl(source.url)) {
+      final url = await resolveMacCmsPlayPage(source.url, coverUrl: cover);
+      if (url.isNotEmpty) {
+        return DramaPlaySource(
+          url: url,
+          headers: source.headers,
+          variants: source.variants,
+          subs: source.subs,
+        );
+      }
+    }
+    return source;
   } on StateError {
     final candidate = pageUrl.startsWith('http')
         ? pageUrl
         : _text(json['url']).startsWith('http')
-            ? _text(json['url'])
-            : '';
+        ? _text(json['url'])
+        : '';
     if (candidate.isEmpty) rethrow;
+    if (isMacCmsPlayUrl(candidate)) {
+      final url = await resolveMacCmsPlayPage(candidate, coverUrl: cover);
+      if (url.isNotEmpty) return DramaPlaySource(url: url);
+    }
     final url = await ParseFallbackStore.instance.resolve(candidate);
     if (url.isEmpty) rethrow;
     return DramaPlaySource(url: url);
@@ -388,10 +408,7 @@ class PySiteContentClient extends DramaSiteContentClient
 
   @override
   Future<LocalProxyResponse?> localProxy(Uri uri) async {
-    final json = await _call({
-      'action': 'proxy',
-      'param': uri.queryParameters,
-    });
+    final json = await _call({'action': 'proxy', 'param': uri.queryParameters});
     return parseLocalProxyResponse(json);
   }
 }
@@ -491,9 +508,7 @@ class JsSiteContentClient extends DramaSiteContentClient
           if (_text(tab['name']).isNotEmpty)
             DramaSiteCategory(_xptvEncode(tab['ext']), _text(tab['name'])),
       ];
-      return cats.isEmpty
-          ? const [DramaSiteCategory('all', '全部')]
-          : cats;
+      return cats.isEmpty ? const [DramaSiteCategory('all', '全部')] : cats;
     }
     if (_serverForm) {
       await _ensureInit();
@@ -546,11 +561,13 @@ class JsSiteContentClient extends DramaSiteContentClient
         final tracks = _rows(group['tracks']);
         if (tracks.isEmpty) continue;
         flags.add(_text(group['title']).isEmpty ? '播放' : _text(group['title']));
-        groups.add([
-          for (final track in tracks)
-            '${_text(track['name']).isEmpty ? '播放' : _text(track['name'])}\$'
-                '${_xptvEncode({'ext': track['ext'], 'pan': _text(track['pan'])})}',
-        ].join('#'));
+        groups.add(
+          [
+            for (final track in tracks)
+              '${_text(track['name']).isEmpty ? '播放' : _text(track['name'])}\$'
+                  '${_xptvEncode({'ext': track['ext'], 'pan': _text(track['pan'])})}',
+          ].join('#'),
+        );
       }
       if (groups.isEmpty) {
         throw StateError('XPTV 蜘蛛详情没有线路（getTracks 回空）');
@@ -578,9 +595,7 @@ class JsSiteContentClient extends DramaSiteContentClient
       } catch (_) {
         // 打包型猫源（XPTV bundle 的 jable 等）detail 入参认字符串 id，
         // 数组形态直接抛错：换字符串再试一次，两次都失败抛第二次的诊断。
-        return parseTvboxDetail(
-          await _route('/detail', {'id': seriesId}),
-        );
+        return parseTvboxDetail(await _route('/detail', {'id': seriesId}));
       }
     }
     final json = await JsBridge.run(
@@ -697,10 +712,7 @@ class JarSiteContentClient extends DramaSiteContentClient
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
     if (categoryId == 'all') {
       final json = await JarBridge.callJson(spec, 'homeVideoContent');
-      return DramaSiteCatalogPage(
-        items: parseTvboxItems(json),
-        hasMore: false,
-      );
+      return DramaSiteCatalogPage(items: parseTvboxItems(json), hasMore: false);
     }
     final json = await JarBridge.callJson(spec, 'categoryContent', {
       'tid': categoryId,
