@@ -48,9 +48,11 @@ List<T> coverPreviewPicked<T>({
 }
 
 /// 全局封面预览协调：所有视频列表卡片共用一个名额池，
-/// 同屏并发与 hero/胶片带合并计 ≤[PreviewPlayerBudget.maxTotal]，
-/// 预算给封面预留名额（见 PreviewPlayerBudget），胶片带
-/// pinned 常驻也不许把网格封面挤到 0。
+/// 一次播 6 部（[PreviewPlayerBudget.coverMax]），与 hero/胶片带
+/// 合并计 ≤[PreviewPlayerBudget.maxTotal]，预算给封面预留 6 个
+/// 名额（见 PreviewPlayerBudget），胶片带 pinned 常驻也不许挤占。
+/// 往上滑时前面卡滚出视口比例跌破门槛即被收回名额停播，
+/// 名额转给下面新进入的卡（停留门槛防快速滑动请求风暴）。
 class CoverPreviewCoordinator {
   CoverPreviewCoordinator._();
   static final CoverPreviewCoordinator instance = CoverPreviewCoordinator._();

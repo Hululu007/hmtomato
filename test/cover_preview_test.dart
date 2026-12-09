@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/film_strip_preview_preferences.dart';
 import 'package:fqapp/services/preview_player_budget.dart';
 import 'package:fqapp/widgets/cover_preview.dart';
+import 'package:fqapp/widgets/film_strip/film_strip_preview.dart'
+    show FilmStripSource;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -34,6 +38,41 @@ void main() {
       );
     });
 
+    test('一次播 6 部，往上滑前面滚出停、名额转给下面几部', () {
+      Map<String, ({double ratio, Duration dwell})> frame(
+        List<String> visible,
+      ) => {
+        for (var i = 0; i < 9; i++)
+          'v$i': (
+            ratio: visible.contains('v$i') ? 1.0 : 0.0,
+            // 上面的卡停留更久，先占名额。
+            dwell: Duration(seconds: 9 - i),
+          ),
+      };
+      final first = coverPreviewPickedIds(
+        candidates: frame([
+          'v0',
+          'v1',
+          'v2',
+          'v3',
+          'v4',
+          'v5',
+          'v6',
+          'v7',
+          'v8',
+        ]),
+        cap: PreviewPlayerBudget.coverMax,
+      );
+      expect(first, ['v0', 'v1', 'v2', 'v3', 'v4', 'v5']);
+      // 上滑三行：v0-v2 滚出视口（比例 0），下面 v6-v8 补上，
+      // 仍只播 6 部，滚出的不再被挑中（协调器据此停播释放）。
+      final scrolled = coverPreviewPickedIds(
+        candidates: frame(['v3', 'v4', 'v5', 'v6', 'v7', 'v8']),
+        cap: PreviewPlayerBudget.coverMax,
+      );
+      expect(scrolled, ['v3', 'v4', 'v5', 'v6', 'v7', 'v8']);
+    });
+
     test('同比例停留久的先', () {
       final picked = coverPreviewPickedIds(
         candidates: {
@@ -52,10 +91,12 @@ void main() {
 
     test('胶片带占满上限时封面仍有预留名额（录屏定根回归）', () {
       final budget = PreviewPlayerBudget.instance;
-      expect(PreviewPlayerBudget.maxTotal, 4);
+      expect(PreviewPlayerBudget.maxTotal, 8);
+      expect(PreviewPlayerBudget.coverMax, 6);
       expect(budget.filmStripCap, 2);
-      expect(budget.coverCap, 4);
-      // 胶片带 pinned 常驻占满自己的上限，网格封面仍有 2 个。
+      // hero/胶片不在播时封面也只播 6 部，不占满总封顶。
+      expect(budget.coverCap, 6);
+      // 胶片带 pinned 常驻占满自己的上限，网格封面仍有 6 个。
       budget.setFilmStripActive(budget.filmStripCap);
       expect(budget.coverCap, PreviewPlayerBudget.coverReserve);
       // hero 在播时胶片上限同步收紧，预留不被挤。
@@ -143,12 +184,73 @@ void main() {
         (id: 'b', resolve: resolver('b')),
         (id: 'c', resolve: resolver('c')),
       ]);
-      // 封面预留 2 名额：a/b 先试、失败进冷却后 c 轮到，
-      // 不被失败卡占位堵死（旧实现 c 永不触发）。
+      // a/b/c 都在 6 名额内触发；失败进冷却不占位堵死后续卡
+      // （旧实现失败卡占位时后面的卡永不触发）。
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump();
       expect(calls, containsAll(['a', 'b', 'c']));
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('列表一次播 6 部，上滑后前面停、下面几部接上', (tester) async {
+      final calls = <String>[];
+      final pending = <Completer<FilmStripSource?>>[];
+      CoverPreviewResolver resolver(String id) => () {
+        calls.add(id);
+        final c = Completer<FilmStripSource?>();
+        pending.add(c);
+        return c.future;
+      };
+      final controller = ScrollController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView.builder(
+              controller: controller,
+              itemExtent: 100,
+              itemCount: 9,
+              itemBuilder: (_, i) =>
+                  CoverPreviewLayer(previewId: 'v$i', resolve: resolver('v$i')),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 750)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      // 视口 600 高正好 6 张全可见：只起播这 6 部。
+      expect(calls.toSet(), {'v0', 'v1', 'v2', 'v3', 'v4', 'v5'});
+      // 上滑三行，v0-v2 滚出、v6-v8 进入。
+      controller.jumpTo(300);
+      await tester.pump();
+      // 先 pump 一轮轮询让新进卡登记可见时刻，再真实等停留门槛。
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 750)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(calls.toSet(), {
+        'v0',
+        'v1',
+        'v2',
+        'v3',
+        'v4',
+        'v5',
+        'v6',
+        'v7',
+        'v8',
+      });
+      expect(calls.where((id) => id == 'v6').length, 1);
+      // 收尾：放行挂起取流并卸载，免 pending timer。
+      for (final c in pending) {
+        if (!c.isCompleted) c.complete(null);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 13));
     });
 
     testWidgets('同 previewId 两张卡都触发（双挂载不互相覆盖）', (tester) async {

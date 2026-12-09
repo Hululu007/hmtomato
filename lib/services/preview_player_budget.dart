@@ -3,20 +3,26 @@ import 'package:flutter/foundation.dart';
 /// 同屏预览播放器共享预算：首页 hero + 胶片轮播 + 列表封面预览
 /// 合并计，总上限 [maxTotal]。
 ///
-/// 名额口径（2026-12-09 录屏定根后改）：旧口径总上限 3 且
-/// hero/胶片优先、封面用剩余——影视区胶片带 pinned 常驻屏上
-/// 且能占满 3 个，封面名额恒为 0，站点网格封面永远不播。
-/// 新口径总上限 4（只比旧口径多 1 个静音小窗播放器），且给
-/// 封面预览预留 [coverReserve] 个名额：胶片带最多占
-/// maxTotal-hero-coverReserve，网格封面始终有得播。
+/// 名额口径（2026-12-09 用户令）：列表封面预览一次播 6 部，
+/// 往上滑播下面几部、前面滚出的自动停（协调器按可见比例
+/// 挑选，滚出即收回名额）。hero/胶片带名额并入总封顶
+/// [maxTotal]=8：hero 1 + 胶片带 ≤2 + 封面 6，封面预留
+/// [coverReserve]=6 不许被胶片带挤占——胶片带 pinned 常驻
+/// 时网格封面仍恒有 6 个；hero 在播时胶片带收紧到 1，
+/// 总并发不超 8 防卡顿发热。弱网降级不变（停留门槛+
+/// 失败冷却在协调器层）。
 class PreviewPlayerBudget {
   PreviewPlayerBudget._();
   static final PreviewPlayerBudget instance = PreviewPlayerBudget._();
 
-  static const int maxTotal = 4;
+  static const int maxTotal = 8;
 
   /// 给列表封面预览预留的名额，胶片带不许占。
-  static const int coverReserve = 2;
+  static const int coverReserve = 6;
+
+  /// 列表封面预览同屏并发上限：一次播 6 部，多了不播
+  /// （hero/胶片不在播时也不许封面自己占满总封顶）。
+  static const int coverMax = 6;
 
   /// hero 当前是否占着一个预览名额（0/1）。
   final ValueNotifier<int> heroActive = ValueNotifier<int>(0);
@@ -42,12 +48,13 @@ class PreviewPlayerBudget {
     return cap < 0 ? 0 : cap;
   }
 
-  /// 封面预览可用名额：总上限扣 hero 与胶片带在播。
-  /// 胶片带守 [filmStripCap] 时恒 ≥[coverReserve]（hero 在播
-  /// 时 strip 上限同步收紧，预留不被挤）。
+  /// 封面预览可用名额：总上限扣 hero 与胶片带在播，再封顶
+  /// [coverMax]。胶片带守 [filmStripCap] 时恒为 [coverReserve]
+  /// （hero 在播时 strip 上限同步收紧，预留不被挤）。
   int get coverCap {
     final cap = maxTotal - heroActive.value - filmStripActive.value;
-    return cap < 0 ? 0 : cap;
+    if (cap < 0) return 0;
+    return cap > coverMax ? coverMax : cap;
   }
 
   void setHeroActive(bool active) {
