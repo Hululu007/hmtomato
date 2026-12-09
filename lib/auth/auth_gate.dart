@@ -27,7 +27,7 @@ const String kAuthFeedBackupUrl =
 /// 同一鉴权帖原文（纯文本，与 auth/feed.txt 同格式，部署见
 /// tools/auth_cf_worker/）。只在 TG 主源与 GitHub 镜像都拉不到时才读；
 /// 拉闸以主源为准口径不变，CF 内容走同一套解析与验签判定，不放宽。
-const String kAuthFeedCfUrl = 'https://auth.ystv.top/feed.txt';
+const String kAuthFeedCfUrl = 'https://hmauth.ystv.top/feed.txt';
 
 /// 官方包名。四壳同步时只改这一行。
 const String kAuthOfficialPackage = 'com.hongmeng.shijie';

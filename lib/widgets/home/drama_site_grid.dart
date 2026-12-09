@@ -15,6 +15,7 @@ import '../../services/midnight_gate.dart';
 import '../../services/site_health_tracking_client.dart';
 import '../../services/xbpq_content.dart';
 import '../../services/source_registry.dart';
+import '../film_strip/film_strip_preview.dart' show FilmStripSource;
 import '../series_detail/moyi_detail_theme.dart';
 import 'home_feed_states.dart';
 import 'home_media_card.dart';
@@ -512,6 +513,21 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                   actressAvatarName: item.isActressFolder ? item.title : '',
                 ),
                 coverWidth: cardWidth,
+                previewId: 'site:${widget.siteId}:${item.id}',
+                previewResolver: item.isFolder
+                    ? null
+                    : () async {
+                        final source = await resolveSitePreviewSource(
+                          widget.siteId,
+                          item,
+                        );
+                        return source == null
+                            ? null
+                            : FilmStripSource(
+                                source.url,
+                                keyHex: source.keyHex,
+                              );
+                      },
                 onTap: () => openDramaSiteItem(context, widget.siteId, item),
               );
             }, childCount: _items.length),
@@ -656,6 +672,21 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
                       actressAvatarName: item.isActressFolder ? item.title : '',
                     ),
                     coverWidth: width,
+                    previewId: 'site:${widget.siteId}:${item.id}',
+                    previewResolver: item.isFolder
+                        ? null
+                        : () async {
+                            final source = await resolveSitePreviewSource(
+                              widget.siteId,
+                              item,
+                            );
+                            return source == null
+                                ? null
+                                : FilmStripSource(
+                                    source.url,
+                                    keyHex: source.keyHex,
+                                  );
+                          },
                     onTap: () =>
                         openDramaSiteItem(context, widget.siteId, item),
                   );

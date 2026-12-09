@@ -2035,6 +2035,28 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       hasHd:
           drama.category.contains('高清') ||
           drama.tags.any((tag) => tag.contains('高清')),
+      previewId: 'nvku:${drama.id}',
+      previewResolver: drama.source == 'mounted'
+          ? null
+          : () async {
+              try {
+                final detail = await widget.repository
+                    .detail(drama)
+                    .timeout(const Duration(seconds: 4));
+                if (detail.episodes.isEmpty) return null;
+                final plan = await widget.repository
+                    .resolve(detail.drama, detail.episodes.first)
+                    .timeout(const Duration(seconds: 4));
+                return plan.url.isEmpty
+                    ? null
+                    : FilmStripSource(
+                        plan.url,
+                        keyHex: plan.decryptionKey,
+                      );
+              } catch (_) {
+                return null;
+              }
+            },
       onTap: () => unawaited(_play(drama)),
     );
   }

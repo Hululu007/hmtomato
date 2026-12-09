@@ -11,6 +11,7 @@ import '../../services/app_theme.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/poster_cache.dart';
 import '../../services/shell_proxy_url.dart';
+import '../cover_preview.dart';
 import '../cover_tag_chip.dart';
 import '../media_card.dart' show mediaLengthLabel;
 import 'home_design.dart';
@@ -264,12 +265,20 @@ class HomeMediaCard extends StatelessWidget {
   /// 搜索结果需要——长度是判断一本书能不能读下去的关键信息。
   final bool showLength;
 
+  /// 封面自动预览片头（2026-12-09 用户令所有视频列表封面
+  /// 自动播放预览）：传了且是视频 kind 时，可见卡卡内静音
+  /// 预览（全局并发协调，失败留封面）。[previewId] 全局唯一。
+  final CoverPreviewResolver? previewResolver;
+  final String previewId;
+
   const HomeMediaCard({
     super.key,
     required this.item,
     required this.onTap,
     this.coverWidth,
     this.showLength = false,
+    this.previewResolver,
+    this.previewId = '',
   });
 
   @override
@@ -299,6 +308,12 @@ class HomeMediaCard extends StatelessWidget {
                         item: item,
                         cacheWidth: (width * pixelRatio).ceil(),
                       ),
+                      if (previewResolver != null && isVideoKind(item.kind))
+                        CoverPreviewLayer(
+                          previewId:
+                              previewId.isEmpty ? item.id : previewId,
+                          resolve: previewResolver!,
+                        ),
                       // 只有带配色的角标才是促销标签；没有颜色的 tag 是
                       // 搜索结果里的分类文字，不在封面上重复。
                       if (item.tag case final MediaTag tag when tag.hasColors)

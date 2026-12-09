@@ -9,6 +9,7 @@ import '../../services/cultivation.dart';
 import '../../services/drama_site_content.dart';
 import '../../services/drama_site_play.dart';
 import '../../services/source_registry.dart';
+import '../film_strip/film_strip_preview.dart' show FilmStripSource;
 import '../series_detail/moyi_detail_theme.dart';
 import 'home_feed_states.dart';
 import 'home_media_card.dart';
@@ -300,6 +301,21 @@ class _HomeFilmZoneState extends State<HomeFilmZone> {
                       kind: 'film',
                     ),
                     coverWidth: cardWidth,
+                    previewId: 'site:${section.siteId}:${item.id}',
+                    previewResolver: item.isFolder
+                        ? null
+                        : () async {
+                            final source = await resolveSitePreviewSource(
+                              section.siteId,
+                              item,
+                            );
+                            return source == null
+                                ? null
+                                : FilmStripSource(
+                                    source.url,
+                                    keyHex: source.keyHex,
+                                  );
+                          },
                     onTap: () =>
                         openDramaSiteItem(context, section.siteId, item),
                   );
