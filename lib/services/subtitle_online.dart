@@ -669,10 +669,11 @@ class MountedSubtitle {
   final String sourceId;
 
   /// 在线字幕缓存文件名（online_subtitles 目录下），换集/重进
-  /// 按快照重挂时读它；本地导入为空。
+  /// 按快照重挂时读它，MPV 页按它拼 file:// 外挂轨；本地导入为空。
   final String cacheFile;
 
-  /// 本地导入文件路径，换集/重进按快照重挂时读它；在线为空。
+  /// 本地导入文件路径，换集/重进按快照重挂时读它，MPV 页
+  /// 按它拼 file:// 外挂轨；在线为空。
   final String localPath;
 
   MountedSubtitle copyWith({bool? enabled, int? delayMs, double? fontScale}) {
@@ -988,6 +989,7 @@ class SubtitleSiteMemory {
     }
   }
 }
+
 
 /// 三站搜索+下载服务。网络失败逐站吞掉、汇总其余站结果；
 /// 全失败抛错给 UI 明说。

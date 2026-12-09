@@ -17,11 +17,13 @@ import '../services/intro_outro_skip.dart';
 import '../services/library_store.dart';
 import '../services/loopback_preheat.dart';
 import '../services/mdk_subtitle_overlay.dart';
+import '../services/mounted_subtitle_kernel.dart';
 import '../services/playback_resume.dart';
 import '../services/player_history.dart';
 import '../services/player_kernel.dart';
 import '../services/player_preferences.dart';
 import '../services/player_tracks.dart';
+import '../services/subtitle_online.dart';
 import '../services/subtitle_sub_convert.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import '../widgets/player/player_embed_menu.dart' show showSkipSettingsDialog;
@@ -128,6 +130,10 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   bool _errorSuggestsExo = false;
   List<ExternalSubtitle> _externalSubs = const [];
   bool _defaultSubApplied = false;
+
+  /// 在线挂载字幕是否已在本页生效（G2）：生效时默认外挂轨不抢，
+  /// 卸载／关掉时清叠加并恢复默认外挂轨选择。
+  bool _onlineSubApplied = false;
   String _subtitleLabel = '关闭';
   List<SubCue> _overlayCues = const [];
   String _overlayText = '';
@@ -167,6 +173,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     );
     _history = PlayerHistory(widget.historyStore ?? LibraryStore.instance);
     WidgetsBinding.instance.addObserver(this);
+    mountedSubtitle.addListener(_onMountedSubtitleChanged);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _onProgressTick();
@@ -206,6 +213,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   void dispose() {
     _disposed = true;
     _loadGeneration++;
+    mountedSubtitle.removeListener(_onMountedSubtitleChanged);
     unawaited(_persistProgress());
     _progressTimer?.cancel();
     _hideTimer?.cancel();
@@ -384,6 +392,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
       _duration = Duration.zero;
       _externalSubs = const [];
       _defaultSubApplied = false;
+      _onlineSubApplied = false;
       _subtitleLabel = '关闭';
       _overlayCues = const [];
       _overlayText = '';
@@ -454,6 +463,9 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
         _loading = false;
       });
       await controller.play();
+      // 在线挂载已在入页前挂好时（详情预取／自动挂载），本集先挂
+      // 在线字幕再看默认轨；无挂载时本调用是空操作。
+      _applyMountedSubtitleToOverlay();
       _applyDefaultSubtitleOnce();
       _pokeControls();
     } catch (error, stack) {
@@ -538,12 +550,52 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
   }
 
   void _applyDefaultSubtitleOnce() {
-    if (_defaultSubApplied || _externalSubs.isEmpty) return;
+    if (_defaultSubApplied ||
+        _onlineSubApplied ||
+        _externalSubs.isEmpty) {
+      return;
+    }
     _defaultSubApplied = true;
     final picked = pickDefaultExternalSubtitle(_externalSubs);
     if (picked != null && mdkOverlaySubtitleSupported(picked)) {
       unawaited(_selectOverlaySubtitle(picked, silent: true));
     }
+  }
+
+  /// 在线挂载字幕面接（G2）：监听 `mountedSubtitle`，有值时把
+  /// `MountedSubtitle.cues` 直转 MDK 的 `SubCue` 列填
+  /// `_overlayCues`（`delayMs` 已折进起止时间，见
+  /// `mountedSubtitleOverlayCues`）；变 null／关掉／无 cue
+  /// 时清叠加并恢复默认外挂轨选择。ASS 样式丢弃只取文本，与
+  /// 现有 MDK 叠加路口径一致；字号倍率本页叠加层不消费（与
+  /// 站内轨同口径）。
+  void _onMountedSubtitleChanged() {
+    _applyMountedSubtitleToOverlay();
+  }
+
+  void _applyMountedSubtitleToOverlay() {
+    if (_disposed) return;
+    final mounted = mountedSubtitle.value;
+    final cues = mountedSubtitleOverlayCues(mounted);
+    if (cues.isEmpty) {
+      if (!_onlineSubApplied) return;
+      _onlineSubApplied = false;
+      _defaultSubApplied = false;
+      setState(() {
+        _overlayCues = const [];
+        _overlayText = '';
+        _subtitleLabel = '关闭';
+      });
+      _applyDefaultSubtitleOnce();
+      return;
+    }
+    _onlineSubApplied = true;
+    _defaultSubApplied = true;
+    setState(() {
+      _overlayCues = cues;
+      _subtitleLabel = mounted?.name ?? '在线字幕';
+      _overlayText = subtitleCueAt(cues, _position)?.text ?? '';
+    });
   }
 
   Future<void> _selectOverlaySubtitle(

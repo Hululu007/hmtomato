@@ -14,6 +14,7 @@ import '../services/drama_download_store.dart';
 import '../services/episode_source_cache.dart';
 import '../services/library_store.dart';
 import '../services/loopback_preheat.dart';
+import '../services/mounted_subtitle_kernel.dart';
 import '../services/mpv_subtitle_delivery.dart';
 import '../services/playback_resume.dart';
 import '../services/player_history.dart';
@@ -24,6 +25,7 @@ import '../services/player_preferences.dart';
 import '../services/follow_stats.dart';
 import '../services/intro_outro_skip.dart';
 import '../services/player_tracks.dart';
+import '../services/subtitle_online.dart';
 import '../widgets/player/player_embed_menu.dart' show showSkipSettingsDialog;
 import '../widgets/player/playlet_danmaku_layer.dart';
 import '../widgets/player/playlet_danmaku_loader.dart';
@@ -139,6 +141,10 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
   bool _errorSuggestsExo = false;
   List<ExternalSubtitle> _externalSubs = const [];
   bool _defaultSubApplied = false;
+
+  /// 在线挂载字幕是否已在本页生效（G1）：生效时默认外挂轨不抢，
+  /// 卸载／关掉时恢复默认外挂轨选择。
+  bool _onlineSubApplied = false;
   String _subtitleLabel = '关闭';
 
   /// 红果弹幕（运维三件批件二）：时间轴／调度／开关／设置与
@@ -189,6 +195,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
     );
     _history = PlayerHistory(widget.historyStore ?? LibraryStore.instance);
     WidgetsBinding.instance.addObserver(this);
+    mountedSubtitle.addListener(_onMountedSubtitleChanged);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _onProgressTick();
@@ -340,6 +347,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
   void dispose() {
     _disposed = true;
     _loadGeneration++;
+    mountedSubtitle.removeListener(_onMountedSubtitleChanged);
     unawaited(_persistProgress());
     _progressTimer?.cancel();
     _danmakuProgressTimer?.cancel();
@@ -464,6 +472,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
       _duration = Duration.zero;
       _externalSubs = const [];
       _defaultSubApplied = false;
+      _onlineSubApplied = false;
       _subtitleLabel = '关闭';
     });
     // 弹幕切集：整池作废后按本集 vid 与续播起点重灌（与 EXO 页
@@ -509,6 +518,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
         _externalSubs = subs;
         _loading = false;
       });
+      // 在线挂载已在入页前挂好时（详情预取／自动挂载），本集取到
+      // 外挂轨后立即挂上，不等默认轨；无挂载时本调用是空操作。
+      unawaited(_applyMountedSubtitle());
       _pokeControls();
     } catch (error, stack) {
       AppLog.w('mpv', 'MPV 起播失败', error: error, stack: stack);
@@ -623,10 +635,64 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
   }
 
   void _applyDefaultSubtitleOnce() {
-    if (_defaultSubApplied || _externalSubs.isEmpty) return;
+    if (_defaultSubApplied || _onlineSubApplied || _externalSubs.isEmpty) {
+      return;
+    }
     _defaultSubApplied = true;
     final picked = pickDefaultExternalSubtitle(_externalSubs);
     if (picked != null) unawaited(_selectExternalSubtitle(picked));
+  }
+
+  /// 在线挂载字幕面接（G1）：监听 `mountedSubtitle`，有值时把
+  /// 缓存文件包成 `ExternalSubtitle(file://…)` 走现有
+  /// `_selectExternalSubtitle`（MPV/libass 原生吃 ASS）；变
+  /// null／关掉／无 cue 时恢复默认外挂轨选择。缓存文件尚在
+  /// 落盘（下载刚返回）时不标记已应用，默认轨先顶上，下一次
+  /// 挂载变化再挂。
+  void _onMountedSubtitleChanged() {
+    unawaited(_applyMountedSubtitle());
+  }
+
+  Future<void> _applyMountedSubtitle() async {
+    if (_disposed) return;
+    final generation = _loadGeneration;
+    final mounted = mountedSubtitle.value;
+    if (mounted == null || !mounted.enabled || mounted.cues.isEmpty) {
+      if (_onlineSubApplied) _restoreDefaultSubtitle();
+      return;
+    }
+    // 同步占位：在线字幕优先，默认轨不再抢；文件凭据无效时
+    // 下面再放开回落默认轨。
+    _onlineSubApplied = true;
+    _defaultSubApplied = true;
+    final ext = await mpvExternalSubtitleForMounted(mounted);
+    if (_disposed || generation != _loadGeneration) return;
+    if (ext == null) {
+      _onlineSubApplied = false;
+      _defaultSubApplied = false;
+      _applyDefaultSubtitleOnce();
+      return;
+    }
+    await _selectExternalSubtitle(ext);
+  }
+
+  void _restoreDefaultSubtitle() {
+    _onlineSubApplied = false;
+    _defaultSubApplied = false;
+    final picked = pickDefaultExternalSubtitle(_externalSubs);
+    if (picked != null) {
+      _defaultSubApplied = true;
+      unawaited(_selectExternalSubtitle(picked));
+      return;
+    }
+    final player = _player;
+    if (player == null) return;
+    unawaited(() async {
+      try {
+        await player.setSubtitleTrack(mk.SubtitleTrack.no());
+      } catch (_) {}
+      if (!_disposed) setState(() => _subtitleLabel = '关闭');
+    }());
   }
 
   Future<void> _selectExternalSubtitle(ExternalSubtitle sub) async {
