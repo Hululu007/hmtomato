@@ -47,6 +47,7 @@ const String kPluginMarketIndexUrl =
 const List<String> kPluginMarketProxies = <String>[
   'https://gh-proxy.com/',
   'https://gh-proxy.playdreamer.cn/',
+  'https://gh-proxy.org/',
 ];
 
 /// 索引镜像候选：直连 raw → jsDelivr CDN → 加速前缀，失败自动换源。
@@ -495,6 +496,8 @@ class PluginMarketStore {
     final target = base.resolve(entry.url).toString();
     for (final url in <String>[
       target,
+      if (!entry.url.startsWith('http'))
+        'https://cdn.jsdelivr.net/gh/hoyittvggfh45/fanren-apk-plugins@main/${entry.url}',
       for (final proxy in kPluginMarketProxies) '$proxy$target',
     ]) {
       try {

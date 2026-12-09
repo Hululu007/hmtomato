@@ -38,4 +38,9 @@ void main() {
     final source = utf8.decode(payload!, allowMalformed: true);
     expect(source.contains('def '), isTrue, reason: 'py 载荷应是真正的蜘蛛源码');
   });
+
+  test('市场索引多源兜底齐全', () {
+    expect(kPluginMarketIndexMirrors.length, greaterThanOrEqualTo(2));
+    expect(kPluginMarketProxies.length, greaterThanOrEqualTo(3));
+  });
 }
