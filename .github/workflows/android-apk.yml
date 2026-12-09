@@ -96,7 +96,7 @@ jobs:
     permissions:
       # The tag Release step at the end of this job creates a Release and
       # uploads assets; the workflow-level default is read-only, so this
-      # job overrides it. The dart-gate job keeps the read-only default.
+      # job overrides it.
       contents: write
     defaults:
       run:
@@ -459,18 +459,10 @@ jobs:
           printf 'has_release_signing=true\n' >> "$GITHUB_OUTPUT"
           printf 'Verified release signing certificate: %s\n' "$actual_signer"
 
-      # Analysis/tests now live in the `dart-gate` job, which runs in parallel
-      # with this one. Two reasons it moved out:
-      #   1. It is the single largest step (~5.5 min of a ~14 min run) and it
-      #      shares no inputs with the Rust cross-compile or the Gradle build,
-      #      so running it inside this job serialised work that can overlap.
-      #   2. `flutter test` registers the dev-only integration_test plugin, so
-      #      this release build had to re-resolve packages afterwards to keep
-      #      that module out of release registration. With the tests in another
-      #      job that hazard no longer exists on this path.
-      # The trade-off is one extra Flutter SDK install on the gate's runner;
-      # the pub get below still has to run because the release build needs the
-      # resolved package config and the regenerated plugin registrant.
+      # No CI test gate (user order 2026-12-09): this workflow only builds
+      # and publishes the APK. The pub get below still has to run because
+      # the release build needs the resolved package config and the
+      # regenerated plugin registrant.
       # Chaquopy builds the embedded Python environment at compile time:
       # android/app/build.gradle.kts pins version 3.11 and installs pip
       # requirements into the APK. The runner image does not ship Python
@@ -648,7 +640,7 @@ jobs:
               "$release_dir/build-info.txt"
           else
             gh release create "$GITHUB_REF_NAME" \
-              --title "鸿蒙番茄 ${GITHUB_REF_NAME}" \
+              --title "鸿蒙视界 ${GITHUB_REF_NAME}" \
               --notes "App commit: $GITHUB_SHA. Release signer SHA-256: $RELEASE_SIGNER_SHA256. 与前轮同一签名，可覆盖安装。" \
               "$release_dir/$apk_name" "$release_dir/$apk_name.sha256" \
               "$release_dir/build-info.txt"
@@ -698,88 +690,3 @@ jobs:
       - name: Remove temporary signing file
         if: always()
         run: rm -f -- "$RUNNER_TEMP/fqapp-release.jks"
-
-  # The Dart gate used to be four steps inside `apk`. It has no dependency on
-  # the Android toolchain, the NDK, Gradle, or the Rust cross-compile -- only
-  # on the Flutter SDK and the resolved package config -- so it runs here in
-  # parallel and drops ~5.5 minutes off the wall clock of the apk job.
-  #
-  # It is NOT a reduced suite: `flutter test` with no arguments is the same
-  # full run (2000+ tests) the apk job used to execute, and scripts/test_quick.sh
-  # documents that full run as the pre-handoff gate.
-  dart-gate:
-    runs-on: ubuntu-24.04
-    # 12.69/12.70 两版全量测试跑满 30 分钟被取消、门禁没跑完：
-    # 超时提到 90 并 4 分片并行（全量不减，analyze/JNI 只在分片 0 跑）。
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    defaults:
-      run:
-        shell: bash
-        working-directory: app
-    steps:
-      - name: Check out app source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          path: app
-          persist-credentials: false
-
-      # No Rust toolchain, no NDK, no Gradle, no Node: this job only needs the
-      # SDK. test/rust_host_integration_test.dart drives a real Dart -> FRB ->
-      # Rust call, and it is built to SKIP (never fail, never silently pass)
-      # when the host cdylib is absent, which is exactly this case. The job
-      # that builds that library, `apk`, runs that test for real through
-      # scripts/run_rust_host_tests.sh.
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-
-      - name: Resolve Dart package dependencies
-        run: flutter pub get --enforce-lockfile
-
-      # Flutter 3.50 makes info-level issues fatal by default: the
-      # flutter/material deprecation alone (464 files, still supported, only
-      # deprecated) would fail the gate with zero errors. --no-fatal-infos
-      # keeps errors and warnings fatal while letting infos through.
-      - name: Analyze
-        if: matrix.shard == 0
-        run: flutter analyze --no-pub --no-fatal-infos
-
-      # 2026-12-29: App 包名迁到 com.hongmeng.fanqie 之后，native/ 里的
-      # JNI 导出符号还停在旧包名 com.fanrenxiuxianguanyingchuan，JNI 按
-      # 「包名_类名_方法名」查不到就 UnsatisfiedLinkError——海阔规则站全部
-      # 「规则执行失败，请稍后重试」，听书倍速链也建不起来。C 侧编译不报错、
-      # Dart 侧测试也预不出来，只能静态核对，所以留住这道闸。
-      - name: Check JNI bindings
-        if: matrix.shard == 0
-        run: python3 scripts/check_jni_bindings.py .
-
-      # Size is review context, not a quality gate. Even a reporting error
-      # must not block the build; analysis and functional checks stay enforced.
-      - name: Report source sizes (informational)
-        if: matrix.shard == 0
-        continue-on-error: true
-        run: bash scripts/check_line_budget.sh
-
-      # --reporter compact prints progress ticks instead of one line per
-      # passing test: passing tests whose names contain "failed"/"error"
-      # (error-handling coverage) no longer look like failures in the log,
-      # while failing tests still print their full exception and stack trace.
-      # --concurrency defaults to half the cores; it was pinned to 2 when this
-      # ran alongside the Rust cross-compile in one runner. Here the suite owns
-      # the whole 4-vCPU machine, so 4 keeps every core busy.
-      - name: Install CJK test font
-        # 预览/金图测试要读 /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc；
-        # ubuntu-24.04 跑机默认没装，缺了报 PathNotFoundException。
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-cjk
-
-      - name: Test
-        run: >-
-          flutter test --no-pub --concurrency=4 --reporter compact --total-shards=4 --shard-index=${{ matrix.shard }}
