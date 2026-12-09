@@ -29,6 +29,8 @@ import '../services/media_history_store.dart';
 import '../services/nonvideo_play.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_store.dart';
+import '../services/favorite_enrich.dart';
+import '../services/film_detail_fill.dart' show resolveFilmCode;
 import '../services/source_registry.dart';
 import '../services/update_check_gate.dart';
 import '../widgets/bookshelf_card.dart';
@@ -181,6 +183,11 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   /// 已完成入场动画的条目下标：HomeEntrance 只在首屏（index 0–5）播一次，
   /// 滚动回看不重放（HomeEntrance 的 animate 开关约定）。
   final Set<int> _entered = {};
+
+  /// 收藏补全本会话已试条目键：补不到不反复发请求（空结果
+  /// 不钉死数据，但同会话不轰炸四源）。
+  final Set<String> _favoriteEnrichTried = {};
+  bool _favoriteEnrichRunning = false;
   late final Listenable _historyChanges;
   late final Listenable _readTimeChanges;
   late final ValueListenable<int> _shelfChanges;
@@ -207,6 +214,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     if (visible) {
       _load();
       unawaited(_refreshUpdates());
+      unawaited(_enrichFavorites());
     }
   }
 
@@ -279,6 +287,55 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_visible && state == AppLifecycleState.resumed) {
       unawaited(_refreshUpdates());
+    }
+  }
+
+  /// 收藏补全（2026-12-09 新学批3）：影视收藏条目缺封面/
+  /// 作者且能提番号时，四源顺序补全后只填空位回写书架。
+  /// 每轮至多 12 条、并发 2；补不到留原样，下会话再试。
+  Future<void> _enrichFavorites() async {
+    if (_favoriteEnrichRunning) return;
+    _favoriteEnrichRunning = true;
+    try {
+      final pending = <(String, String)>[]; // (shelfKey, code)
+      for (final record in ShelfStore.instance.records()) {
+        final item = record.item;
+        if (item.kind != 'film' && item.kind != 'video') continue;
+        if (item.cover.trim().isNotEmpty && item.author.trim().isNotEmpty) {
+          continue;
+        }
+        final key = ShelfStore.keyOf(item);
+        if (_favoriteEnrichTried.contains(key)) continue;
+        final code = resolveFilmCode(
+          id: item.seriesId ?? item.id,
+          title: item.title,
+        );
+        if (code.isEmpty) continue;
+        pending.add((key, code));
+        if (pending.length >= 12) break;
+      }
+      for (var i = 0; i < pending.length; i += 2) {
+        if (!mounted) return;
+        await Future.wait(
+          pending.skip(i).take(2).map((entry) async {
+            _favoriteEnrichTried.add(entry.$1);
+            try {
+              final fill = await favoriteEnricher.enrich(entry.$2);
+              if (fill.isEmpty) return;
+              await ShelfStore.instance.fillMissingFields(
+                entry.$1,
+                title: fill.title,
+                cover: fill.cover,
+                author: fill.cast.join(' / '),
+              );
+            } catch (_) {
+              // 单条补全失败不拖垮书架，下会话再试。
+            }
+          }),
+        );
+      }
+    } finally {
+      _favoriteEnrichRunning = false;
     }
   }
 
