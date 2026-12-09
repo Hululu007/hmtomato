@@ -236,6 +236,48 @@ class ShelfStore {
     }
   }
 
+  /// 收藏补全回填（2026-12-09 新学批3）：只填空位——封面/
+  /// 作者为空、标题为空或「未知作品」或纯番号时才写，addedAt
+  /// 与 auto 标记原样保留（排序与墓碑口径不动）。条目已被
+  /// 移出书架则不复活。返回是否真的写了。
+  Future<bool> fillMissingFields(
+    String key, {
+    String title = '',
+    String cover = '',
+    String author = '',
+  }) async {
+    final box = _openBox;
+    if (box == null) return false;
+    final raw = box.get(key);
+    if (raw is! Map) return false;
+    final record = Map<String, dynamic>.from(raw);
+    var changed = false;
+    final oldTitle = (record['title']?.toString() ?? '').trim();
+    final titleIsPlaceholder =
+        oldTitle.isEmpty ||
+        oldTitle == '未知作品' ||
+        RegExp(r'^[A-Za-z]{2,10}[-_ ]?\d{2,8}$').hasMatch(oldTitle) ||
+        RegExp(r'^\d{6}[-_]\d{2,3}$').hasMatch(oldTitle);
+    if (titleIsPlaceholder && title.trim().isNotEmpty) {
+      record['title'] = title.trim();
+      changed = true;
+    }
+    if ((record['cover']?.toString() ?? '').trim().isEmpty &&
+        cover.trim().isNotEmpty) {
+      record['cover'] = cover.trim();
+      changed = true;
+    }
+    if ((record['author']?.toString() ?? '').trim().isEmpty &&
+        author.trim().isNotEmpty) {
+      record['author'] = author.trim();
+      changed = true;
+    }
+    if (!changed) return false;
+    await box.put(key, record);
+    _revision.value++;
+    return true;
+  }
+
   Future<void> clear() async {
     final box = _openBox;
     if (box == null) return;

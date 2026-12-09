@@ -34,6 +34,7 @@ import '../services/cultivation.dart';
 import '../services/drama_site_content.dart' show DramaSiteItem;
 import '../services/detail_stills_resolver.dart';
 import '../services/film_detail_fill.dart';
+import '../services/review_aggregate.dart' show ShortReview;
 import '../services/hongguo_seasons.dart';
 import '../services/library_store.dart';
 import '../services/native_player.dart' show NativePlayer;
@@ -57,6 +58,7 @@ import '../widgets/series_detail/series_detail_theme.dart';
 import '../widgets/series_detail/series_detail_top_bar.dart';
 import '../widgets/series_detail/film_inline_player.dart';
 import '../widgets/series_detail/film_stills_gallery.dart';
+import '../widgets/series_detail/film_short_reviews.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'detail_page.dart' show openBookDetail;
 import 'kernel_player_page.dart' show KernelPlayerPage;
@@ -122,6 +124,7 @@ class SeriesDetailPage extends StatefulWidget {
     this.onFilmCategoryTap,
     this.siteSearchLoader,
     this.filmFillLoader,
+    this.shortReviewsLoader,
     this.tmdbDetailLoader,
     this.engineSiteId = '',
     this.shelfSiteId = '',
@@ -261,6 +264,10 @@ class SeriesDetailPage extends StatefulWidget {
   /// 已匹配到的 `_codeMeta`。
   final Future<FilmDetailFill> Function(String code, CodeMeta? meta)?
   filmFillLoader;
+
+  /// 短评聚合加载器（测试缝）；生产为空走共享聚合服务
+  /// （JavDB 网页 / JavLibrary / 站内评论三源去重）。
+  final Future<List<ShortReview>> Function(String code)? shortReviewsLoader;
 
   /// TMDB 详情补全加载器（测试/预览注入缝）；生产为空走
   /// [TmdbDetailFillService]，与网盘刮削共用 key 配置和本地缓存。
@@ -1846,6 +1853,14 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
             // 选集与简介复用现有区（自带左右 16 间距，与上面对齐）。
             _episodeSection(),
             _filmIntroSection(),
+            // 短评区（三源聚合去重）：有番号才挂，拿不到整区
+            // 隐藏；站内评论取站详情原字段。
+            if (_filmCode.isNotEmpty)
+              FilmShortReviewsSection(
+                code: _filmCode,
+                siteExtra: _filmDetail?.extra ?? const {},
+                loader: widget.shortReviewsLoader,
+              ),
             ..._filmTmdbCastSection(),
             // JavDB 三件（评论/相关清单/在线播放）：只挂影视布局
             // （_filmMoyiDetail，磁力区所在的那套；短剧布局不走
