@@ -355,9 +355,8 @@ class SubtitleCue {
 }
 
 Duration _parseTime(String raw) {
-  final m = RegExp(
-    r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})',
-  ).firstMatch(raw.trim());
+  final m = RegExp(r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})')
+      .firstMatch(raw.trim());
   if (m == null) return Duration.zero;
   final ms = m.group(4)!.padRight(3, '0');
   return Duration(
@@ -990,7 +989,6 @@ class SubtitleSiteMemory {
   }
 }
 
-
 /// 三站搜索+下载服务。网络失败逐站吞掉、汇总其余站结果；
 /// 全失败抛错给 UI 明说。
 class OnlineSubtitleService {
@@ -1193,9 +1191,9 @@ class OnlineSubtitleService {
 
     final page = await req(sub.downloadUrl);
     final html = decodeSubtitleBytes(page.bodyBytes);
-    final revid = RegExp(
-      r'name="revid" value="(\d+)"',
-    ).firstMatch(html)?.group(1);
+    final revid = RegExp(r'name="revid" value="(\d+)"')
+        .firstMatch(html)
+        ?.group(1);
     if (revid == null) throw SubtitlePackException('AVSub 取不到下载参数');
     final dlPage =
         'https://www.avsubtitles.com/download_page.php?subid=${sub.id}&revid=$revid';
@@ -1229,9 +1227,8 @@ class OnlineSubtitleService {
     String keyword = '',
   }) async {
     final html = await _get(sub.downloadUrl);
-    final m = RegExp(
-      r'href="([^"]+\.(?:srt|ass|vtt|zip)(?:\?[^"]*)?)"',
-    ).firstMatch(html);
+    final m = RegExp(r'href="([^"]+\.(?:srt|ass|vtt|zip)(?:\?[^"]*)?)"')
+        .firstMatch(html);
     if (m == null) throw SubtitlePackException('JavSub 详情页没有下载链');
     final url = m.group(1)!.startsWith('http')
         ? m.group(1)!
