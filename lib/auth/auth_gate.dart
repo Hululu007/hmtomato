@@ -23,6 +23,12 @@ const String kAuthFeedUrl = 'https://t.me/s/hmsjjq';
 const String kAuthFeedBackupUrl =
     'https://raw.githubusercontent.com/hoyittvggfh45/hmtomato/main/auth/feed.txt';
 
+/// CF 线路（用户 2026-12-09 批准新增第三源）：Cloudflare Worker 托管
+/// 同一鉴权帖原文（纯文本，与 auth/feed.txt 同格式，部署见
+/// tools/auth_cf_worker/）。只在 TG 主源与 GitHub 镜像都拉不到时才读；
+/// 拉闸以主源为准口径不变，CF 内容走同一套解析与验签判定，不放宽。
+const String kAuthFeedCfUrl = 'https://auth.ystv.top/feed.txt';
+
 /// 官方包名。四壳同步时只改这一行。
 const String kAuthOfficialPackage = 'com.hongmeng.shijie';
 
@@ -263,6 +269,7 @@ class AuthGate {
     Future<Map<String, dynamic>?> Function()? probe,
     Future<AuthFeed?> Function()? fetch,
     Future<AuthFeed?> Function()? fetchBackup,
+    Future<AuthFeed?> Function()? fetchCf,
     Future<AuthFeed?> Function()? readCache,
     Future<void> Function(AuthFeed)? writeCache,
     DateTime Function()? clock,
@@ -289,12 +296,13 @@ class AuthGate {
     }
 
     final now = (clock ?? DateTime.now)();
-    // 拉取顺序：TG 主源（重试）→ GitHub 备用镜像（重试）→ 24h 缓存。
-    // 主源拉到即唯一权威：主源拉闸不查备用（防旧镜像绕过拉闸），
-    // 主源正常不被备用内容误拦；备用只救「主源完全拉不到」的用户，
-    // 且备用拉闸同样 fail-closed 拦住。任一源成功都刷新缓存。
+    // 拉取顺序：TG 主源（重试）→ GitHub 镜像（重试）→ CF 线路（重试）
+    // → 24h 缓存。主源拉到即唯一权威：主源拉闸不查备用（防旧镜像绕过
+    // 拉闸），主源正常不被备用内容误拦；备用/CF 只救「前面源完全拉不
+    // 到」的用户，且其拉闸同样 fail-closed 拦住。任一源成功都刷新缓存。
     var feed = await (fetch ?? _fetchFeed)();
     feed ??= await (fetchBackup ?? _fetchBackupFeed)();
+    feed ??= await (fetchCf ?? _fetchCfFeed)();
     if (feed == null) {
       final cached = await (readCache ?? _readCache)();
       if (cached != null && now.difference(cached.fetchedAt) <= kAuthCacheTtl) {
@@ -356,6 +364,9 @@ class AuthGate {
 
   Future<AuthFeed?> _fetchBackupFeed() =>
       _fetchFrom(kAuthFeedBackupUrl, AuthFeed.parseText);
+
+  Future<AuthFeed?> _fetchCfFeed() =>
+      _fetchFrom(kAuthFeedCfUrl, AuthFeed.parseText);
 
   Future<AuthFeed?> _fetchFrom(
     String url,

@@ -71,6 +71,7 @@ void main() {
       String selfSig = cloudSig,
       AuthFeed? feed,
       AuthFeed? backupFeed,
+      AuthFeed? cfFeed,
       AuthFeed? cache,
       DateTime Function()? clock,
     }) {
@@ -78,6 +79,7 @@ void main() {
         probe: () async => {'packageName': packageName, 'signature': selfSig},
         fetch: () async => feed,
         fetchBackup: () async => backupFeed,
+        fetchCf: () async => cfFeed,
         readCache: () async => cache,
         writeCache: (_) async {},
         clock: clock,
@@ -240,6 +242,59 @@ void main() {
       final decision = await run(backupFeed: feedOf(AuthStatus.revoked));
       expect(decision.verdict, AuthVerdict.blocked);
       expect(decision.message, '服务已暂停');
+    });
+
+    test('主源+镜像都挂、CF 正常 → 按 CF 放行', () async {
+      final decision = await run(cfFeed: feedOf(AuthStatus.ok));
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('主源+镜像都挂、CF 拉闸 → fail-closed 拦住', () async {
+      final decision = await run(cfFeed: feedOf(AuthStatus.revoked));
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '服务已暂停');
+    });
+
+    test('镜像拉到即不查 CF（CF 拉闸不误拦）', () async {
+      final decision = await run(
+        backupFeed: feedOf(AuthStatus.ok),
+        cfFeed: feedOf(AuthStatus.revoked),
+      );
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('主源拉闸不被 CF 正常覆盖（拉闸以主源为准）', () async {
+      final decision = await run(
+        feed: feedOf(AuthStatus.revoked),
+        cfFeed: feedOf(AuthStatus.ok),
+      );
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '服务已暂停');
+    });
+
+    test('三源顺序：TG→镜像→CF 依次试', () async {
+      final order = <String>[];
+      final decision = await AuthGate.instance.enforce(
+        probe: () async =>
+            {'packageName': kAuthOfficialPackage, 'signature': cloudSig},
+        fetch: () async {
+          order.add('tg');
+          return null;
+        },
+        fetchBackup: () async {
+          order.add('github');
+          return null;
+        },
+        fetchCf: () async {
+          order.add('cf');
+          return feedOf(AuthStatus.ok);
+        },
+        readCache: () async => null,
+        writeCache: (_) async {},
+        android: true,
+      );
+      expect(order, ['tg', 'github', 'cf']);
+      expect(decision.verdict, AuthVerdict.allowed);
     });
 
     test('双源都挂 → 走 24h 缓存', () async {
