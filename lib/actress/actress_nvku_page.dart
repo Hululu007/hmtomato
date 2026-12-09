@@ -18,6 +18,7 @@ import 'actress_film_library.dart';
 import 'actress_list_page.dart';
 import 'actress_local_db_page.dart';
 import 'actress_magnet_enrich.dart';
+import 'actress_magnet_import.dart';
 import 'actress_mjv_mapping.dart';
 import 'actress_models.dart';
 import 'actress_nvku_cache.dart';
@@ -828,6 +829,89 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     }
   }
 
+  /// 增量磁力段（2026-12-09 磁力增量入库）：增量覆盖层
+  /// 作品与导入库混排（导入库已出的番号不重复出），搜索
+  /// 态按番号/标题过滤。点卡走统一详情，磁力行在详情页
+  /// 并入可播。
+  Future<void> _appendMagnetImports(int generation) async {
+    if (_drillId != null) return;
+    try {
+      final store = MagnetImportStore.instance;
+      await store.ensureLoaded();
+      if (!mounted || generation != _generation) return;
+      final query = _query.trim().toLowerCase();
+      final dramas = <Drama>[];
+      for (final record in store.records) {
+        if (query.isNotEmpty &&
+            !record.code.toLowerCase().contains(query) &&
+            !record.title.toLowerCase().contains(query)) {
+          continue;
+        }
+        final drama = Drama(
+          id: record.code.isNotEmpty ? record.code : record.hash,
+          source: 'magnet-import',
+          sourceId: record.hash,
+          title: record.displayTitle,
+          cover: record.cover,
+          category: '磁力入库',
+          description: record.magnet,
+        );
+        if (_isShown(drama)) continue;
+        dramas.add(drama);
+      }
+      if (dramas.isEmpty) return;
+      _registerCodes(dramas);
+      setState(() {
+        _works = [..._works, ...dramas];
+        _hasMore = _mergedHasMore(!_primaryDone);
+      });
+    } catch (_) {}
+  }
+
+  /// 磁力入库弹层：粘贴磁力（可多条）→自动提番号补全→
+  /// 落增量覆盖层，导入库本体不动。
+  Future<void> _openMagnetImport() async {
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('磁力入库'),
+        content: TextField(
+          key: const ValueKey('nvku-magnet-import-input'),
+          controller: controller,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            hintText: '粘贴磁力链接，可多条\n自动提番号补封面标题女优，增量入库',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('入库'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    final outcome = await MagnetImportStore.instance.importText(text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          outcome.added > 0
+              ? '已入库 ${outcome.added} 部（补全 ${outcome.enriched}，重复 ${outcome.duplicate}）'
+              : '没入库：重复 ${outcome.duplicate}，未识别磁力',
+        ),
+      ),
+    );
+    if (outcome.added > 0) unawaited(_loadWorks(reset: true));
+  }
+
+
   /// 落盘缓存恢复时重建挂载回查表：条目从 Drama 的暂存
   /// 字段还原（播放走 description 里暂存的原始链接）。
   void _rebuildMountedLookup(List<Drama> rows) {
@@ -945,6 +1029,8 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
         _loading = false;
       });
       await _appendMounted(generation);
+      if (!mounted || generation != _generation) return;
+      await _appendMagnetImports(generation);
       if (!mounted || generation != _generation) return;
       await _appendTail(generation);
       if (!mounted || generation != _generation) return;
@@ -1490,6 +1576,13 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
               // 内嵌两种模式都看得见（标题行只在独立模式出现，
               // 齿轮放标题行时内嵌模式会没设置入口）。点开仍是
               // 管理弹层（数据库管理整页 + 重新加载数据库）。
+              IconButton(
+                key: const ValueKey('nvku-magnet-import-open'),
+                tooltip: '磁力入库',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.link, color: AvStyle.dim, size: 22),
+                onPressed: () => unawaited(_openMagnetImport()),
+              ),
               IconButton(
                 key: const ValueKey('nvku-manage-open'),
                 tooltip: '设置',

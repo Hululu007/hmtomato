@@ -48,6 +48,7 @@ import 'actress_line_reservation.dart';
 import 'javdb_detail_sections.dart';
 import 'actress_still_capture.dart';
 import 'actress_library_db.dart' show ActressLibraryDbFallback;
+import 'actress_magnet_import.dart';
 import 'actress_magnet_state.dart';
 import 'actress_magnet_web_sources.dart';
 import 'actress_models.dart' show actressCanonicalCode, actressNameKey;
@@ -622,6 +623,17 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       if (_dbMagnets.isNotEmpty) {
         unawaited(_resolveDbMagnetState());
       }
+      // 增量覆盖层磁力并入（2026-12-09 磁力增量入库）：
+      // 导入库本体不动，增量作品磁力汇进库内磁力行可播。
+      unawaited(() async {
+        final extra =
+            await MagnetImportStore.instance.magnetUrlsForCode(_code);
+        if (!mounted || generation != _generation || extra.isEmpty) return;
+        setState(() {
+          _dbMagnets = {..._dbMagnets, ...extra}.toList();
+        });
+        unawaited(_resolveDbMagnetState());
+      }());
       _appendOnlineLines();
       _startSupplements();
       _kickAutoPlay();
