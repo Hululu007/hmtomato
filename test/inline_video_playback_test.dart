@@ -114,32 +114,35 @@ void main() {
     );
     addTearDown(session.dispose);
 
+    // 批7 最高清晰度自动选：没选过档时完整阶梯自动上 1080P，
+    // 不再停在主地址的 720P。
     await session.activate(_series('a'));
     expect(
       players.single.calls,
-      contains('create:https://example.invalid/a-1-720.mp4'),
+      contains('create:https://example.invalid/a-1-1080.mp4'),
     );
 
     await session.switchVariant(
       const EpisodeVariant(
-        name: '1080P',
-        url: 'https://example.invalid/a-1-1080.mp4',
+        name: '720P',
+        url: 'https://example.invalid/a-1-720.mp4',
         keyHex: '',
-        height: 1080,
+        height: 720,
       ),
     );
     expect(
       players.last.calls,
-      contains('create:https://example.invalid/a-1-1080.mp4'),
+      contains('create:https://example.invalid/a-1-720.mp4'),
     );
     // The choice is shared with the full-page player via QualityMemory.
-    expect(QualityMemory.nameFor('a'), '1080P');
+    expect(QualityMemory.nameFor('a'), '720P');
 
-    // Next episode keeps 1080P by NAME — its own URL, not episode 1's.
+    // Next episode keeps the chosen 720P by NAME — its own URL,
+    // not episode 1's, and the remembered choice beats auto-highest.
     await session.activate(_series('a'), startEpisodeIndex: 1);
     expect(
       players.last.calls,
-      contains('create:https://example.invalid/a-2-1080.mp4'),
+      contains('create:https://example.invalid/a-2-720.mp4'),
     );
     expect(session.activeEpisode?.itemId, 'a-2');
   });

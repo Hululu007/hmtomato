@@ -801,6 +801,30 @@ class NativePlayer {
     }
   }
 
+  /// 当前可用音频输出的设备类型表（安卓 AudioDeviceInfo.type
+  /// 原值，归类见 player_enhance 的 classifyAudioDeviceType）。
+  /// 通道缺失/读不到回空表，调用方按「读不到」呈现，不编造。
+  static Future<List<int>> listAudioOutputTypes() async {
+    try {
+      final types = await _channel.invokeMethod<List<dynamic>>(
+        'listAudioOutputs',
+      );
+      return [for (final type in types ?? const []) (type as num).toInt()];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 打开系统声音设置页：媒体输出路由由系统决定，蓝牙/有线
+  /// 切换在系统里做（应用内不假装强制路由）。
+  static Future<bool> openSoundSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openSoundSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Allocation precedes permissions and acquires no focus/service/surface.
   static Future<int> allocateFloatingOwner() async {
     _channel.setMethodCallHandler(_handleMethodCall);

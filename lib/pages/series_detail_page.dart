@@ -387,6 +387,10 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 影视区内联播放器的键：选集切集与全屏都经它调播放器。
   final _inlinePlayerKey = GlobalKey<FilmInlinePlayerState>();
 
+  /// 剧场模式（批7）：内联播放器放大沉浸时为 true，钉顶容器
+  /// 放开横屏限高，详情压到播放区下方小条。
+  bool _theaterMode = false;
+
   /// 进页自动播（2026-11-30 用户令「所有视频进入详情页自动
   /// 播放」）：影视风味只裁决一次——本站有可播集走内联起播；
   /// 本站无可播线路（目录为空/全禁用/加载失败）改开在线搜线
@@ -1684,6 +1688,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   Widget _pinnedFilmPlayer() {
     final size = MediaQuery.sizeOf(context);
     final player = _filmPlayer();
+    // 剧场模式：播放区放大沉浸（高度由播放器按 theaterStageHeight
+    // 算），钉顶容器不再限高，详情只剩下方小条可滑。
+    if (_theaterMode) return player;
     if (size.width <= size.height) return player;
     return Center(
       child: ConstrainedBox(
@@ -1706,6 +1713,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     playerFactory: widget.playerFactory,
     onBack: () => Navigator.of(context).maybePop(),
     onFullscreen: _openInlineFullscreen,
+    onTheaterChanged: (theater) {
+      if (mounted && theater != _theaterMode) {
+        setState(() => _theaterMode = theater);
+      }
+    },
     onEpisodeChanged: (index) {
       // 内嵌会话完播自动连播推进了集号：页级集号（选集高亮、集名）
       // 跟着对齐。不滚屏——用户正在看钉顶的播放器。

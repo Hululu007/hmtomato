@@ -13,6 +13,7 @@ import '../services/app_skin.dart';
 import '../services/app_theme.dart';
 import '../services/audio_preferences.dart';
 import '../services/native_player.dart';
+import '../services/player_enhance.dart';
 import '../services/builtin_core_mode.dart';
 import '../services/source_registry.dart';
 import '../services/file_text_picker.dart';
@@ -178,6 +179,7 @@ class SettingsPage extends StatelessWidget {
               MaterialPageRoute(builder: (_) => const HongguoRouteStatusPage()),
             ),
           ),
+          if (!isWindowsDesktop) _audioOutputItem(),
         ],
       ),
       SettingsCategory(
@@ -774,6 +776,59 @@ class SettingsPage extends StatelessWidget {
     ),
   );
 
+
+  /// 音频输出设备（批7 核对）：媒体路由由安卓系统策略决定
+  /// （蓝牙/有线接入即自动切、断开回扬声器），应用内没有可靠
+  /// 的强制切换口径（多内核播放器各走各的音频链，强切只会
+  /// 一半生效）。这里如实呈现当前可用输出 + 跟随系统说明，
+  /// 并给跳系统声音设置的入口，不做假选择器。
+  SettingsItem _audioOutputItem() => SettingsItem(
+    icon: LucideIcons.volume_2,
+    title: '音频输出设备',
+    subtitle: '跟随系统路由（扬声器/蓝牙/有线自动切换）',
+    onTap: (context, _) => unawaited(_showAudioOutputDialog(context)),
+  );
+
+  Future<void> _showAudioOutputDialog(BuildContext context) async {
+    final types = await NativePlayer.listAudioOutputTypes();
+    if (!context.mounted) return;
+    final kinds = summarizeAudioOutputs(types);
+    final available = kinds.isEmpty
+        ? '当前读不到可用输出设备（系统未返回）'
+        : '当前可用：${kinds.map(audioOutputKindLabel).join('、')}';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('音频输出设备'),
+        content: Text(
+          '$available\n\n'
+          '播放声音走哪条输出由系统决定：连上蓝牙耳机/有线耳机'
+          '自动切过去，断开自动回扬声器，本应用跟随系统路由。\n\n'
+          '想改默认输出或蓝牙设备，去系统声音设置里调。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('知道了'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final opened = await NativePlayer.openSoundSettings();
+              if (!opened && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('系统声音设置打不开，请手动前往：系统设置 → 声音'),
+                  ),
+                );
+              }
+            },
+            child: const Text('去系统声音设置'),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 自动字幕开关：默认开，进详情/起播自动搜三站字幕挂载，
   /// 关掉只保留播放器菜单手动搜。

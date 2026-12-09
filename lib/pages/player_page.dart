@@ -62,6 +62,7 @@ import '../services/hls_ad_filter.dart';
 import '../services/fixad_m3u8.dart';
 import '../services/danmaku_xml.dart';
 import '../services/player_style_config.dart';
+import '../services/player_enhance.dart';
 import '../services/quality_memory.dart';
 import '../services/season_autoplay.dart';
 import '../services/swipe_guide_store.dart';
