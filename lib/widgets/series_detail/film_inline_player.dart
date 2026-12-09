@@ -9,11 +9,13 @@ import '../../models/media_item.dart';
 import '../../services/episode_source_cache.dart';
 import '../../services/inline_video_playback.dart';
 import '../../services/library_store.dart';
+import '../../services/long_press_seek.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/native_player.dart';
 import '../../services/pip_window.dart';
 import '../../services/player_history.dart';
 import '../../services/shell_proxy_url.dart';
+import '../player/long_press_seek_indicator.dart';
 import '../player/seek_scrub_mapping.dart';
 
 /// 影视区详情页顶部的内联播放器：照火蚁TV播放详情页的版式。
@@ -606,6 +608,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
             _session.position,
             _session.duration,
             _session.rate,
+            _session.longPressSeek,
             _session.videoSize,
           ]),
           builder: (context, _) => _buildBody(),
@@ -653,6 +656,21 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
                 }
               },
               onDoubleTap: _togglePlay,
+              // 长按才出现快进/快退：左半屏快退、右半屏倍速快进，
+              // 松手恢复；短按/横滑/拖进度条不触发。
+              onLongPressStart: (details) {
+                HapticFeedback.lightImpact();
+                unawaited(
+                  _session.startLongPressSeek(
+                    longPressSeekDirectionFor(
+                      details.localPosition.dx,
+                      context.size?.width ?? 0,
+                    ),
+                  ),
+                );
+              },
+              onLongPressEnd: (_) => unawaited(_session.endLongPressSeek()),
+              onLongPressCancel: () => unawaited(_session.endLongPressSeek()),
               onHorizontalDragStart: _startSwipeSeek,
               onHorizontalDragUpdate: _updateSwipeSeek,
               onHorizontalDragEnd: (_) => _commitScrub(),
@@ -673,6 +691,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
         // 同一个 _controlsVisible，隐时一起隐、显时一起显。
         else if (!_started || (!playing && _controlsVisible))
           _pausedOverlay(episode),
+        if (_session.longPressSeek.value != null)
+          LongPressSeekIndicator(state: _session.longPressSeek.value!),
         if (_controlsVisible || !_started) _topBar(),
         if (_controlsVisible && _started && _hasPlayer && error == null)
           _bottomControls(),

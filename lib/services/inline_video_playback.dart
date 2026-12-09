@@ -14,6 +14,7 @@ import 'drama_download_store.dart';
 import 'drama_mute_preferences.dart';
 import 'episode_source_cache.dart';
 import 'library_store.dart';
+import 'long_press_seek.dart';
 import 'native_player.dart';
 import 'playback_issue.dart';
 import 'playback_resume.dart';
@@ -138,6 +139,14 @@ class InlineVideoPlayback {
   /// 提示必须挂这里而不是 `rate == 2`：更多面板也能选 2x，那不是快进中
   /// （官方 `cjx.xml` 的速度提示只属于按住期间的速度层）。
   final ValueNotifier<bool> boosting = ValueNotifier<bool>(false);
+
+  /// 长按快进/快退屏显状态（左半屏快退、右半屏倍速快进），
+  /// 只在按住期间非 null，松手/释放即清。屏显挂这里而不是
+  /// [boosting]：快退不走倍速，也要出大图标+已退秒数。
+  final ValueNotifier<LongPressSeekState?> longPressSeek =
+      ValueNotifier<LongPressSeekState?>(null);
+
+  final LongPressRewinder _rewinder = LongPressRewinder();
 
   /// itemId of the episode the session is decoding, null while nothing is
   /// mounted. 弹幕取数按 vid（CRIT-009 的时间轴也是每集一条），feed 页在
@@ -877,6 +886,44 @@ class InlineVideoPlayback {
     await setRate(_preBoostRate);
   }
 
+  /// 长按快进/快退入口（左快退、右快进）。快进走既有倍速层
+  /// [startBoost]；快退定时 seek 回退并累计已退秒数供屏显。
+  Future<void> startLongPressSeek(LongPressSeekDirection direction) async {
+    if (longPressSeek.value != null) return;
+    if (direction == LongPressSeekDirection.forward) {
+      longPressSeek.value = const LongPressSeekState(
+        direction: LongPressSeekDirection.forward,
+        boostRate: 2,
+      );
+      await startBoost();
+      return;
+    }
+    longPressSeek.value = const LongPressSeekState(
+      direction: LongPressSeekDirection.rewind,
+    );
+    _rewinder.start(
+      position: position.value,
+      duration: duration.value,
+      seek: (target) => unawaited(seek(target)),
+      onTick: (rewound) {
+        if (longPressSeek.value?.isRewind ?? false) {
+          longPressSeek.value = LongPressSeekState(
+            direction: LongPressSeekDirection.rewind,
+            rewound: rewound,
+          );
+        }
+      },
+    );
+  }
+
+  /// 松手/取消/释放：停快退、恢复倍速、收屏显。中带开面板那支
+  /// 从未 start，调用无副作用（各门自挡）。
+  Future<void> endLongPressSeek() async {
+    _rewinder.stop();
+    if (longPressSeek.value != null) longPressSeek.value = null;
+    await endBoost();
+  }
+
   /// 更多面板倍速行的选档。官方 jm3 倍速行写全局播放配置，feed 与全页
   /// 播放页读同一份，所以这里同步持久化，冷启动与全页播放页跟随。
   Future<void> selectRate(double value) async {
@@ -983,6 +1030,7 @@ class InlineVideoPlayback {
   /// must never be alive at once.
   Future<void> release() async {
     if (_disposed) return;
+    unawaited(endLongPressSeek());
     final generation = ++_generation;
     await _persistProgress();
     // A new activation may have started while the write was in flight; it owns
@@ -1006,6 +1054,7 @@ class InlineVideoPlayback {
   /// (third…) ExoPlayer alive alongside the page's own.
   Future<void> disposePlayer() async {
     if (_disposed) return;
+    unawaited(endLongPressSeek());
     final generation = ++_generation;
     // Capture the snapshot now, but stop native audio before waiting for the
     // history store. Grid/list navigation must not leave a hidden player live.
@@ -1035,6 +1084,7 @@ class InlineVideoPlayback {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _rewinder.stop();
     ++_generation;
     await _persistProgress();
     await _teardown();
@@ -1055,6 +1105,8 @@ class InlineVideoPlayback {
     duration.dispose();
     muted.dispose();
     rate.dispose();
+    boosting.dispose();
+    longPressSeek.dispose();
     error.dispose();
   }
 
@@ -1238,10 +1290,7 @@ class InlineVideoPlayback {
   /// 宿主面出加载态）；最后一集或「播完暂停」停在完播态（[completed]
   /// 置真），不自动回跳第一集。切集走 [activate] 的同剧再激活路：
   /// 进度按新集记、倍速/静音由 [_applyPlaybackPrefs] 在新播放器上重放。
-  Future<void> _onPlaybackCompleted(
-    NativePlayer player,
-    int generation,
-  ) async {
+  Future<void> _onPlaybackCompleted(NativePlayer player, int generation) async {
     if (!_current(generation, player)) return;
     playing.value = false;
     // 完播也要落进度（官方 video_progress 的完成写入点）：这一集从此
@@ -1317,10 +1366,9 @@ class InlineVideoPlayback {
         }
       }
     }();
-    _releases = Future.wait([
-      _releases,
-      release,
-    ]).then<void>((_) {}).catchError((Object _) {});
+    _releases = Future.wait([_releases, release])
+        .then<void>((_) {})
+        .catchError((Object _) {});
     return _releases;
   }
 
@@ -1340,10 +1388,9 @@ class InlineVideoPlayback {
       }
       await player.dispose();
     }();
-    _releases = Future.wait([
-      _releases,
-      release,
-    ]).then<void>((_) {}).catchError((Object _) {});
+    _releases = Future.wait([_releases, release])
+        .then<void>((_) {})
+        .catchError((Object _) {});
   }
 
   Map<String, dynamic> _historyEntry(

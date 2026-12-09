@@ -13,6 +13,7 @@ import '../models/audio_extra.dart';
 import '../models/media_item.dart';
 import '../services/episode_source_cache.dart';
 import '../services/fullscreen_orientation.dart';
+import '../services/long_press_seek.dart';
 import '../services/native_player.dart';
 import '../services/playback_format.dart';
 import '../services/playback_gesture_levels.dart';
@@ -39,6 +40,7 @@ import 'player/playlet_more_panel_side.dart';
 import 'player/playlet_option_sheet.dart';
 import 'player/player_embed_menu.dart';
 import 'player/quality_icon.dart';
+import 'player/long_press_seek_indicator.dart';
 import 'player/player_cover.dart';
 import 'player/player_side_panel.dart';
 import 'player/player_split_panel.dart' show SplitPanelAxis;
@@ -548,6 +550,11 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   late final AnimationController _lockController;
 
   bool _boosting = false;
+
+  /// 长按快进/快退屏显（左半屏快退、右半屏倍速快进），松手清。
+  /// 快进时 [_boosting] 同步为 true（倍速恢复链不变），快退只挂这里。
+  LongPressSeekState? _longPressSeek;
+  final LongPressRewinder _rewinder = LongPressRewinder();
   bool _paging = false;
   bool _appActive = true;
   bool _resumeOnForeground = false;
@@ -803,6 +810,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _resumeAfterSeek = false;
       _resumeOnForeground = false;
       _boosting = false;
+      _rewinder.stop();
+      _longPressSeek = null;
       _dragSeekOrigin = null;
       _dragSeekActive = false;
       _doubleTapGuard?.cancel();
@@ -860,6 +869,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     _seekValue.dispose();
     _seekPreviewTimer?.cancel();
     _seekPreview.dispose();
+    _rewinder.stop();
     if (_boosting && widget.player != null) {
       unawaited(widget.player!.setRate(_rate).catchError((Object _) {}));
     }
@@ -1425,24 +1435,70 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     _scheduleHide();
   }
 
-  void _startBoost() {
+  /// 长按入口：左半屏快退（定时 seek 回退）、右半屏倍速快进，
+  /// 屏显大图标+已退秒数/倍速，松手 [_endBoost] 恢复并收起。
+  void _startLongPressSeek(LongPressSeekDirection direction) {
     if (!_ready ||
         _locked ||
         !widget.playing ||
         _seeking ||
         _paging ||
         _panelOpen ||
-        _overlayOpen) {
+        _overlayOpen ||
+        _longPressSeek != null) {
       return;
     }
     _hideTimer?.cancel();
     HapticFeedback.lightImpact();
-    setState(() => _boosting = true);
-    // 长按倍速倍率走菜单偏好（SPEC M9，默认 3.0x）。
-    unawaited(
-      _control(
-        (player) => player.setRate(PlayerMenuPreferences.boostRate.value),
+    if (direction == LongPressSeekDirection.forward) {
+      setState(() {
+        _boosting = true;
+        _longPressSeek = LongPressSeekState(
+          direction: direction,
+          boostRate: PlayerMenuPreferences.boostRate.value,
+        );
+      });
+      // 长按倍速倍率走菜单偏好（SPEC M9，默认 3.0x）。
+      unawaited(
+        _control(
+          (player) => player.setRate(PlayerMenuPreferences.boostRate.value),
+        ),
+      );
+      return;
+    }
+    setState(
+      () => _longPressSeek = const LongPressSeekState(
+        direction: LongPressSeekDirection.rewind,
       ),
+    );
+    _rewinder.start(
+      position: _pendingSeek ?? _position.value,
+      duration: widget.duration,
+      seek: (target) {
+        _pendingSeek = target;
+        widget.onSeeked?.call(target);
+        unawaited(
+          _control((player) async {
+            try {
+              await player.seek(target);
+            } finally {
+              if (identical(widget.player, player) && _pendingSeek == target) {
+                _pendingSeek = null;
+              }
+            }
+          }),
+        );
+      },
+      onTick: (rewound) {
+        if (mounted && (_longPressSeek?.isRewind ?? false)) {
+          setState(
+            () => _longPressSeek = LongPressSeekState(
+              direction: LongPressSeekDirection.rewind,
+              rewound: rewound,
+            ),
+          );
+        }
+      },
     );
   }
 
@@ -1606,9 +1662,16 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   }
 
   void _endBoost() {
-    if (!_boosting) return;
-    setState(() => _boosting = false);
-    unawaited(_control((player) => player.setRate(_rate)));
+    _rewinder.stop();
+    if (!_boosting && _longPressSeek == null) return;
+    final wasBoosting = _boosting;
+    setState(() {
+      _boosting = false;
+      _longPressSeek = null;
+    });
+    if (wasBoosting) {
+      unawaited(_control((player) => player.setRate(_rate)));
+    }
     _scheduleHide();
   }
 
@@ -3009,7 +3072,12 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               if (!_seeking && !_paging) _showSettingsPanel();
               return;
             }
-            _startBoost();
+            _startLongPressSeek(
+              longPressSeekDirectionFor(
+                details.localPosition.dx,
+                _stageSize.width > 0 ? _stageSize.width : _viewportSize.width,
+              ),
+            );
           },
           onLongPressEnd: (_) => _endBoost(),
           onLongPressCancel: _endBoost,
@@ -3377,23 +3445,15 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               ),
             ),
           ),
-        if (_boosting)
-          Positioned(
-            // 顶栏行高随字号长高（与 `_topBar` 同源），芯片挂在它下面。
-            top: insets.top + _landscapeTopBarHeight + 8,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: IgnorePointer(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: PlayerMenuPreferences.boostRate,
-                  builder: (context, boost, _) => Chip(
-                    label: Text(
-                      '${boost == boost.roundToDouble() ? boost.toInt() : boost}× 加速中',
-                    ),
-                  ),
-                ),
-              ),
+        // 长按快进/快退屏显：大图标+已退秒数/倍速挂对应半屏，
+        // 只在按住期间出现，松手即撤。
+        if (_longPressSeek != null)
+          ValueListenableBuilder<double>(
+            valueListenable: PlayerMenuPreferences.boostRate,
+            builder: (context, boost, _) => LongPressSeekIndicator(
+              state: _longPressSeek!.isRewind
+                  ? _longPressSeek!
+                  : _longPressSeek!.copyWith(boostRate: boost),
             ),
           ),
         // 分屏盒没有面板语义（见 `_buildStage` 开头）：不拦会随 stage 换父级重建、双 attach。

@@ -1,5 +1,6 @@
 import '../widgets/video_player_chrome.dart';
 import '../services/desktop_platform.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import '../services/episode_source_cache.dart';
 import '../services/inline_video_playback.dart';
 
 import '../services/library_store.dart';
+import '../services/long_press_seek.dart';
 import '../services/native_player.dart';
 import '../services/playback_format.dart';
 import '../services/player_history.dart';
@@ -44,6 +46,7 @@ import '../services/app_theme.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/player/playlet_comment_panel.dart';
+import '../widgets/player/long_press_seek_indicator.dart';
 import '../widgets/player/playlet_danmaku_layer.dart';
 import '../widgets/player/playlet_danmaku_loader.dart';
 import '../widgets/player/playlet_danmaku_settings.dart';
@@ -64,7 +67,9 @@ import 'kernel_player_page.dart';
 import 'search_page.dart';
 import 'series_detail_page.dart';
 import 'series_pager_physics.dart';
+
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+
 import '../widgets/player/seek_scrub_mapping.dart';
 import '../widgets/xp/xp_window_kit.dart';
 
@@ -1065,9 +1070,9 @@ class _DramaPageState extends ConsumerState<DramaPage>
   }
 
   /// 门禁后的成人短剧站池是否非空（这一档进不进频道条的判据）。
-  bool _adultPoolHasSites() => adultDramaPool(
-    xp: CultivationService.instance.snapshot.totalXp,
-  ).isNotEmpty;
+  bool _adultPoolHasSites() =>
+      adultDramaPool(xp: CultivationService.instance.snapshot.totalXp)
+          .isNotEmpty;
 
   /// 重算「成人」档的去留：站表（导入站启用态）与修为在页面存活期间
   /// 都可能变，组表点（initState/首帧后/服务端表替换）各过一遍。
@@ -3224,8 +3229,9 @@ class _DramaFeedCard extends StatelessWidget {
             enabled: _interactive,
             onTap: onTogglePlay,
             onPanelLongPress: onOpenMorePanel,
-            onBoostLongPressStart: () => unawaited(playback?.startBoost()),
-            onBoostLongPressEnd: () => unawaited(playback?.endBoost()),
+            onSeekLongPressStart: (direction) =>
+                unawaited(playback?.startLongPressSeek(direction)),
+            onSeekLongPressEnd: () => unawaited(playback?.endLongPressSeek()),
           ),
         ),
         // Above the card's tap target, so the retry button wins its own taps.
@@ -3256,15 +3262,9 @@ class _DramaFeedCard extends StatelessWidget {
             bottom: bottomInset + 120,
             child: _MuteHint(playback: playback!),
           ),
-        // 官方倍速提示（`cjx.xml`）：高 83dp、16sp bold 白字
-        // `@string/ec6`=「2倍速快进中」，长按期间显示。
-        if (playback != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: bottomInset + 160,
-            child: _RateHint(playback: playback!),
-          ),
+        // 长按快进/快退屏显：带外左半屏快退、右半屏「2倍速快进中」
+        // （官方 `cjx.xml` 文案），大图标挂对应半屏，长按期间显示。
+        if (playback != null) _RateHint(playback: playback!),
         // 官方底部信息层（`cj3.xml` 整体）：最上是居中的「观看全集」药丸行
         // （`nk3.c` inflate `ad9.xml`，在 RelativeLayout 里 CENTER_IN_PARENT），
         // 然后是标题行（`d6g.xml`）、分类 chip 行（`d6f.xml` 的 `hdm`）、
@@ -3450,16 +3450,16 @@ class _CardGestures extends StatelessWidget {
   final bool enabled;
   final VoidCallback onTap;
   final VoidCallback onPanelLongPress;
-  final VoidCallback onBoostLongPressStart;
-  final VoidCallback onBoostLongPressEnd;
+  final void Function(LongPressSeekDirection direction) onSeekLongPressStart;
+  final VoidCallback onSeekLongPressEnd;
 
   const _CardGestures({
     super.key,
     required this.enabled,
     required this.onTap,
     required this.onPanelLongPress,
-    required this.onBoostLongPressStart,
-    required this.onBoostLongPressEnd,
+    required this.onSeekLongPressStart,
+    required this.onSeekLongPressEnd,
   });
 
   @override
@@ -3494,13 +3494,19 @@ class _CardGestures extends StatelessWidget {
               onPanelLongPress();
             } else {
               HapticFeedback.lightImpact();
-              onBoostLongPressStart();
+              // 带外按半屏分工：左快退、右倍速快进。
+              onSeekLongPressStart(
+                longPressSeekDirectionFor(
+                  details.localPosition.dx,
+                  constraints.maxWidth,
+                ),
+              );
             }
           },
-          // 带外快进的收尾由 endBoost 的 _boosting 门挡住：中带开面板的
-          // 那支从未 startBoost，松手不能动速率。
-          onLongPressEnd: (_) => onBoostLongPressEnd(),
-          onLongPressCancel: onBoostLongPressEnd,
+          // 带外快进/快退的收尾由会话各门挡住：中带开面板的那支从未
+          // start，松手不能动速率也不能发 seek。
+          onLongPressEnd: (_) => onSeekLongPressEnd(),
+          onLongPressCancel: onSeekLongPressEnd,
           child: const SizedBox.expand(),
         );
       },
@@ -3616,55 +3622,24 @@ class _MuteHintState extends State<_MuteHint> {
   }
 }
 
-/// 官方「2倍速快进中」提示（`cjx.xml`）：高 83dp、黑底 `@color/d_`、
-/// 左侧 32dp Lottie + 16sp bold 白字 `@string/ec6`。本仓库没有那份
-/// `video_speed_2x_v2.json`，用同尺寸的倍速图标占位，高度与官方一致。
-/// 挂 `boosting` 而不是 `rate > 1`：更多面板也能选 2x，选档不是快进中，
-/// 提示不能因此常驻。
+/// 长按快进/快退屏显：大图标+文案挂对应半屏，只在按住期间出现。
+/// 快进文案沿官方 `@string/ec6`=「2倍速快进中」；快退显示已退秒数。
+/// 挂会话 `longPressSeek` 而不是 `rate > 1`：更多面板也能选 2x，
+/// 选档不是快进中，提示不能因此常驻。
 class _RateHint extends StatelessWidget {
   final InlineVideoPlayback playback;
 
   const _RateHint({required this.playback});
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: playback.boosting,
-    builder: (context, _) {
-      if (!playback.boosting.value) return const SizedBox.shrink();
-      return Center(
-        child: Container(
-          key: const Key('drama_rate_hint'),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xD9000000),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0x33FFFFFF), width: 0.5),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black45,
-                blurRadius: 10,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(LucideIcons.fast_forward, size: 18, color: Colors.white),
-              SizedBox(width: 8),
-              Text(
-                '2倍速快进中',
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: 0.3,
-                ),
-              ),
-            ],
-          ),
-        ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: playback.longPressSeek,
+    builder: (context, state, _) {
+      if (state == null) return const SizedBox.shrink();
+      return LongPressSeekIndicator(
+        key: const Key('drama_rate_hint'),
+        state: state,
+        forwardLabel: '${formatBoostRate(state.boostRate ?? 2)}倍速快进中',
       );
     },
   );

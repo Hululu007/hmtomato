@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 
+import '../services/long_press_seek.dart';
 import '../services/native_player.dart' show NativePlayer;
 import '../services/pip_window.dart';
 import '../services/player_menu_preferences.dart';
 import '../services/player_preferences.dart';
+import '../widgets/player/long_press_seek_indicator.dart';
 import '../widgets/player/seek_scrub_mapping.dart';
 
 /// 作品详情页内嵌播放器（2026-11-27 用户令：详情页点海报在
@@ -68,8 +70,7 @@ class ActressInlinePlayer extends StatefulWidget {
   /// 控件销毁时补报一次。外层据此落历史条目，下次打开同作品
   /// 续播。此前内嵌面从不落进度，退页即丢、只有绕全屏一圈才
   /// 有记忆——本回调就是补这个缺口的线。
-  final void Function(Duration position, Duration duration)?
-  onProgressReport;
+  final void Function(Duration position, Duration duration)? onProgressReport;
 
   /// 起播位置（从整页播放器退回时续播用）：经原生 create
   /// 的 startMs 下发，零/空则从头播。
@@ -104,6 +105,10 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
   double _rate = 1;
   var _controlsVisible = true;
   var _boosting = false;
+
+  /// 长按快进/快退屏显（左半屏快退、右半屏倍速快进），松手清。
+  LongPressSeekState? _longPressSeek;
+  final LongPressRewinder _rewinder = LongPressRewinder();
   Timer? _hideTimer;
 
   /// 拖动预览比例（拖进度条或横滑画面时非空）：这段时间里进度条与
@@ -259,9 +264,8 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
 
   void _pipSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _loadRate() async {
@@ -302,6 +306,7 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     if (pipOwner != null) unawaited(NativePlayer.stopFloating(pipOwner));
     _loadTimer?.cancel();
     _hideTimer?.cancel();
+    _rewinder.stop();
     _teardownPlayer();
     super.dispose();
   }
@@ -505,13 +510,53 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     _showControls();
   }
 
-  void _startBoost() {
-    if (_boosting || !_playing || _error != null) return;
-    _boosting = true;
-    unawaited(_player?.setRate(PlayerMenuPreferences.boostRate.value));
+  /// 长按入口：左半屏快退（定时 seek 回退）、右半屏倍速快进，
+  /// 屏显大图标+已退秒数/倍速，松手 [_endBoost] 恢复并收起。
+  void _startLongPressSeek(LongPressSeekDirection direction) {
+    if (_longPressSeek != null || !_playing || _error != null) return;
+    if (direction == LongPressSeekDirection.forward) {
+      _boosting = true;
+      setState(
+        () => _longPressSeek = LongPressSeekState(
+          direction: direction,
+          boostRate: PlayerMenuPreferences.boostRate.value,
+        ),
+      );
+      unawaited(_player?.setRate(PlayerMenuPreferences.boostRate.value));
+      return;
+    }
+    setState(
+      () => _longPressSeek = const LongPressSeekState(
+        direction: LongPressSeekDirection.rewind,
+      ),
+    );
+    _rewinder.start(
+      position: _position,
+      duration: _duration,
+      seek: (target) {
+        if (mounted) setState(() => _position = target);
+        unawaited(_player?.seek(target));
+      },
+      onTick: (rewound) {
+        if (mounted && (_longPressSeek?.isRewind ?? false)) {
+          setState(
+            () => _longPressSeek = LongPressSeekState(
+              direction: LongPressSeekDirection.rewind,
+              rewound: rewound,
+            ),
+          );
+        }
+      },
+    );
   }
 
   void _endBoost() {
+    _rewinder.stop();
+    if (_longPressSeek != null && mounted) {
+      setState(() => _longPressSeek = null);
+    } else {
+      _longPressSeek = null;
+    }
     if (!_boosting) return;
     _boosting = false;
     unawaited(_player?.setRate(_rate));
@@ -522,9 +567,7 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     final scrub = _scrubFraction;
     if (scrub != null) return scrub;
     final total = _duration.inMilliseconds;
-    return total == 0
-        ? 0
-        : (_position.inMilliseconds / total).clamp(0.0, 1.0);
+    return total == 0 ? 0 : (_position.inMilliseconds / total).clamp(0.0, 1.0);
   }
 
   /// 当前应显示的时间：拖动中显示将要跳到的目标时间。
@@ -642,7 +685,12 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _onTap,
-                onLongPressStart: (_) => _startBoost(),
+                onLongPressStart: (details) => _startLongPressSeek(
+                  longPressSeekDirectionFor(
+                    details.localPosition.dx,
+                    context.size?.width ?? 0,
+                  ),
+                ),
                 onLongPressEnd: (_) => _endBoost(),
                 onLongPressCancel: _endBoost,
                 onHorizontalDragStart: _startSwipeSeek,
@@ -653,32 +701,8 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
                 child: const SizedBox.expand(),
               ),
             ),
-          if (_boosting)
-            const Positioned(
-              top: 10,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color(0x99000000),
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        '倍速播放中',
-                        style: TextStyle(color: Colors.white, fontSize: 12),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          if (_longPressSeek != null)
+            LongPressSeekIndicator(state: _longPressSeek!),
           if (!_firstFrame && _error == null)
             const Center(
               child: CircularProgressIndicator(color: Colors.white70),

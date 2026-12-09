@@ -1128,7 +1128,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 600));
       expect(player.rate, 2);
-      expect(find.text('2× 加速中'), findsOneWidget);
+      expect(find.text('2× 快进中'), findsOneWidget);
       await gesture.up();
       await tester.pump();
       expect(player.rate, 1.5);
@@ -1289,7 +1289,7 @@ void main() {
       await gesture.cancel();
       await tester.pump();
       expect(player.rate, 1.5);
-      expect(find.text('2× 加速中'), findsNothing);
+      expect(find.text('2× 快进中'), findsNothing);
       expect(await PlayerPreferences.loadPlaybackRate(), 1.5);
       expect(player.isPlaying, true);
     } finally {
@@ -1353,7 +1353,7 @@ void main() {
         await gesture.cancel();
         await tester.pump();
         expect(second.rate, 1.5);
-        expect(find.text('2× 加速中'), findsNothing);
+        expect(find.text('2× 快进中'), findsNothing);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await first.dispose();

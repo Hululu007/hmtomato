@@ -723,11 +723,11 @@ void main() {
     expect(session.players.single.calls, contains('volume:1.0'));
     expect(find.byKey(const Key('drama_mute_hint')), findsNothing);
 
-    // 带外长按 = 官方速度层（`@string/ec6`=「2倍速快进中」，`cjx.xml`）。
-    // 中带留给更多面板，所以这里按在左 10% 处。松开回到按之前的速率。
+    // 带外右半屏长按 = 倍速快进（`@string/ec6`=「2倍速快进中」）。
+    // 中带留给更多面板、左半屏是快退，所以这里按在右 90% 处。
     final plane = tester.getRect(find.byKey(const Key('drama_card_gestures')));
     final gesture = await tester.startGesture(
-      Offset(plane.left + plane.width * 0.1, plane.center.dy),
+      Offset(plane.left + plane.width * 0.9, plane.center.dy),
     );
     await tester.pump(const Duration(milliseconds: 600));
     await _flush(tester);
@@ -739,6 +739,39 @@ void main() {
     await _flush(tester);
     expect(session.players.single.calls, contains('rate:1.0'));
     expect(find.byKey(const Key('drama_rate_hint')), findsNothing);
+
+    // 带外左半屏长按 = 快退：屏显大图标+已退秒数，按住期间持续
+    // seek 回退，松手收屏显且不再发 seek。
+    session.players.single.emitPosition(const Duration(seconds: 60));
+    await _flush(tester);
+    final rewindGesture = await tester.startGesture(
+      Offset(plane.left + plane.width * 0.1, plane.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await _flush(tester);
+    expect(find.byKey(const Key('drama_rate_hint')), findsOneWidget);
+    expect(find.byKey(const ValueKey('long-press-rewind')), findsOneWidget);
+    expect(find.textContaining('快退 -'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1100));
+    await _flush(tester);
+    final seeks = session.players.single.calls
+        .where((call) => call.startsWith('seek:'))
+        .toList();
+    expect(seeks.length, greaterThanOrEqualTo(2));
+    await rewindGesture.up();
+    await _flush(tester);
+    expect(find.byKey(const Key('drama_rate_hint')), findsNothing);
+    final seekCount = session.players.single.calls
+        .where((call) => call.startsWith('seek:'))
+        .length;
+    await tester.pump(const Duration(seconds: 2));
+    await _flush(tester);
+    expect(
+      session.players.single.calls
+          .where((call) => call.startsWith('seek:'))
+          .length,
+      seekCount,
+    );
 
     // 进度条（`cjt.xml`）：拿到时长后才显示，横向拖动 = seek。
     expect(find.byKey(const Key('drama_seek_bar')), findsOneWidget);
@@ -806,10 +839,10 @@ void main() {
     // 面板选速不是快进：速率≠1 也不出现「2倍速快进中」。
     expect(find.byKey(const Key('drama_rate_hint')), findsNothing);
 
-    // 之后带外长按，松手必须回到面板选过的 1.25，而不是硬编码的 1.0。
+    // 之后带外右半屏长按，松手必须回到面板选过的 1.25，而不是硬编码的 1.0。
     final plane = tester.getRect(find.byKey(const Key('drama_card_gestures')));
     final gesture = await tester.startGesture(
-      Offset(plane.left + plane.width * 0.1, plane.center.dy),
+      Offset(plane.left + plane.width * 0.9, plane.center.dy),
     );
     await tester.pump(const Duration(milliseconds: 600));
     await _flush(tester);
