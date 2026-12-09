@@ -1,6 +1,7 @@
 import '../actress/actress_crosssite_probe.dart' show extractAvId;
 import '../actress/actress_javdb_api.dart';
 import '../actress/actress_library_db.dart';
+import '../actress/actress_javlibrary_web.dart';
 import '../actress/actress_models.dart' show actressNameKey;
 import '../actress/actress_onewk_web.dart';
 import '../actress/jav_code_meta.dart';
@@ -35,6 +36,7 @@ class FilmDetailFill {
     this.tags = const <String>[],
     this.stills = const <String>[],
     this.onewkStills = const <String>[],
+    this.javlibraryStills = const <String>[],
     this.magnets = const <String>[],
   });
 
@@ -84,6 +86,9 @@ class FilmDetailFill {
   /// 2026-12-09 剧照定版：站点→JavDB→1wk）。
   final List<String> onewkStills;
 
+  /// JavLibrary 样本图（JavDB/1wk 都无剧照时才查的兜底路）。
+  final List<String> javlibraryStills;
+
   /// 库内磁力链接（本地库按番号反查的 detail 自带 magnetUrls
   /// 全量）：片库详情页磁力区的唯一来源——库里这个番号挂有
   /// 磁力才有，补不到就是空，不许从别处编（2026-11-28 验收
@@ -107,6 +112,7 @@ class FilmDetailFill {
       tags.isEmpty &&
       stills.isEmpty &&
       onewkStills.isEmpty &&
+      javlibraryStills.isEmpty &&
       magnets.isEmpty;
 }
 
@@ -143,6 +149,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
   required String code,
   JavdbApiClient? javdbClient,
   OnewkFetch? onewkFetch,
+  JavlibraryFetch? javlibraryFetch,
   Future<Map<String, dynamic>> Function(Map<String, dynamic> request)?
       dbHandle,
   CodeMeta? codeMeta,
@@ -329,6 +336,46 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     }
   }
 
+  // ---- (e) JavLibrary 兜底：JavDB 没补到关键字段才查
+  // （演员/标签/日期/制作商/系列/评分/剧照任一缺且 JavDB
+  // 无命中或剧照空），只填空位不覆盖，失败留空不拖慢：
+  // 与 1wk 同封顶 12 秒。简介本站没有，不编。
+  var javlibraryStills = const <String>[];
+  final needJavlibrary =
+      movie == null ||
+      (stills.isEmpty && onewkStills.isEmpty) ||
+      javdbCast.isEmpty ||
+      tags.isEmpty;
+  if (needJavlibrary) {
+    try {
+      final info = await javlibraryInfoForCode(
+        javlibraryFetch ?? javlibraryDefaultFetch(),
+        trimmedCode,
+      ).timeout(const Duration(seconds: 12));
+      if (!info.isEmpty) {
+        if (cover.isEmpty) cover = info.cover;
+        if (releaseDate.isEmpty) releaseDate = info.releaseDate;
+        if (durationText.isEmpty) durationText = info.durationText;
+        if (director.isEmpty) director = info.director;
+        if (maker.isEmpty) maker = info.maker;
+        if (series.isEmpty) series = info.series;
+        if (score.isEmpty) score = info.score;
+        if (originTitle.isEmpty) originTitle = info.title;
+        if (tags.isEmpty) tags = info.genres;
+        if (javdbCast.isEmpty) {
+          for (final name in info.cast) {
+            javdbCast.add(FilmFillCast(name: name));
+          }
+        }
+        if (stills.isEmpty && onewkStills.isEmpty) {
+          javlibraryStills = info.stills;
+        }
+      }
+    } catch (_) {
+      javlibraryStills = const [];
+    }
+  }
+
   // ---- (c) 本地库反查兜底（封面/日期/标签只填空位） ----
   if (cover.isEmpty) cover = dbDetail.pic;
   if (releaseDate.isEmpty) releaseDate = dbDetail.date;
@@ -385,6 +432,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     tags: tags,
     stills: stills,
     onewkStills: onewkStills,
+    javlibraryStills: javlibraryStills,
     magnets: dbDetail.magnets,
   );
 }

@@ -92,7 +92,10 @@ List<String> filterScreenshotIds(List<String> stills, {String cover = ''}) {
       ..sort((a, b) => b.value.compareTo(a.value));
     if (sorted.length > 1 && sorted[0].value == sorted[1].value) {
       // 分不清哪组是本片：带 id 的图全丢，只留非此形态的。
-      return [for (final url in stills) if (idOf(url) == null) url];
+      return [
+        for (final url in stills)
+          if (idOf(url) == null) url,
+      ];
     }
     keepId = sorted.first.key;
   }
@@ -107,6 +110,7 @@ List<String> filterScreenshotIds(List<String> stills, {String cover = ''}) {
 /// - [siteStills] 站点自带：先查污染，污染整表丢弃；
 /// - [javdbStills] JavDB 按番号（番号精确命中才有，见补全链）；
 /// - [onewkStills] 1wk 按番号；
+/// - [javlibraryStills] JavLibrary 样本图兜底；
 /// - [searchFillStills] 同站同名条目回填（非 JAV 路，排最后）。
 ///
 /// 每一路都剔封面同图、去重、上限 [cap]。全空回空表，
@@ -115,6 +119,7 @@ List<String> resolveDetailStills({
   List<String> siteStills = const [],
   List<String> javdbStills = const [],
   List<String> onewkStills = const [],
+  List<String> javlibraryStills = const [],
   List<String> searchFillStills = const [],
   String cover = '',
   Iterable<String> otherCovers = const [],
@@ -125,6 +130,7 @@ List<String> resolveDetailStills({
       filterScreenshotIds(siteStills, cover: cover),
     javdbStills,
     onewkStills,
+    javlibraryStills,
     if (!siteStillsPolluted(searchFillStills, otherCovers: otherCovers))
       filterScreenshotIds(searchFillStills, cover: cover),
   ];

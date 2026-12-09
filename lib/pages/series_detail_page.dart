@@ -676,6 +676,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       siteStills: _filmDetail?.stills ?? const [],
       javdbStills: _fill?.stills ?? const [],
       onewkStills: _fill?.onewkStills ?? const [],
+      javlibraryStills: _fill?.javlibraryStills ?? const [],
       searchFillStills: _searchFill?.stills ?? const [],
       cover: _effectiveCover(),
       otherCovers: [
