@@ -322,7 +322,7 @@ class FfiSegmentMaterializer implements SiteLibrarySegmentMaterializer {
 // ---- repro driver ---------------------------------------------------------
 
 const _workDir =
-    '/home/hatch/workspace/xiuxian_bundle_import_crash_20261128/work';
+    'build/test-work/xiuxian_bundle_import_crash_20261128/work';
 const _bundleSql =
     '/home/hatch/workspace/xiuxian_station_sql_build_20261127/out/凡人修仙站点.sql';
 const _bundleSqlGz =

@@ -18,7 +18,7 @@ import 'preview_test_support.dart';
 import 'support/controlled_player.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_actress_fullscreen_20261127/previews';
+    'build/previews/xiuxian_actress_fullscreen_20261127/previews';
 
 Future<void> _until(
   WidgetTester tester,

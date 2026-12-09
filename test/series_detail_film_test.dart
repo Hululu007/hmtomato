@@ -513,7 +513,7 @@ void main() {
       try {
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         final file = File(
-          '/home/hatch/workspace/xiuxian_detail_actors_recs_20261124/preview/detail_actors_recs.png',
+          'build/previews/xiuxian_detail_actors_recs_20261124/preview/detail_actors_recs.png',
         );
         await file.parent.create(recursive: true);
         await file.writeAsBytes(bytes!.buffer.asUint8List());

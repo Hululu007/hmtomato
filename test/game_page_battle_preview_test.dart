@@ -72,7 +72,7 @@ void main() {
       try {
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         final file = File(
-          '/home/hatch/workspace/xiuxian_game_hub_del_20261127/'
+          'build/previews/xiuxian_game_hub_del_20261127/'
           'preview_after_delete.png',
         );
         await file.parent.create(recursive: true);

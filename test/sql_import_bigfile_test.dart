@@ -260,7 +260,7 @@ Future<void> _runCase({
 }
 
 void main() {
-  const workDir = '/home/hatch/workspace/xiuxian_sql_import_crash_20261127/work';
+  const workDir = 'build/test-work/xiuxian_sql_import_crash_20261127/work';
   const magnetSql =
       '/home/hatch/workspace/magnet_sql_convert_20261127/out/磁力库.sql';
   const actressSqlGz =

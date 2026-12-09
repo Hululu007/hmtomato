@@ -29,7 +29,7 @@ import 'support/fakes.dart';
 import 'support/series_detail_fixtures.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_detail_javdb3_20261128/previews';
+    'build/previews/xiuxian_detail_javdb3_20261128/previews';
 const _magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
 
 Future<void> _savePng(WidgetTester tester, String name) async {

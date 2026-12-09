@@ -13,7 +13,7 @@ import 'preview_test_support.dart';
 // 网盘独立页预览单独成文件：网盘主体的初始化走工厂静态缓存，
 // 与首页预览同文件跑时跨测试的假时钟区会把缓存的异步对象留死，
 // 分文件跑各自进程状态干净（探针实测）。
-const _previewDir = '/home/hatch/workspace/xiuxian_pan_port_20261127/previews';
+const _previewDir = 'build/previews/xiuxian_pan_port_20261127/previews';
 const _boundaryKey = ValueKey<String>('pan-port-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

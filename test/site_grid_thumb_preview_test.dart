@@ -117,7 +117,7 @@ void main() {
       try {
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         final file = File(
-          '/home/hatch/workspace/xiuxian_moyi_sync_20261126/preview_site_grid.png',
+          'build/previews/xiuxian_moyi_sync_20261126/preview_site_grid.png',
         );
         await file.parent.create(recursive: true);
         await file.writeAsBytes(bytes!.buffer.asUint8List());

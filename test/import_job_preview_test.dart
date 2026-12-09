@@ -14,7 +14,7 @@ import 'package:fqapp/actress/import_job_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_cancel_activation_20261128/previews';
+    'build/previews/xiuxian_cancel_activation_20261128/previews';
 
 Future<void> _savePng(WidgetTester tester, String name) async {
   final boundary = tester

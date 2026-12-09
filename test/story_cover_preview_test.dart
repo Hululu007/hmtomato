@@ -20,7 +20,7 @@ import 'package:fqapp/widgets/home/home_media_card.dart';
 
 import 'preview_test_support.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_manju_covers_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_manju_covers_20261124/preview';
 
 late HttpServer _server;
 late List<int> _png;

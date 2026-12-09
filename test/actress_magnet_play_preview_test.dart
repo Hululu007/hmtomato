@@ -28,7 +28,7 @@ import 'package:fqapp/cloud_drive/magnet_play.dart';
 import 'support/controlled_player.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_actress_magnet_play_20261127/previews';
+    'build/previews/xiuxian_actress_magnet_play_20261127/previews';
 const _boundaryKey = ValueKey<String>('magnet-play-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

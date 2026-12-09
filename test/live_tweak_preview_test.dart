@@ -18,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // 本批（xiuxian_live_tweak_20261127）预览：真渲染直播页全景，验
 // 「+」在全部线路格（线路1、线路2）下方右侧、刷新行整行已删、网格
 // 上移补位。截图落本批目录，几何断言同时当回归测试。
-const _previewDir = '/home/hatch/workspace/xiuxian_live_tweak_20261127';
+const _previewDir = 'build/previews/xiuxian_live_tweak_20261127';
 
 Future<void> _capture(
   WidgetTester tester,

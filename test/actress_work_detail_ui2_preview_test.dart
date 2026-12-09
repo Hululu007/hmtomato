@@ -30,7 +30,7 @@ import 'package:fqapp/actress/actress_work_detail_page.dart';
 import 'actress_fixtures.dart';
 import 'preview_test_support.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_actress_ui2_20261127/previews';
+const _previewDir = 'build/previews/xiuxian_actress_ui2_20261127/previews';
 const _posterUrl = 'https://img.test/p1.jpg';
 const _avatarUrl = 'https://img.test/av-a.jpg';
 

@@ -26,7 +26,7 @@ import 'support/series_detail_fixtures.dart';
 /// film_normal_after.png（普通影视：同站同名搜索回填后）。
 /// 封面 / 剧照是假地址、截图里是占位色块，只证版式。
 const _outDir =
-    '/home/hatch/workspace/xiuxian_film_detail_fill_20261127/previews';
+    'build/previews/xiuxian_film_detail_fill_20261127/previews';
 
 Future<void> _capture(
   WidgetTester tester,

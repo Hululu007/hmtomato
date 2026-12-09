@@ -18,7 +18,7 @@ import 'package:fqapp/pages/search_page.dart';
 import 'preview_test_support.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_global_search_20261127/previews';
+    'build/previews/xiuxian_global_search_20261127/previews';
 
 Future<List<SearchTab>> _fanqieLoader(
   String query, {

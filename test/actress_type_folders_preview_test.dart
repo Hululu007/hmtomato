@@ -23,7 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actress_fixtures.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_actress_port_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_actress_port_20261124/preview';
 
 // 真文件夹数据：女优库.db type_name 全量分组计数（2026-11-24 实查）。
 const _realFolders = <(String, int)>[

@@ -24,7 +24,7 @@ import 'preview_test_support.dart';
 
 // 本批（xiuxian_pan_port_20261127）预览：真渲染本批控件出图落 previews/。
 // 数据是夹具（未登录/假登录态、假库文件），只验版式与落点，不冒充真数据。
-const _previewDir = '/home/hatch/workspace/xiuxian_pan_port_20261127/previews';
+const _previewDir = 'build/previews/xiuxian_pan_port_20261127/previews';
 const _boundaryKey = ValueKey<String>('pan-port-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

@@ -16,7 +16,7 @@ import 'package:fqapp/actress/actress_library_version.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_actress_activation_20261127/previews';
+    'build/previews/xiuxian_actress_activation_20261127/previews';
 
 Future<void> _savePng(WidgetTester tester, String name) async {
   final boundary = tester

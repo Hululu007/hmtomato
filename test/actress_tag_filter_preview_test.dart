@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actress_fixtures.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_actress_port_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_actress_port_20261124/preview';
 
 // 真标签数据：2026-11-24 从女优库.db（roster_json_fix 版）实查
 // SELECT tag_name, COUNT(*) FROM video_tag GROUP BY tag_name

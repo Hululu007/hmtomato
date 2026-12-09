@@ -16,7 +16,7 @@ import 'package:fqapp/services/source_registry.dart';
 // 导入后列表三张。数据：名单是随包真名单；导入后场景用注册链测试
 // 接缝注入 3 个假站，只验版式与状态，不冒充真导入。
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_station_sql_build_20261127/previews';
+    'build/previews/xiuxian_station_sql_build_20261127/previews';
 const _boundaryKey = ValueKey<String>('site-library-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

@@ -39,10 +39,13 @@ void main() {
               '/home/hatch/workspace/xiuxian_slim_db_20261129/out/'
               '女优库-瘦身-20261129.sql.gz',
             );
-      expect(await gzFile.exists(), isTrue, reason: '真文件不在');
+      if (!await gzFile.exists()) {
+        markTestSkipped('真文件不在（CI 无 63MB 夹具）');
+        return;
+      }
 
       final workDir = Directory(
-        '/home/hatch/workspace/xiuxian_slim_app_20261129/work/e2e',
+        'build/test-work/xiuxian_slim_app_20261129/work/e2e',
       );
       await workDir.create(recursive: true);
       final livePath = path.join(workDir.path, 'live.db');

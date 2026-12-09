@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actress_fixtures.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_actress_port_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_actress_port_20261124/preview';
 
 /// 新库里男优头像的真地址（2026-11-24 实查：258 位男优全有头像，
 /// 都是 c0.jdbstatic.com 这个域名，与女优同一路）。

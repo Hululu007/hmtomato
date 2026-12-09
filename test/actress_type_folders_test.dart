@@ -15,6 +15,7 @@
 // sqflite 打不开真库）。封面取数 2026-11-25 起改一次聚合 +
 // 一次批量取（replay_folder_cover_sql.py 是旧形状，仅供对照）。
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -55,9 +56,19 @@ Future<void> _settle(WidgetTester tester) async {
 /// 的 mock 网络解不出图，没预埋的 URL 会进 errorBuilder 回落
 /// 图标——那正是要测的回落路径。每个需要封面的测试在 pump 前调。
 Future<void> _seedCoverCache(WidgetTester tester, String url) async {
-  final bytes = File(
+  final sample = File(
     '/home/hatch/workspace/xiuxian_actress_port_20261124/preview/cover_sample.jpg',
-  ).readAsBytesSync();
+  );
+  // CI 无本机样本图：退回 1x1 PNG 字节，缓存预埋语义不变。
+  final bytes = sample.existsSync()
+      ? sample.readAsBytesSync()
+      : Uint8List.fromList(const [
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+          0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+          0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0,
+          5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+          66, 96, 130,
+        ]);
   final image = await tester.runAsync(() async {
     final codec = await ui.instantiateImageCodec(bytes);
     final frame = await codec.getNextFrame();

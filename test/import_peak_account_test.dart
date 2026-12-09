@@ -301,7 +301,7 @@ class _Peak {
 
 // ---- fixtures ---------------------------------------------------------------
 
-const _workDir = '/home/hatch/workspace/xiuxian_sites_import_fix_20261129/work';
+const _workDir = 'build/test-work/xiuxian_sites_import_fix_20261129/work';
 const _mergedSqlGz =
     '/home/hatch/workspace/xiuxian_db_merge_magnet_20261128/out/'
     '女优库-磁力合并-20261128.sql.gz';

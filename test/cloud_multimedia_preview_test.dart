@@ -18,7 +18,7 @@ import 'package:fqapp/widgets/home/home_tab_bar.dart';
 
 import 'preview_test_support.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_wangpan_entry_20261128/previews';
+const _previewDir = 'build/previews/xiuxian_wangpan_entry_20261128/previews';
 const _boundaryKey = ValueKey<String>('pan-multimedia-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

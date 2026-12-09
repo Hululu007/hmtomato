@@ -31,7 +31,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 视频区在测试里是假播放器：黑底画面 + 底部频道条，不是真机
 /// 效果，图注与报告里如实标注；列表本身是真实数据（m3u 资产 /
 /// 注入内存库）。
-const _previewDir = '/home/hatch/workspace/xiuxian_live_port_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_live_port_20261124/preview';
 
 Future<void> _capture(
   WidgetTester tester,

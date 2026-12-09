@@ -15,7 +15,7 @@ import 'package:fqapp/services/live_sources.dart';
 import 'package:fqapp/services/platform_channel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_live_port_20261126';
+const _previewDir = 'build/previews/xiuxian_live_port_20261126';
 
 Future<void> _capture(
   WidgetTester tester,

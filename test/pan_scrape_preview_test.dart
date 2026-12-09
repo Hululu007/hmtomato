@@ -23,7 +23,7 @@ import 'package:fqapp/tmdb/tmdb_metadata.dart';
 import 'preview_test_support.dart';
 
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_wangpan_scrape_20261128/previews';
+    'build/previews/xiuxian_wangpan_scrape_20261128/previews';
 const _boundaryKey = ValueKey<String>('pan-scrape-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

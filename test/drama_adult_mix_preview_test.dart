@@ -36,7 +36,7 @@ import 'support/controlled_player.dart';
 /// 视频区在测试里是假播放器纹理（黑块），每张图底部都画了占位说明字条；
 /// 封面也是空 cover 的占位色块，不是真实图片。
 
-const _outDir = '/home/hatch/workspace/xiuxian_random_adult_20261124/previews';
+const _outDir = 'build/previews/xiuxian_random_adult_20261124/previews';
 
 Future<void> _loadFonts() async {
   final regularBytes = File(

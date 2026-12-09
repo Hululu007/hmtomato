@@ -37,7 +37,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actress_fixtures.dart';
 
-const _previewDir = '/home/hatch/workspace/xiuxian_actress_avatar_20261124/preview';
+const _previewDir = 'build/previews/xiuxian_actress_avatar_20261124/preview';
 
 const _bare = 'https://v.hersav.me/';
 const _morisawa =

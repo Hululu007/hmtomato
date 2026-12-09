@@ -19,7 +19,7 @@ import 'preview_test_support.dart';
 // 移动壳的静态底变体复刻（实色 moyiSheetFill + 圆角 28 + 边框 +
 // 阴影），编辑工具条按 main.dart 里的同款文案与按钮复刻；底栏
 // 本体与管理页都是产品真控件，不是仿画。
-const _previewDir = '/home/hatch/workspace/xiuxian_bottomnav_20261127/previews';
+const _previewDir = 'build/previews/xiuxian_bottomnav_20261127/previews';
 const _boundaryKey = ValueKey<String>('bottom-nav-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {

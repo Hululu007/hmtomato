@@ -10,7 +10,7 @@ import 'package:fqapp/actress/unified_import_page.dart';
 // 统一导入口批（2026-11-28）预览：统一入口选文件页——MYTV/db
 // 文件列表（名字＋大小）＋页尾「选择其他文件」次要入口。
 const _previewDir =
-    '/home/hatch/workspace/xiuxian_unified_import_20261128/previews';
+    'build/previews/xiuxian_unified_import_20261128/previews';
 const _boundaryKey = ValueKey<String>('unified-import-preview-boundary');
 
 Future<void> _capture(WidgetTester tester, String name) async {
