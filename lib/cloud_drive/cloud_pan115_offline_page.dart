@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/drama_site_content.dart';
 import '../services/drama_site_play.dart';
@@ -23,6 +24,7 @@ import 'cloud_drive_engine.dart';
 import 'cloud_drive_factory.dart';
 import 'cloud_drive_types.dart';
 import 'cloud_providers.dart';
+import 'magnet_offline.dart';
 
 typedef Pan115TasksLoader = Future<List<Pan115OfflineTask>> Function();
 typedef Pan115QuotaLoader = Future<({int total, int used})?> Function();
@@ -30,6 +32,8 @@ typedef Pan115FileSearcher =
     Future<List<CloudDriveFile>> Function(String keyword);
 typedef Pan115FileOpener =
     Future<void> Function(BuildContext context, CloudDriveFile file);
+typedef Pan115MagnetSubmitter = Future<Pan115SubmitResult> Function(String url);
+typedef Pan115ClipboardReader = Future<String?> Function();
 
 /// 任务状态文案（只由 done/percent 推导，见文件头）。
 String pan115OfflineTaskStatusLabel(Pan115OfflineTask task) {
@@ -48,6 +52,8 @@ class CloudPan115OfflinePage extends StatefulWidget {
     this.loadQuota,
     this.searchFiles,
     this.openFile,
+    this.submitMagnet,
+    this.readClipboard,
   });
 
   /// 注入接缝（组件测试用）；为空走引擎单例的生产实现。
@@ -55,6 +61,8 @@ class CloudPan115OfflinePage extends StatefulWidget {
   final Pan115QuotaLoader? loadQuota;
   final Pan115FileSearcher? searchFiles;
   final Pan115FileOpener? openFile;
+  final Pan115MagnetSubmitter? submitMagnet;
+  final Pan115ClipboardReader? readClipboard;
 
   static Future<List<Pan115OfflineTask>> _defaultLoadTasks() async {
     final engine = await CloudDriveFactory.engine();
@@ -71,10 +79,21 @@ class CloudPan115OfflinePage extends StatefulWidget {
     return engine.searchPan115Files(keyword);
   }
 
-  static Future<void> _defaultOpen(
-    BuildContext context,
-    CloudDriveFile file,
-  ) {
+  static Future<Pan115SubmitResult> _defaultSubmit(String url) async {
+    final engine = await CloudDriveFactory.engine();
+    final client = engine.pan115OfflineClient();
+    if (client == null) {
+      throw CloudDriveException('未登录 115 网盘');
+    }
+    return client.submitOffline(url);
+  }
+
+  static Future<String?> _defaultClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    return data?.text;
+  }
+
+  static Future<void> _defaultOpen(BuildContext context, CloudDriveFile file) {
     return openDramaSiteItem(
       context,
       'cloud:pan115',
@@ -87,8 +106,7 @@ class CloudPan115OfflinePage extends StatefulWidget {
   }
 
   @override
-  State<CloudPan115OfflinePage> createState() =>
-      _CloudPan115OfflinePageState();
+  State<CloudPan115OfflinePage> createState() => _CloudPan115OfflinePageState();
 }
 
 class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
@@ -97,6 +115,9 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
   String? _error;
   bool _refreshing = false;
   bool _opening = false;
+  final _magnetController = TextEditingController();
+  bool _submittingBatch = false;
+  List<MagnetBatchItemResult> _batchResults = const [];
 
   Pan115TasksLoader get _loadTasks =>
       widget.loadTasks ?? CloudPan115OfflinePage._defaultLoadTasks;
@@ -106,11 +127,64 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
       widget.searchFiles ?? CloudPan115OfflinePage._defaultSearch;
   Pan115FileOpener get _open =>
       widget.openFile ?? CloudPan115OfflinePage._defaultOpen;
+  Pan115MagnetSubmitter get _submit =>
+      widget.submitMagnet ?? CloudPan115OfflinePage._defaultSubmit;
+  Pan115ClipboardReader get _clipboard =>
+      widget.readClipboard ?? CloudPan115OfflinePage._defaultClipboard;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    unawaited(_fillFromClipboard());
+  }
+
+  @override
+  void dispose() {
+    _magnetController.dispose();
+    super.dispose();
+  }
+
+  /// 剪贴板有磁力且输入框为空：自动填入（不覆盖手输内容）。
+  Future<void> _fillFromClipboard() async {
+    try {
+      final text = await _clipboard();
+      if (!mounted || text == null || _magnetController.text.isNotEmpty) {
+        return;
+      }
+      final links = extractMagnetLinks(text);
+      if (links.isNotEmpty) {
+        _magnetController.text = links.join('\n');
+        setState(() {});
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _submitBatch() async {
+    if (_submittingBatch) return;
+    final links = extractMagnetLinks(_magnetController.text);
+    if (links.isEmpty) {
+      _snack('没识别到磁力链接，粘贴磁力后重试');
+      return;
+    }
+    setState(() {
+      _submittingBatch = true;
+      _batchResults = const [];
+    });
+    final results = await submitMagnetBatch(
+      links,
+      submit: _submit,
+      onProgress: (done, total, item) {
+        if (mounted) {
+          setState(() => _batchResults = [..._batchResults, item]);
+        }
+      },
+    );
+    if (!mounted) return;
+    final ok = results.where((r) => r.ok).length;
+    setState(() => _submittingBatch = false);
+    _snack('批量离线完成：成功 $ok / 共 ${results.length}');
+    if (ok > 0) unawaited(_refresh());
   }
 
   Future<void> _refresh() async {
@@ -122,9 +196,7 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
     try {
       tasks = await _loadTasks();
     } catch (e) {
-      error = e is CloudDriveException
-          ? e.message
-          : '离线任务加载失败，请检查网络后重试';
+      error = e is CloudDriveException ? e.message : '离线任务加载失败，请检查网络后重试';
     }
     // 配额拉不到不挡任务列表：回 null 整行不显（页面口径）。
     ({int total, int used})? quota;
@@ -175,9 +247,7 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
       }
       await _open(context, target);
     } catch (e) {
-      _snack(
-        e is CloudDriveException ? e.message : '搜索网盘文件失败，请稍后重试',
-      );
+      _snack(e is CloudDriveException ? e.message : '搜索网盘文件失败，请稍后重试');
     } finally {
       _opening = false;
     }
@@ -230,6 +300,58 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
+          Card(
+            key: const ValueKey('pan115-magnet-batch'),
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    key: const ValueKey('pan115-magnet-input'),
+                    controller: _magnetController,
+                    minLines: 2,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: '磁力链接（可批量粘贴多条）',
+                      hintText: 'magnet:?xt=urn:btih:...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    key: const ValueKey('pan115-magnet-submit'),
+                    onPressed: _submittingBatch
+                        ? null
+                        : () => unawaited(_submitBatch()),
+                    child: Text(
+                      _submittingBatch
+                          ? '提交中 ${_batchResults.length} 条…'
+                          : '一键全部离线',
+                    ),
+                  ),
+                  for (var i = 0; i < _batchResults.length; i++)
+                    Padding(
+                      key: ValueKey('pan115-magnet-result-$i'),
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '${_batchResults[i].ok ? '✓' : '✗'} '
+                        '${_batchResults[i].message}：'
+                        '${_batchResults[i].url}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _batchResults[i].ok
+                              ? null
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
           if (_error != null) ...[
             Text(
               '刷新失败：$_error（下面是上次拉到的列表）',

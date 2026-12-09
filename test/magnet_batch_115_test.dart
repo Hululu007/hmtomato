@@ -1,0 +1,87 @@
+// 115 磁力批量：提取（混合文本/分隔/去重/纯哈希/无效跳过）、
+// 逐条提交报结果、离线页剪贴板自动填+一键全部离线。
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/cloud_drive/cloud_115_offline.dart';
+import 'package:fqapp/cloud_drive/cloud_pan115_offline_page.dart';
+import 'package:fqapp/cloud_drive/magnet_offline.dart';
+
+const _h1 = '0123456789ABCDEF0123456789ABCDEF01234567';
+const _h2 = 'FEDCBA9876543210FEDCBA9876543210FEDCBA98';
+
+void main() {
+  test('提取：混合文本多条、尾随标点剥掉', () {
+    final links = extractMagnetLinks(
+      '看看这个 magnet:?xt=urn:btih:$_h1&dn=a，还有\n'
+      'magnet:?xt=urn:btih:$_h2。',
+    );
+    expect(links.length, 2);
+    expect(links[0], contains(_h1));
+    expect(links[1], 'magnet:?xt=urn:btih:$_h2');
+  });
+
+  test('提取：同哈希不同 dn 去重', () {
+    final links = extractMagnetLinks(
+      'magnet:?xt=urn:btih:$_h1&dn=a magnet:?xt=urn:btih:${_h1.toLowerCase()}&dn=b',
+    );
+    expect(links.length, 1);
+  });
+
+  test('提取：纯哈希行转磁力，无效文本跳过', () {
+    expect(extractMagnetLinks(_h1), ['magnet:?xt=urn:btih:$_h1']);
+    expect(extractMagnetLinks('没有链接的文本'), isEmpty);
+    expect(extractMagnetLinks('magnet:?xt=urn:sha1:abc'), isEmpty);
+  });
+
+  test('批量提交：逐条报、失败不中断', () async {
+    var calls = 0;
+    final progress = <int>[];
+    final results = await submitMagnetBatch(
+      ['magnet:?xt=urn:btih:$_h1', 'magnet:?xt=urn:btih:$_h2'],
+      submit: (url) async {
+        calls++;
+        if (calls == 1) throw Exception('boom');
+        return const Pan115SubmitResult(ok: true);
+      },
+      onProgress: (done, total, item) => progress.add(done),
+    );
+    expect(results.map((r) => r.ok), [false, true]);
+    expect(progress, [1, 2]);
+  });
+
+  testWidgets('离线页：剪贴板磁力自动填，一键全部离线逐条报', (tester) async {
+    final submitted = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CloudPan115OfflinePage(
+          loadTasks: () async => const [],
+          loadQuota: () async => null,
+          searchFiles: (_) async => const [],
+          readClipboard: () async =>
+              'magnet:?xt=urn:btih:$_h1\nmagnet:?xt=urn:btih:$_h2',
+          submitMagnet: (url) async {
+            submitted.add(url);
+            return const Pan115SubmitResult(ok: true);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('pan115-magnet-input')),
+    );
+    expect(field.controller!.text, contains(_h1));
+    await tester.tap(find.byKey(const ValueKey('pan115-magnet-submit')));
+    await tester.pumpAndSettle();
+    expect(submitted.length, 2);
+    expect(
+      find.byKey(const ValueKey('pan115-magnet-result-0')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('pan115-magnet-result-1')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('成功 2 / 共 2'), findsOneWidget);
+  });
+}

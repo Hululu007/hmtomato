@@ -36,10 +36,7 @@ class MagnetTapResult {
 /// 磁力离线提交器：防重复点（提交在飞时后续点按回 busy、
 /// 不重复发请求）也收在这里，页面只需按结果出提示。
 class MagnetOfflineSubmitter {
-  MagnetOfflineSubmitter({
-    required this.isLoggedIn,
-    required this.submit,
-  });
+  MagnetOfflineSubmitter({required this.isLoggedIn, required this.submit});
 
   /// 115 是否已登录（与引擎 pan115LoggedIn 同口径：凭证存储
   /// 里 pan115 的 cookie 非空）。
@@ -98,4 +95,77 @@ class MagnetOfflineSubmitter {
       _busy = false;
     }
   }
+}
+
+/// 从批量粘贴文本提取磁力链接：混合文本/换行/空格分隔都认，
+/// 尾随标点剥掉，按 btih 哈希去重（无哈希按整链小写去重），
+/// 纯 40 位十六进制 / 32 位 base32 哈希行转成磁力链。
+List<String> extractMagnetLinks(String text) {
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String link) {
+    final hash = RegExp(
+      r'xt=urn:btih:([A-Za-z0-9]+)',
+      caseSensitive: false,
+    ).firstMatch(link)?.group(1)?.toLowerCase();
+    final key = hash ?? link.toLowerCase();
+    if (seen.add(key)) out.add(link);
+  }
+
+  for (final m in RegExp(
+    r'''magnet:\?[^\s<>"'，。；、）】\]]+''',
+    caseSensitive: false,
+  ).allMatches(text)) {
+    var link = m.group(0)!;
+    link = link.replaceFirst(RegExp(r'[.,;:!?]+$'), '');
+    if (link.toLowerCase().contains('xt=urn:btih:')) add(link);
+  }
+  for (final line in text.split(RegExp(r'[\s,;，；]+'))) {
+    final token = line.trim();
+    if (RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(token) ||
+        RegExp(r'^[A-Za-z2-7]{32}$').hasMatch(token)) {
+      add('magnet:?xt=urn:btih:${token.toUpperCase()}');
+    }
+  }
+  return out;
+}
+
+/// 批量提交一条的结果（逐条报成功/失败）。
+class MagnetBatchItemResult {
+  const MagnetBatchItemResult(this.url, this.ok, this.message);
+  final String url;
+  final bool ok;
+  final String message;
+}
+
+/// 逐条顺序提交（115 接口不并行轰），失败不中断其余，
+/// [onProgress] 每条完成后回调（已完成数, 总数, 本条结果）。
+Future<List<MagnetBatchItemResult>> submitMagnetBatch(
+  List<String> urls, {
+  required Future<Pan115SubmitResult> Function(String url) submit,
+  void Function(int done, int total, MagnetBatchItemResult item)? onProgress,
+}) async {
+  final results = <MagnetBatchItemResult>[];
+  for (final url in urls) {
+    MagnetBatchItemResult item;
+    try {
+      final r = await submit(url);
+      item = MagnetBatchItemResult(
+        url,
+        r.ok,
+        r.ok
+            ? MagnetOfflineSubmitter.successMessage
+            : MagnetOfflineSubmitter.genericFailureMessage,
+      );
+    } catch (e) {
+      item = MagnetBatchItemResult(
+        url,
+        false,
+        MagnetOfflineSubmitter.failureMessageOf(e),
+      );
+    }
+    results.add(item);
+    onProgress?.call(results.length, urls.length, item);
+  }
+  return results;
 }
