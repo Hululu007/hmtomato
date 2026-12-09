@@ -3,6 +3,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../actress/actress_db_manage_page.dart';
 import '../../pages/cached_books_page.dart';
+import '../../pages/fav_dashboard_page.dart';
 import '../../pages/cached_dramas_page.dart';
 import '../../pages/library_backup_page.dart';
 import '../home/home_design.dart';
@@ -28,6 +29,11 @@ class MineEntries extends StatelessWidget {
             height: 1,
             thickness: 0.6,
             color: palette.eink ? palette.line : moyiDarkCardBorder,
+          ),
+          MineEntryRow(
+            icon: LucideIcons.star,
+            label: '收藏与观影',
+            onTap: () => _push(context, const FavDashboardPage()),
           ),
           MineEntryRow(
             icon: LucideIcons.hard_drive_download,
