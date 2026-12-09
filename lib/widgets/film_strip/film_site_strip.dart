@@ -202,7 +202,7 @@ class _FilmSiteStripState extends State<FilmSiteStrip> {
         key: const ValueKey('film-site-strip-placeholder'),
         onTap: _failed ? _load : null,
         child: SizedBox(
-          height: 188,
+          height: kFilmStripPreviewHeight,
           child: ListView(
             scrollDirection: Axis.horizontal,
             physics: const NeverScrollableScrollPhysics(),

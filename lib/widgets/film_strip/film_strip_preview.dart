@@ -44,6 +44,12 @@ typedef FilmStripResolver = Future<FilmStripSource?> Function(
 /// 同时预览播放的播放器上限（硬上限，超出可见卡保持海报）。
 const int kFilmStripMaxConcurrent = 3;
 
+/// 胶卷带整条高度（无副行）：上边距 8 + 卡区 176 + 间隔 6 +
+/// 指示点 6 + 下边距 6。固定区（pinned header）extent 与占位带
+/// 必须用这个值——旧口径写死 188 少了 14，指示点溢出压到下方
+/// 分类胶囊行上遮挡文字（2026-12-09 用户截图报障）。
+const double kFilmStripPreviewHeight = 202;
+
 /// 每张卡预览片段时长：播满回卷到头继续（预告式循环）。
 const Duration kFilmStripPreviewLoop = Duration(seconds: 10);
 

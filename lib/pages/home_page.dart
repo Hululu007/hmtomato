@@ -1155,7 +1155,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '影视')
                               PinnedSliverHeader(
-                                extent: _filmSiteId == null ? 0 : 188,
+                                extent: _filmSiteId == null
+                                    ? 0
+                                    : kFilmStripPreviewHeight,
                                 child: _filmStripChild(state),
                               ),
                             if (state.tabIndex >= 0 &&
