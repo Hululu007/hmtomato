@@ -49,9 +49,11 @@ Future<FilmStripSource?> resolveDramaPreviewSource(MediaItem item) async {
   final tab = item.kind == 'manju' ? '漫剧' : '短剧';
   String? episodeId = item.episodeId;
   if (episodeId == null || episodeId.isEmpty) {
+    // 内层超时与影视区胶卷同口径放宽：旧 3 秒冷启目录常超时，
+    // 整条带只剩海报（外层总预算 12 秒，目录+取流各 6 秒）。
     final volumes = await ApiClient.instance
         .directoryChapters(item.seriesId ?? item.id, tab: tab)
-        .timeout(const Duration(seconds: 3));
+        .timeout(const Duration(seconds: 6));
     for (final volume in volumes) {
       if (volume.isNotEmpty) {
         episodeId = volume.first.itemId;
@@ -62,7 +64,7 @@ Future<FilmStripSource?> resolveDramaPreviewSource(MediaItem item) async {
   if (episodeId == null || episodeId.isEmpty) return null;
   final response = await ApiClient.instance
       .content(episodeId, tab: tab, mode: 'stream')
-      .timeout(const Duration(seconds: 3));
+      .timeout(const Duration(seconds: 6));
   final source = EpisodeSource.fromResponse(response);
   if (source.url.isEmpty) return null;
   return FilmStripSource(source.url, keyHex: source.keyHex);
@@ -104,13 +106,41 @@ class DramaFilmStrip extends StatefulWidget {
   State<DramaFilmStrip> createState() => _DramaFilmStripState();
 }
 
+/// 短剧胶卷取流缓存：只缓存成功源，失败不缓存——旧实现把
+/// 失败 Future 一并缓存，瞬时超时后该卡整会话永不重试、
+/// 永远海报（与 [FilmStripPreview] 失败滚出清标记下一圈
+/// 再试的口径冲突）。在飞请求共享一程，不并发重复取流。
+class DramaPreviewSourceCache {
+  final _ok = <String, FilmStripSource>{};
+  final _inflight = <String, Future<FilmStripSource?>>{};
+
+  Future<FilmStripSource?> resolve(
+    String id,
+    Future<FilmStripSource?> Function() load,
+  ) {
+    final cached = _ok[id];
+    if (cached != null) return Future.value(cached);
+    return _inflight.putIfAbsent(id, () async {
+      try {
+        final source = await load();
+        if (source != null) _ok[id] = source;
+        return source;
+      } catch (_) {
+        return null;
+      } finally {
+        _inflight.remove(id);
+      }
+    });
+  }
+}
+
 class _DramaFilmStripState extends State<DramaFilmStrip> {
   List<(MediaItem, int)> _shown = const [];
   int? _bucket;
   Timer? _hourTimer;
 
-  /// 取流结果缓存（id → 源），marquee 接力不重复打目录/取流。
-  final _sourceCache = <String, Future<FilmStripSource?>>{};
+  /// 取流结果缓存（只存成功），marquee 接力不重复打目录/取流。
+  final _sourceCache = DramaPreviewSourceCache();
 
   @override
   void initState() {
@@ -148,15 +178,10 @@ class _DramaFilmStripState extends State<DramaFilmStrip> {
   }
 
   Future<FilmStripSource?> _resolve(MediaItem item) {
-    return _sourceCache.putIfAbsent(item.id, () async {
-      try {
-        return await (widget.resolvePreview ?? resolveDramaPreviewSource)(
-          item,
-        );
-      } catch (_) {
-        return null;
-      }
-    });
+    return _sourceCache.resolve(
+      item.id,
+      () => (widget.resolvePreview ?? resolveDramaPreviewSource)(item),
+    );
   }
 
   @override
