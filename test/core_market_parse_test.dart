@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:fqapp/services/core_library_binary.dart';
 import 'package:fqapp/services/core_market.dart';
 
@@ -132,6 +136,57 @@ void main() {
     test('标签是给人看的中文', () {
       expect(coreTargetLabel(CoreLibraryTarget.androidArm64), contains('Android'));
       expect(coreTargetLabel(CoreLibraryTarget.androidArmv7), contains('32'));
+    });
+  });
+
+  group('市场源换源（2026-12-09 404 报障）', () {
+    test('默认源不再指向已删仓 fqapi-core', () {
+      for (final url in CoreMarket.defaultSources) {
+        expect(url, isNot(contains('fqapi-core')));
+        expect(url, contains('fanren-apk-plugins'));
+      }
+    });
+
+    test('全源 404 给空清单不报错', () async {
+      final market = CoreMarket(
+        client: MockClient((_) async => http.Response('not found', 404)),
+      );
+      final index = await market.fetchIndex(
+        overrideUrl: CoreMarket.defaultSources.first,
+      );
+      expect(index.releases, isEmpty);
+    });
+
+    test('首源 404 自动换下一源', () async {
+      var calls = 0;
+      final market = CoreMarket(
+        client: MockClient((_) async {
+          calls++;
+          if (calls == 1) return http.Response('not found', 404);
+          return http.Response(
+            jsonEncode({
+              'cores': [
+                {
+                  'id': '1',
+                  'version': '1',
+                  'artifacts': {
+                    'android-arm64': {
+                      'file': 'a.so',
+                      'url': 'https://example.com/a.so',
+                    },
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      final index = await market.fetchIndex(
+        overrideUrl: CoreMarket.defaultSources.first,
+      );
+      expect(index.releases.length, 1);
+      expect(calls, 2);
     });
   });
 }

@@ -122,9 +122,13 @@ class CoreMarketIndex {
 }
 
 class CoreMarketException implements Exception {
-  const CoreMarketException(this.message);
+  const CoreMarketException(this.message, {this.statusCode});
 
   final String message;
+
+  /// HTTP 状态码（网络层失败为 null）。全源 404 = 市场还没上架清单，
+  /// 与连不上分开判定。
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -172,11 +176,18 @@ class CoreMarket {
 
   static const _sourceKey = 'core_market_source';
 
-  /// 默认市场源。第一个直连 GitHub，第二个走公共 CDN，第三个留作镜像位。
+  /// 默认市场源：与插件市场同仓（fanren-apk-plugins）的 core/manifest.json。
+  /// 旧源 fqapi-core 仓 2026-12-08 已删，raw/jsdelivr 双 404（真机报障
+  /// 「市场索引读取失败（404）」定根）。直连→CDN→加速前缀依次兜底。
   static const defaultSources = <String>[
-    'https://raw.githubusercontent.com/hoyittvggfh45/fqapi-core/main/manifest.json',
-    'https://cdn.jsdelivr.net/gh/hoyittvggfh45/fqapi-core@main/manifest.json',
+    'https://raw.githubusercontent.com/hoyittvggfh45/fanren-apk-plugins/main/core/manifest.json',
+    'https://cdn.jsdelivr.net/gh/hoyittvggfh45/fanren-apk-plugins@main/core/manifest.json',
+    'https://gh-proxy.com/https://raw.githubusercontent.com/hoyittvggfh45/fanren-apk-plugins/main/core/manifest.json',
+    'https://gh-proxy.playdreamer.cn/https://raw.githubusercontent.com/hoyittvggfh45/fanren-apk-plugins/main/core/manifest.json',
   ];
+
+  /// 已失效的旧市场源标记：自定义源里残留就自清回默认。
+  static const _deadSourceMarks = <String>['fqapi-core'];
 
   static final _defaultInstance = CoreMarket();
   static CoreMarket _instance = _defaultInstance;
@@ -191,8 +202,15 @@ class CoreMarket {
 
   Future<String> sourceUrl() async {
     final prefs = await SharedPreferences.getInstance();
-    final custom = prefs.getString(_sourceKey);
-    if (custom != null && custom.trim().isNotEmpty) return custom.trim();
+    final custom = prefs.getString(_sourceKey)?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      // 坏源自清：残留已删仓地址强制校正回默认，不让用户手动改。
+      if (_deadSourceMarks.any(custom.contains)) {
+        await prefs.remove(_sourceKey);
+      } else {
+        return custom;
+      }
+    }
     return defaultSources.first;
   }
 
@@ -214,12 +232,21 @@ class CoreMarket {
       ...defaultSources.where((item) => item != primary),
     ];
     Object? lastError;
+    var allNotFound = true;
     for (final url in candidates) {
       try {
         return await _fetchOne(url);
       } catch (error) {
         lastError = error;
+        if (error is! CoreMarketException || error.statusCode != 404) {
+          allNotFound = false;
+        }
       }
+    }
+    // 全源 404 = 清单还没上架，不是故障：给空清单，界面显示暂无可换核心，
+    // 不再把 404 摆给用户。连不上/格式错仍报错可重试。
+    if (allNotFound) {
+      return CoreMarketIndex(releases: const [], sourceUrl: primary);
     }
     throw CoreMarketException(
       lastError is CoreMarketException
@@ -233,7 +260,10 @@ class CoreMarket {
         .get(Uri.parse(url), headers: const {'Cache-Control': 'no-cache'})
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
-      throw CoreMarketException('市场索引读取失败（${response.statusCode}）');
+      throw CoreMarketException(
+        '市场索引读取失败（${response.statusCode}）',
+        statusCode: response.statusCode,
+      );
     }
     Object? decoded;
     try {
