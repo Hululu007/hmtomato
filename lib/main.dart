@@ -86,6 +86,7 @@ import 'services/local_media_proxy.dart';
 import 'services/local_proxy_preferences.dart';
 import 'services/local_proxy_route.dart';
 import 'services/system_proxy.dart';
+import 'actress/actress_nav_avatar.dart';
 import 'widgets/editable_bottom_nav_bar.dart';
 import 'widgets/external_intake_presenter.dart';
 import 'widgets/mounted_refill_notice_presenter.dart';
@@ -1333,6 +1334,8 @@ class _RootShellState extends State<RootShell>
               ? _bottomNavPrefs.visibleIds
               : _bottomNavPrefs.visibleIds.where((id) => id != 'actress'),
           actressUnlocked: actressUnlocked,
+          actressIconBuilder: (fallback) =>
+              ActressNavAvatarIcon(fallback: fallback),
         ),
         // 当前页页签已被隐藏时 _pageTabIds[_index] 不在可见列表里，
         // 控件内无页签命中即无选中态，不会崩。

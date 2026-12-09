@@ -11,16 +11,24 @@ class BottomNavTabDef {
     required this.id,
     required this.icon,
     required this.label,
+    this.iconBuilder,
   });
 
   final String id;
   final IconData icon;
   final String label;
+
+  /// 自定义图标（演员库女优头像轮换）；入参为原图标回落件。
+  final Widget Function(Widget fallback)? iconBuilder;
 }
 
 /// 页签 id → 展示定义。演员库未解锁时是锁图标（页签常驻显示，
 /// 门禁只管图标与页面内容，不管页签显隐）。
-BottomNavTabDef bottomNavTabDef(String id, {required bool actressUnlocked}) {
+BottomNavTabDef bottomNavTabDef(
+  String id, {
+  required bool actressUnlocked,
+  Widget Function(Widget fallback)? actressIconBuilder,
+}) {
   return switch (id) {
     'game' => const BottomNavTabDef(
       id: 'game',
@@ -41,6 +49,7 @@ BottomNavTabDef bottomNavTabDef(String id, {required bool actressUnlocked}) {
       id: 'actress',
       icon: actressUnlocked ? LucideIcons.users : LucideIcons.lock,
       label: '演员库',
+      iconBuilder: actressUnlocked ? actressIconBuilder : null,
     ),
     'live' => const BottomNavTabDef(
       id: 'live',
@@ -65,8 +74,14 @@ BottomNavTabDef bottomNavTabDef(String id, {required bool actressUnlocked}) {
 List<BottomNavTabDef> bottomNavTabDefs(
   Iterable<String> ids, {
   required bool actressUnlocked,
+  Widget Function(Widget fallback)? actressIconBuilder,
 }) => <BottomNavTabDef>[
-  for (final id in ids) bottomNavTabDef(id, actressUnlocked: actressUnlocked),
+  for (final id in ids)
+    bottomNavTabDef(
+      id,
+      actressUnlocked: actressUnlocked,
+      actressIconBuilder: actressIconBuilder,
+    ),
 ];
 
 /// 可编辑底栏内容：替代原 NavigationBar 本体，外观对齐原
@@ -225,7 +240,10 @@ class _TabContent extends StatelessWidget {
                   color: selected ? indicatorColor : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(def.icon, size: showLabel ? 22 : 24, color: iconColor),
+                child: def.iconBuilder?.call(
+                  Icon(def.icon, size: showLabel ? 22 : 24, color: iconColor),
+                ) ??
+                Icon(def.icon, size: showLabel ? 22 : 24, color: iconColor),
               ),
               if (showLabel) ...[
                 const SizedBox(height: 2),
