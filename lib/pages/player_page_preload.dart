@@ -315,19 +315,20 @@ extension _PlayerPagePreload on _PlayerPageState {
     var online = resolved;
     int? height;
     // 会话内记住的画质选择（官方=引擎当前档）：按画质名在本集自己
-    // 的 variants 里找，找到就用，找不到回默认（#60：换下一集不
-    // 应变回默认画质）。记忆由 [QualityMemory] 在 Feed 与播放页
-    // 之间共享；只记名、不搬 variant 对象——variant 的 URL 属于
-    // 它自己的集，搬过来会播错集的流。
-    final chosenName = QualityMemory.nameFor(widget.bookId);
-    if (chosenName != null) {
-      for (final variant in online.variants) {
-        if (variant.name == chosenName) {
-          online = online.withVariant(variant);
-          height = variant.height > 0 ? variant.height : null;
-          break;
-        }
-      }
+    // 的 variants 里找，找到就用（#60：换下一集不应变回默认画
+    // 质）；没选过档时自动上最高清晰度（批7，只在完整阶梯上
+    // 切，备选线路不冒充，见 [resolveAutoVariant]；失败避档与
+    // 解码教训在下面继续收窄，最高档坏了仍会降下来）。记忆由
+    // [QualityMemory] 在 Feed 与播放页之间共享；只记名、不搬
+    // variant 对象——variant 的 URL 属于它自己的集。
+    final autoVariant = resolveAutoVariant(
+      online.variants,
+      currentUrl: online.url,
+      rememberedName: QualityMemory.nameFor(widget.bookId),
+    );
+    if (autoVariant != null) {
+      online = online.withVariant(autoVariant);
+      height = autoVariant.height > 0 ? autoVariant.height : null;
     }
     // 换档只为这一次起播，不写进 [QualityMemory]。
     if (avoidVariant != null) {

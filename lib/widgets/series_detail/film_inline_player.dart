@@ -13,9 +13,12 @@ import '../../services/long_press_seek.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/native_player.dart';
 import '../../services/pip_window.dart';
+import '../../services/playback_resume.dart';
+import '../../services/player_enhance.dart';
 import '../../services/player_history.dart';
 import '../../services/shell_proxy_url.dart';
 import '../player/long_press_seek_indicator.dart';
+import '../player/player_track_picker.dart';
 import '../player/seek_scrub_mapping.dart';
 
 /// 影视区详情页顶部的内联播放器：照火蚁TV播放详情页的版式。
@@ -49,6 +52,7 @@ class FilmInlinePlayer extends StatefulWidget {
     this.onFullscreen,
     this.onOpenEpisodes,
     this.onEpisodeChanged,
+    this.onTheaterChanged,
   });
 
   /// 剧 id：历史存档与取流共用这一份。
@@ -85,20 +89,32 @@ class FilmInlinePlayer extends StatefulWidget {
   /// 调 [FilmInlinePlayerState.playEpisode]，不会经这里重复报。
   final ValueChanged<int>? onEpisodeChanged;
 
+  /// 剧场模式开关变化（批7）：父级据此放开钉顶播放器的限高，
+  /// 播放区放大沉浸、详情压到下方；关掉恢复 16:9。
+  final ValueChanged<bool>? onTheaterChanged;
+
   @override
   State<FilmInlinePlayer> createState() => FilmInlinePlayerState();
 }
 
 class FilmInlinePlayerState extends State<FilmInlinePlayer>
     with WidgetsBindingObserver {
-  static const _speedSteps = <double>[1.0, 1.25, 1.5, 2.0, 0.5];
-
   late final InlineVideoPlayback _session;
   bool _started = false;
   bool _starting = false;
   bool _controlsVisible = true;
   Timer? _hideTimer;
   int _generation = 0;
+
+  /// 剧场模式（批7）：播放区放大沉浸，详情压到下方；再点恢复。
+  bool _theater = false;
+  bool get theater => _theater;
+
+  /// 倍速 HUD（批7）：点倍速钮循环换档时在画面中央亮一下当前
+  /// 档位，到时自隐；长按快进的屏显是另一套（LongPressSeek）。
+  SpeedHudState _speedHud = const SpeedHudState();
+  bool _speedHudVisible = false;
+  Timer? _speedHudTimer;
 
   /// 画中画（悬浮窗）所有者 id：点画中画钮接通后非空；回前台、切集、
   /// 进全屏、控件销毁时都要收掉，避免小窗占着已被换掉的播放器。
@@ -158,6 +174,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     _generation++;
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
+    _speedHudTimer?.cancel();
     final pipOwner = _pipOwner;
     _pipOwner = null;
     if (pipOwner != null) unawaited(NativePlayer.stopFloating(pipOwner));
@@ -361,13 +378,15 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
       final saved = await PlayerHistory(LibraryStore.instance)
           .load(widget.seriesId);
       if (!mounted || generation != _generation) return;
-      final savedIndex = resumeEpisodeIndex(saved, widget.episodes);
-      if (savedIndex == target) {
-        final raw = saved?['position'];
-        if (raw is num && raw.isFinite && raw > 0) {
-          resume = Duration(milliseconds: (raw * 1000).round());
-        }
-      }
+      // 续播衔接（批7 核对补齐）：走统一判定——集对上才套位置、
+      // 开头几秒等于没看、剩不到 5 秒等于看完从头播。此前这里
+      // 裸读 position，进详情自动播会把已看完的一集续到片尾
+      // 立刻完播/连播，跳过重看。
+      resume = PlaybackResume.resumePositionForEpisode(
+        saved: saved,
+        episodes: widget.episodes,
+        episodeIndex: target,
+      );
     } catch (_) {
       // 本地历史读不到不阻断起播。
     }
@@ -418,10 +437,46 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
   }
 
   Future<void> _cycleRate() async {
-    final current = _session.rate.value;
-    final next =
-        _speedSteps[(_speedSteps.indexOf(current) + 1) % _speedSteps.length];
+    final next = nextPlayerSpeed(_session.rate.value);
     await _session.selectRate(next);
+    if (!mounted) return;
+    // 倍速 HUD：换档即在画面中央亮当前档，到时自隐（连点续命）。
+    setState(() {
+      _speedHud = _speedHud.show(next, DateTime.now().millisecondsSinceEpoch);
+      _speedHudVisible = true;
+    });
+    _speedHudTimer?.cancel();
+    _speedHudTimer = Timer(
+      const Duration(milliseconds: SpeedHudState.displayMs),
+      () {
+        if (mounted) setState(() => _speedHudVisible = false);
+      },
+    );
+    _showControlsTemporarily();
+  }
+
+  /// 字幕快捷钮（批7）：开字幕轨选择层（内嵌/外挂轨都在宿主
+  /// 枚举里，含「关闭字幕」与在线字幕）；播放器未就绪给实话。
+  Future<void> _pickSubtitle() async {
+    final player = _session.player;
+    if (!_started || player == null || !player.isCreated) {
+      _pipSnack('先开始播放，再选字幕');
+      return;
+    }
+    await showPlayerTrackPicker(
+      context: context,
+      player: player,
+      section: PlayerTrackSection.subtitles,
+      seriesTitle: widget.title,
+    );
+    if (mounted) _showControlsTemporarily();
+  }
+
+  /// 剧场模式切换（批7）：播放区放大沉浸/恢复 16:9，父级放开
+  /// 或收回钉顶限高；不重建播放器，进度与画面不断。
+  void _toggleTheater() {
+    setState(() => _theater = !_theater);
+    widget.onTheaterChanged?.call(_theater);
     _showControlsTemporarily();
   }
 
@@ -435,38 +490,47 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
       return;
     }
     final current = _session.currentVariant;
-    final picked = await showModalBottomSheet<EpisodeVariant>(
+    // 档位表按清晰度高→低排（批7）：上游顺序不保证最优在前，
+    // 不能再假设 variants[0] 是最高档。返回值带 auto 标记区分
+    // 「选了自动」与「划掉弹层没选」——此前两者都是 null，划掉
+    // 也会误切到第一档。
+    final sorted = sortedVariantsByQuality(variants);
+    final picked =
+        await showModalBottomSheet<({bool auto, EpisodeVariant? variant})>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const ListTile(title: Text('画质'), dense: true),
-            for (final variant in variants)
+            for (final variant in sorted)
               ListTile(
                 title: Text(variant.name),
                 trailing: current?.url == variant.url
                     ? const Icon(Icons.check_rounded)
                     : null,
-                onTap: () => Navigator.pop(sheetContext, variant),
+                onTap: () => Navigator.pop(
+                    sheetContext, (auto: false, variant: variant)),
               ),
             ListTile(
-              title: const Text('自动'),
+              title: const Text('自动（最高画质）'),
               trailing: current == null
                   ? const Icon(Icons.check_rounded)
                   : null,
-              onTap: () => Navigator.pop(sheetContext, null),
+              onTap: () =>
+                  Navigator.pop(sheetContext, (auto: true, variant: null)),
             ),
           ],
         ),
       ),
     );
-    if (!mounted) return;
-    // 选「自动」= 回到默认档（variants[0] 是最优档）。
-    if (picked != null) {
-      await _session.switchVariant(picked);
-    } else if (current != null && variants.isNotEmpty) {
-      await _session.switchVariant(variants.first);
+    if (!mounted || picked == null) return;
+    if (picked.variant != null) {
+      await _session.switchVariant(picked.variant!);
+    } else if (picked.auto) {
+      // 选「自动」= 上最高清晰度档（全是线路档时回第一条线路）。
+      final target = highestQualityVariant(variants) ?? sorted.first;
+      await _session.switchVariant(target);
     }
     _showControlsTemporarily();
   }
@@ -593,9 +657,19 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Container(
+    final screen = MediaQuery.sizeOf(context);
+    // 剧场模式（批7）：舞台高放大沉浸；普通态保持 16:9 全宽
+    // （横屏限高由父级钉顶容器负责，剧场时父级放开）。
+    final stageHeight = theaterStageHeight(
+      screenWidth: screen.width,
+      screenHeight: screen.height,
+      theater: _theater,
+    );
+    return SizedBox(
+      height: _theater ? stageHeight : null,
+      child: AspectRatio(
+        aspectRatio: _theater ? screen.width / stageHeight : 16 / 9,
+        child: Container(
         key: const ValueKey('film-inline-player'),
         color: Colors.black,
         child: AnimatedBuilder(
@@ -612,6 +686,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
             _session.videoSize,
           ]),
           builder: (context, _) => _buildBody(),
+        ),
         ),
       ),
     );
@@ -693,6 +768,29 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
           _pausedOverlay(episode),
         if (_session.longPressSeek.value != null)
           LongPressSeekIndicator(state: _session.longPressSeek.value!),
+        // 倍速 HUD（批7）：换档瞬间中央亮档位，不挡手势（IgnorePointer）。
+        if (_speedHudVisible)
+          IgnorePointer(
+            child: Center(
+              child: Container(
+                key: const ValueKey('film-inline-speed-hud'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _speedHud.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (_controlsVisible || !_started) _topBar(),
         if (_controlsVisible && _started && _hasPlayer && error == null)
           _bottomControls(),
@@ -990,21 +1088,31 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // 播放快捷条（批7 核对补齐）：倍速 / 清晰度 / 字幕一排
+            // 文字钮在左，选集 / 剧场 / 画中画 / 系统画中画 / 全屏
+            // 图标钮在右。此前缺字幕钮（字幕只能进整页播放器选）、
+            // 缺剧场钮。
             Row(
               children: [
                 _pillButton(
                   key: const ValueKey('film-inline-speed'),
-                  label:
-                      '${rate.toStringAsFixed(rate.truncateToDouble() == rate ? 1 : 2)}x',
+                  label: playerSpeedLabel(rate),
                   tooltip: '倍速',
                   onPressed: _cycleRate,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 _pillButton(
                   key: const ValueKey('film-inline-quality'),
                   label: qualityLabel,
-                  tooltip: '画质',
+                  tooltip: '清晰度',
                   onPressed: _pickQuality,
+                ),
+                const SizedBox(width: 4),
+                _pillButton(
+                  key: const ValueKey('film-inline-subtitle'),
+                  label: '字幕',
+                  tooltip: '字幕',
+                  onPressed: () => unawaited(_pickSubtitle()),
                 ),
                 const Spacer(),
                 _barButton(
@@ -1012,6 +1120,15 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
                   tooltip: '选集',
                   onPressed: widget.onOpenEpisodes,
                   icon: Icons.grid_view_rounded,
+                ),
+                _barButton(
+                  key: const ValueKey('film-inline-theater'),
+                  tooltip: _theater ? '退出剧场模式' : '剧场模式',
+                  onPressed: _toggleTheater,
+                  icon: _theater
+                      ? Icons.theaters_rounded
+                      : Icons.theaters_outlined,
+                  iconSize: 19,
                 ),
                 _barButton(
                   key: const ValueKey('film-inline-pip'),

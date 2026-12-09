@@ -22,6 +22,7 @@ import 'player_history.dart';
 import 'player_menu_preferences.dart';
 import 'player_panel_preferences.dart';
 import 'player_preferences.dart';
+import 'player_enhance.dart';
 import 'player_pool.dart';
 import 'quality_memory.dart';
 import 'user_facing_error.dart';
@@ -429,18 +430,17 @@ class InlineVideoPlayback {
       activeVid.value = episodes[index].itemId;
       var source = await _sources.request(episodes[index]).future;
       // 会话内记住的画质选择（官方=引擎当前档）：按画质名在本集自己
-      // 的 variants 里找，找到就用，找不到回默认。记忆由
-      // [QualityMemory] 在 Feed 与播放页之间共享；只记名、不搬
-      // variant 对象——variant 的 URL 属于它自己的集。
-      final chosenName = QualityMemory.nameFor(contentId);
-      if (chosenName != null) {
-        for (final variant in source.variants) {
-          if (variant.name == chosenName) {
-            source = source.withVariant(variant);
-            break;
-          }
-        }
-      }
+      // 的 variants 里找，找到就用；没选过档时自动上最高清晰度
+      // （批7，只在完整阶梯上切，备选线路不冒充，见
+      // [resolveAutoVariant]）。记忆由 [QualityMemory] 在 Feed 与
+      // 播放页之间共享；只记名、不搬 variant 对象——variant 的
+      // URL 属于它自己的集。
+      final autoVariant = resolveAutoVariant(
+        source.variants,
+        currentUrl: source.url,
+        rememberedName: QualityMemory.nameFor(contentId),
+      );
+      if (autoVariant != null) source = source.withVariant(autoVariant);
       _currentSource = source;
       if (!_current(generation)) return;
       final uri = Uri.tryParse(source.url);
@@ -455,7 +455,9 @@ class InlineVideoPlayback {
       if (!_current(generation)) return;
       final player = candidate = playerFactory?.call() ?? NativePlayer();
       _player = player;
-      await player.create(source.url, source.keyHex);
+      // 外挂字幕随源下发挂载（批7 补齐：此前内嵌会话把 subs 丢
+      // 在取流层，详情页字幕钮无轨可选；与整页播放器同口径）。
+      await player.create(source.url, source.keyHex, subtitles: source.subs);
       if (!_current(generation, player)) {
         if (identical(_player, player)) _player = null;
         await player.dispose();
@@ -658,7 +660,8 @@ class InlineVideoPlayback {
       if (!_current(generation)) return;
       final fresh = candidate = playerFactory?.call() ?? NativePlayer();
       _player = fresh;
-      await fresh.create(variant.url, variant.keyHex);
+      // 换档重建播放器：外挂字幕跟着新实例重新挂载，不丢字幕。
+      await fresh.create(variant.url, variant.keyHex, subtitles: source.subs);
       if (!_current(generation, fresh)) {
         if (identical(_player, fresh)) _player = null;
         await fresh.dispose();

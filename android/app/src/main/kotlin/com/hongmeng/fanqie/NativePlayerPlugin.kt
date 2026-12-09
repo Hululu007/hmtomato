@@ -479,6 +479,39 @@ class NativePlayerPlugin internal constructor(
         }
     }
 
+    /**
+     * 当前可用音频输出的设备类型表（AudioDeviceInfo.type 原值，
+     * 归类在 Dart 侧纯函数里做）。getDevices 自 API 23 起可用，
+     * 本应用 minSdk 24；拿不到 AudioManager 时回空表，设置页
+     * 按「读不到」如实呈现，不编造设备。
+     */
+    private fun listAudioOutputTypes(): List<Int> {
+        val context = activity ?: flutterBinding.applicationContext
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return emptyList()
+        return try {
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        } catch (error: Throwable) {
+            Log.w(TAG, "list audio outputs failed", error)
+            emptyList()
+        }
+    }
+
+    /** 打开系统声音设置页（蓝牙/有线输出的切换在系统里做）。 */
+    private fun openSoundSettings(): Boolean {
+        val context = activity ?: flutterBinding.applicationContext
+        return try {
+            context.startActivity(
+                Intent(Settings.ACTION_SOUND_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (error: Throwable) {
+            Log.w(TAG, "open sound settings failed", error)
+            false
+        }
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getDiagnosticEnvironment" -> result.success(
@@ -566,6 +599,13 @@ class NativePlayerPlugin internal constructor(
                 applyMediaVolume(value)
                 result.success(null)
             }
+
+            // 音频输出设备（批7）：只枚举当前可用输出 + 跳系统声音
+            // 设置。媒体路由由系统策略决定（蓝牙/有线接入即切），
+            // 应用内不假装强制切换，设置页如实说明跟随系统。
+            "listAudioOutputs" -> result.success(listAudioOutputTypes())
+
+            "openSoundSettings" -> result.success(openSoundSettings())
 
             "setRate" -> {
                 val id = call.requiredArgument<Int>("id", result) ?: return
