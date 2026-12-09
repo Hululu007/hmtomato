@@ -438,6 +438,18 @@ class SourceRegistry {
   /// SiteLibraryService 的「盘上库还在但本程装载失败」实值。
   bool? debugSqlLoadFailedOverride;
 
+  /// 冷启兜底等待的共用一程：搜索扇出几十路 clientFor 同时等
+  /// 站点库装载时，共用同一个带超时的等待，不每路各挂一个
+  /// 120 秒定时器。等待结束（装完或超时）即清空，下一程装载
+  /// 重新建等待。
+  Future<void>? _libraryLoadWait;
+
+  Future<void> _waitForLibraryLoad(Future<void> inFlight) {
+    return _libraryLoadWait ??= inFlight
+        .timeout(const Duration(seconds: 120))
+        .whenComplete(() => _libraryLoadWait = null);
+  }
+
   /// 测试专用重置：清掉已加载状态与全部登记行，让单测能模拟
   /// 全新安装态重新 load。生产代码不调。
   void debugResetForTest() {
@@ -2310,16 +2322,27 @@ class SourceRegistry {
       // 冷启竞态兜底（2026-11-30 站点打不开）：包内站点库要解析
       // 45MB 转储再落 588 份代码，真机首启要几十秒。这期间登记
       // 行还没建好，点站会直接得到「该站源当前不可用」——用户看
-      // 到的就是站打不开。这里先等装载那一程（多路共飞，不会重
-      // 复跑），装完再对一次账并重查；超时按原样收尾，不无限挂。
-      try {
-        await SiteLibraryService.instance.ensureLoadedForRead().timeout(
-          const Duration(seconds: 120),
-        );
-      } catch (_) {}
-      if (SiteLibraryService.instance.imported) {
-        await syncSqlSites();
-        custom = customById(siteId);
+      // 到的就是站打不开。这里先等装载那一程，装完再对一次账
+      // 并重查；超时按原样收尾，不无限挂。
+      //
+      // 只等「已经在飞」的那一程，不在这里另起 ensure：启动链
+      // （main）与首页 / 影视 / 直播 / 管理页入口都负责发起
+      // ensureLoadedForRead，点站时若没有装载在飞，那一程已经
+      // 跑完（成或败），重试归那些入口管。此前这里对每个查不
+      // 到的站都调 ensureLoadedForRead().timeout(120s)：搜索扇
+      // 出几十个站就是几十个 120 秒定时器一起挂着（装载在测
+      // 试 / 异常环境里完不成时全部泄漏，gate 的 Timer pending
+      // 28 条大半出自这里），真机上也等于每个未知站各等一程
+      // 完整装载。等待本身多路共用一程（见 _waitForLibraryLoad）。
+      final inFlight = SiteLibraryService.instance.inFlightReadLoad;
+      if (inFlight != null) {
+        try {
+          await _waitForLibraryLoad(inFlight);
+        } catch (_) {}
+        if (SiteLibraryService.instance.imported) {
+          await syncSqlSites();
+          custom = customById(siteId);
+        }
       }
     }
     if (custom != null) {

@@ -63,7 +63,13 @@ class XpDialogShell extends StatelessWidget {
         effectiveColor != null && xpSurfaceIsDark(effectiveColor);
     Widget body = XpSurfaceScope(darkSurface: darkSurface, child: child);
     if (effectiveColor != null) {
-      body = Container(color: effectiveColor, child: body);
+      // 用 Material 铺底色而不是 Container/ColoredBox：内容区里
+      // 的 ListTile（主题模式 / 皮肤 / 变速引擎等单选弹窗）把
+      // 背景与水波纹画在最近的 Material 祖先上，中间夹一层
+      // ColoredBox 会把它们盖住（框架断言 ListTile background
+      // color or ink splashes may be invisible）。Material 同色
+      // 铺底，视觉不变，水波纹回到内容区表面。
+      body = Material(color: effectiveColor, child: body);
     }
     if (maxHeight != null) {
       body = ConstrainedBox(

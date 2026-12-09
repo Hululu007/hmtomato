@@ -622,6 +622,7 @@ class HomeNotifier extends Notifier<HomeState> {
     ref.onDispose(() {
       _activeRequest?.cancel();
       _saveDebounce?.cancel();
+      _autoRetryTimer?.cancel();
     });
     _activeRequest?.cancel();
     _feeds.clear();
@@ -642,7 +643,16 @@ class HomeNotifier extends Notifier<HomeState> {
   /// 首屏自动重试计数（见 load 的 catch 分支）：成功一次就归零。
   int _autoRetries = 0;
 
+  /// 待发的首屏自动重试定时器：新一程 load / dispose 时真取消，
+  /// 不留一个到点才发现代次已过期的悬空定时器（此前用
+  /// Future.delayed，离页后仍挂满 1.5 秒）。
+  Timer? _autoRetryTimer;
+
   Future<void> load({bool manualRefresh = false}) async {
+    // 新一程 load 取代待发的自动重试（手动刷新 / 切 tab 后重拉
+    // 都不该再被旧重试打断或留悬空定时器）。
+    _autoRetryTimer?.cancel();
+    _autoRetryTimer = null;
     final tabIndex = state.tabIndex;
     final generation = ++_generation;
     final feed = _feedFor(tabIndex)..reset();
@@ -804,7 +814,8 @@ class HomeNotifier extends Notifier<HomeState> {
       if (!manualRefresh && feed.items.isEmpty && _autoRetries < 2) {
         _autoRetries++;
         final retryGeneration = generation;
-        Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        _autoRetryTimer?.cancel();
+        _autoRetryTimer = Timer(const Duration(milliseconds: 1500), () {
           if (!ref.mounted ||
               retryGeneration != _generation ||
               state.tabIndex != tabIndex) {

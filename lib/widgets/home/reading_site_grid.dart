@@ -195,33 +195,48 @@ class _ReadingSiteGridState extends State<ReadingSiteGrid> {
       );
     }
     const columns = 3;
-    final cardWidth =
-        (widget.gridWidth - (columns - 1) * homeGridGap) / columns;
     final scaler = MediaQuery.textScalerOf(context);
     return SliverMainAxisGroup(
       slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: homeGutter),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: homeGridGap,
-              mainAxisSpacing: 20,
-              mainAxisExtent: homeCardExtent(context, cardWidth, scaler),
-            ),
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final item = _items[index];
-              return HomeMediaCard(
-                item: coreReadingRecommendItem(
-                  item,
-                  widget.siteId,
-                  widget.zone.contentType,
+        // 卡宽按 sliver 实际拿到的横向约束算，不信调用方传的
+        // gridWidth：格子真实宽度由约束决定（视口宽 - 两侧
+        // homeGutter 内边距），mainAxisExtent 却按 gridWidth 推
+        // 时两者一旦对不上（调用方口径不同 / 约束变化），封面
+        // 按真实格宽长高、格高却按旧宽算，Column 直接溢出。
+        // 首页传的 gridWidth 本就是视口宽 - 2*gutter，换算结果
+        // 与原来逐像素一致，布局不变。
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth =
+                (constraints.crossAxisExtent -
+                    homeGutter * 2 -
+                    (columns - 1) * homeGridGap) /
+                columns;
+            return SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: homeGridGap,
+                  mainAxisSpacing: 20,
+                  mainAxisExtent: homeCardExtent(context, cardWidth, scaler),
                 ),
-                coverWidth: cardWidth,
-                onTap: () => openDramaSiteItem(context, widget.siteId, item),
-              );
-            }, childCount: _items.length),
-          ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final item = _items[index];
+                  return HomeMediaCard(
+                    item: coreReadingRecommendItem(
+                      item,
+                      widget.siteId,
+                      widget.zone.contentType,
+                    ),
+                    coverWidth: cardWidth,
+                    onTap: () =>
+                        openDramaSiteItem(context, widget.siteId, item),
+                  );
+                }, childCount: _items.length),
+              ),
+            );
+          },
         ),
         SliverToBoxAdapter(
           child: Padding(

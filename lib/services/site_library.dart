@@ -1677,6 +1677,15 @@ class SiteLibraryService {
   /// ensure 若失败或没跑完，整场会话三区全 0、直播只剩原生
   /// 两源、无任何重试点。失败不缓存：本程跑完仍没装上，下
   /// 次读点调用照样再试一程。
+  /// 当前正在飞的读路径装载程；没有装载在跑时为 null。
+  ///
+  /// 给「只等现成那一程、不自己另起一程」的读点用（登记表
+  /// clientFor 冷启兜底）：启动链与各读点入口已经负责发起
+  /// ensure，点站 / 搜索扇出时若没有装载在飞，说明那一程
+  /// 已经跑完（成或败），再等也等不出新结果，不该为每个
+  /// 查不到的站各起一程完整装载 + 一个超时定时器。
+  Future<void>? get inFlightReadLoad => _readReadyFlight;
+
   Future<void> ensureLoadedForRead() {
     if (_imported && _stations.isNotEmpty) return Future.value();
     final inFlight = _readReadyFlight;
