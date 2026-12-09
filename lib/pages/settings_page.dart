@@ -38,7 +38,7 @@ import 'hongguo_login_page.dart';
 import 'hongguo_route_status_page.dart';
 import 'library_backup_page.dart';
 import 'onekey_py_page.dart';
-import 'parse_fallback_page.dart';
+import 'parse_center_page.dart';
 import 'settings_category_page.dart';
 import 'source_management_page.dart';
 import 'system_tts_settings_page.dart';
@@ -160,11 +160,11 @@ class SettingsPage extends StatelessWidget {
             ),
           SettingsItem(
             icon: LucideIcons.link,
-            title: '解析兜底源',
-            subtitle: '自加解析接口模板，取流失败时轮换嗅探直链',
+            title: '解析源聚合中心',
+            subtitle: '多解析源聚合、按站路由、健康轮换，取流失败自动嗅探直链',
             onTap: (context, _) => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const ParseFallbackPage()),
+              MaterialPageRoute(builder: (_) => const ParseCenterPage()),
             ),
           ),
           SettingsItem(
