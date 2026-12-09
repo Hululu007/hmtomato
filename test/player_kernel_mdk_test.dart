@@ -160,8 +160,13 @@ void main() {
         ),
       );
       // 起播链是异步的：多泵几帧让取源→注册/建内核走到失败落点。
-      for (var i = 0; i < 30; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
+      // 回退阶梯静默重试窗口内错误面不出；泵过窗口等落点。
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        if (find.textContaining('切回 EXO').evaluate().isNotEmpty) break;
       }
       expect(find.byType(MdkPlayerPage), findsOneWidget);
       expect(find.byType(PlayerPage), findsNothing);

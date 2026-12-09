@@ -284,6 +284,10 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('series-episode-23'))).dy,
       ),
     );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('series-episode-reverse')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('series-episode-reverse')));
     await tester.pumpAndSettle();
     // 倒序：第 50 集排到最前，原第 1 集不在前 24 格里。

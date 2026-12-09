@@ -9,7 +9,8 @@ import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/widgets/home/home_back_button.dart';
 import 'package:fqapp/widgets/series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/settings/settings_widgets.dart';
-import 'package:fqapp/widgets/shelf/shelf_design.dart';
+import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import 'package:fqapp/widgets/xp/xp_window_kit.dart';
 
 /// 设置与「我的」这一组的视觉收敛：分类行、尾部值、清空确认、接口页状态
 /// 全部走 moyi 深底值 / settings 组件；墨水屏目前仍走魔蚁深底（纯黑白
@@ -109,7 +110,7 @@ void main() {
     await tester.tap(find.text('清空历史'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(XpAlertDialog), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '清空'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '清空'), findsNothing);
     final confirm = tester.widget<FilledButton>(
@@ -117,11 +118,11 @@ void main() {
     );
     expect(
       confirm.style?.foregroundColor?.resolve(<WidgetState>{}),
-      ShelfTokens.deleteRed,
+      XpPalette.destructiveInk,
     );
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(XpAlertDialog), findsNothing);
   });
 
   testWidgets('本地接口状态点走 moyi 次要字，局域网开关用 SettingsSwitch', (tester) async {
@@ -136,8 +137,8 @@ void main() {
     // 两处「已停止」都是设计内的状态：本地接口服务 + 本地代理（9978），
     // 各自带自己的状态点（api-status-dot / local-proxy-status-dot）。
     expect(find.text('已停止'), findsNWidgets(2));
-    // 两个开关也都是设计内的：局域网共享开关 + 本地代理开关。
-    expect(find.byType(SettingsSwitch), findsNWidgets(2));
+    // 三个开关都是设计内的：局域网共享 + 本地代理 + 网络容灾卡开关。
+    expect(find.byType(SettingsSwitch), findsNWidgets(3));
     expect(find.byType(HomeBackButton), findsOneWidget);
     final dot = tester.widget<Container>(
       find.byKey(const ValueKey('api-status-dot')),

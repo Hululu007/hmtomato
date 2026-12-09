@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' as mui;
+import 'package:fqapp/widgets/reader/reader_material_localizations.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
@@ -166,18 +168,29 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('reader-more-appearance')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('增大字距'));
-      await tester.tap(find.byTooltip('增大字距'));
+      // 字距现行是滑杆（reader-letter-spacing），不再是 +/- 钮。
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-letter-spacing')),
+      );
+      tester
+          .widget<mui.Slider>(
+            find.byKey(const ValueKey('reader-letter-spacing')),
+          )
+          .onChanged!(0.1);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('居中'));
       await tester.tap(find.text('居中'));
       await tester.pumpAndSettle();
-      // 上下边距 默认 16，每次 +4，三次到 28。
-      for (var i = 0; i < 3; i++) {
-        await tester.ensureVisible(find.byTooltip('增大上下边距'));
-        await tester.tap(find.byTooltip('增大上下边距'));
-        await tester.pumpAndSettle();
-      }
+      // 上下边距现行是滑杆，直接设到 28。
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-vertical-padding')),
+      );
+      tester
+          .widget<mui.Slider>(
+            find.byKey(const ValueKey('reader-vertical-padding')),
+          )
+          .onChanged!(28);
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('关闭更多设置'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('关闭排版设置'));
@@ -204,11 +217,12 @@ void main() {
       await _openMenu(tester);
       await tester.tap(find.text('目录'));
       await tester.pumpAndSettle();
-      final directory = find.text('目录 · 2 章');
-      expect(
-        Theme.of(tester.element(directory)).colorScheme.brightness,
-        Brightness.dark,
+      expect(find.text('目录 · 2 章'), findsOneWidget);
+      // 面板骨架配色跟随夜间 preset（不再靠 SDK Theme brightness）。
+      final frame = tester.widget<ReaderSettingsSheetFrame>(
+        find.byType(ReaderSettingsSheetFrame),
       );
+      expect(frame.preset, ReaderThemePreset.dark);
       await tester.tap(
         find.descendant(
           of: find.byType(ListTile),
@@ -358,7 +372,7 @@ Widget _app(Widget child, {double scale = 1}) => MaterialApp(
       data: MediaQuery.of(
         context,
       ).copyWith(textScaler: TextScaler.linear(scale)),
-      child: child!,
+      child: ReaderMaterialLocalizations(child: child!),
     ),
   ),
   home: child,

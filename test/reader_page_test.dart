@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' as mui;
+import 'package:fqapp/widgets/reader/reader_material_localizations.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,9 +105,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('chapter unavailable'), findsOneWidget);
       } else if (loadState == 'not yet displayed') {
+        // 章节还没回来/没上屏时是加载指示（本地化包裹首帧后出现）。
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.byType(mui.CircularProgressIndicator).evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        expect(find.byType(mui.CircularProgressIndicator), findsOneWidget);
         pending.complete('A chapter that has not been displayed.');
         await tester.idle();
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
       }
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -271,8 +280,11 @@ void main() {
     await tester.pumpWidget(
       _readerApp(readerStore: store, chapterLoader: _longChapterLoader),
     );
-    await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.byType(mui.CircularProgressIndicator).evaluate().isNotEmpty) break;
+    }
+    expect(find.byType(mui.CircularProgressIndicator), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-page-surface')), findsNothing);
     exitWrite.complete();
     await tester.pumpAndSettle();
@@ -648,7 +660,7 @@ Widget _readerApp({
   return MaterialApp(
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-      child: child!,
+      child: ReaderMaterialLocalizations(child: child!),
     ),
     home: ReaderPage(
       bookId: 'reader-test',

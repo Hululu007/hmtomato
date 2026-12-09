@@ -141,7 +141,7 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
   Future<int?> _showListeningSourceSheet() {
     final preset = _effectivePreset;
     return showModalBottomSheet<int>(
-      context: context,
+      context: _muiContext,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,

@@ -452,6 +452,15 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
       }
     }
 
+    // JavDB 已补到的先上屏：后面元数据链慢/卡住时不许把已
+    // 补到的标题/演员/评分一起扣住不显示。
+    if (dirty && mounted) {
+      setState(() {
+        _overlay = overlay.copyWith(settled: settled);
+        _code = _resolveCode(overlay);
+      });
+    }
+
     // 演员主链（与演员库/播放页补全同一套 CodeMeta 链，演
     // 员库已导入库不参与：dbCastLoader 传空实现）。
     if (!settled.contains('cast')) {

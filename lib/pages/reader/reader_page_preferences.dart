@@ -299,7 +299,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
   Future<void> _showAppearanceSettings() async {
     // 设置面板不再收起阅读菜单：关闭后底部工具条仍在，用户不用再点一次。
     await showReaderSettingsSheet(
-      context: context,
+      context: _muiContext,
       initialValue: _preferences,
       onChanged: _previewPreferences,
       onPickFont: _pickFont,
@@ -358,7 +358,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
     if (!mounted) return;
     final preset = _effectivePreset;
     final selected = await showModalBottomSheet<int>(
-      context: context,
+      context: _muiContext,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
@@ -385,7 +385,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
     _setControlsVisible(false);
     final preset = _effectivePreset;
     return showModalBottomSheet<void>(
-      context: context,
+      context: _muiContext,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,

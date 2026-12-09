@@ -528,7 +528,7 @@ void main() {
       testWidgets(
         hasIdeas
             ? 'failed paragraph-id refresh preserves readable cached text'
-            : 'old caches without ideas do not request paragraph ids',
+            : 'old caches refresh once on open even without ideas',
         (tester) async {
           final cache = MemoryChapterCache();
           final old = _legacyCache();
@@ -554,7 +554,9 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(requests, hasIdeas ? 1 : 0);
+          // 旧缓存缺 blockTypes 标记：开页即后台刷新一次补齐
+          // （失败保留原文），与有没有段评无关。
+          expect(requests, 1);
           expect(cache.content['book']!['c1'], old);
           expect(
             find.textContaining('第一段话。', findRichText: true),

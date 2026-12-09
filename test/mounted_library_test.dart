@@ -563,8 +563,12 @@ void main() {
       await tester.pump();
       expect(find.text('浏览作品甲'), findsOneWidget);
       expect(find.text('浏览作品乙'), findsOneWidget);
-      expect(find.text('有码 1'), findsOneWidget);
-      await tester.tap(find.text('无码 1'));
+      // 一级分类已改「分类」按钮+弹窗网格（不再是横向分类片条）。
+      await tester.tap(find.byKey(const ValueKey('mounted-category-open')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(find.textContaining('有码'), findsWidgets);
+      await tester.tap(find.textContaining('无码').last);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );

@@ -3,6 +3,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../services/reader_device.dart';
 import '../../services/reader_preferences.dart';
+import 'reader_material_localizations.dart';
 import 'reader_theme.dart';
 import 'settings/reader_turn_settings.dart';
 import 'settings/reader_font_picker_sheet.dart';
@@ -37,7 +38,10 @@ Future<void> showReaderSettingsSheet({
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (context) => ReaderAppearanceSheet(
+    // 面板内还要打开 material_ui 的「更多设置」，调用方 context
+    // 必须带 mui 本地化（路由内容不继承阅读器子树的包裹）。
+    builder: (context) => ReaderMaterialLocalizations(
+      child: ReaderAppearanceSheet(
       initialValue: initialValue,
       onChanged: onChanged,
       onPickFont: onPickFont,
@@ -51,7 +55,8 @@ Future<void> showReaderSettingsSheet({
       einkOverride: einkOverride,
       oledOverride: oledOverride,
       onTextReplacement: onTextReplacement,
-      onListeningSource: onListeningSource,
+        onListeningSource: onListeningSource,
+      ),
     ),
   );
 }

@@ -110,13 +110,26 @@ void main() {
                       );
                     }
                     offsets.add(offset);
-                    // A valid advancing cursor may accompany a filtered or
-                    // duplicate-only page. Bound the fixture so failure cannot
-                    // spin through an infinite catalogue in fake time.
+                    // 每页给足真条目：空页不再触发续拉（防空转），
+                    // 分页靠列表滚动位置推进。游标有界，失败不会
+                    // 在假时钟里无限翻页。
                     return HomepagePage(
-                      items: const [],
+                      items: [
+                        for (var i = 0; i < 12; i++)
+                          MediaItem(
+                            id: 'page-$offset-$i',
+                            title: '第$offset页第$i条',
+                            cover: '',
+                            author: '',
+                            badge: '',
+                            ep: '',
+                            kind: 'book',
+                          ),
+                      ],
                       nextOffset: offset < 20 ? offset + 1 : null,
                       sessionId: 'session',
+                      answeredTabType: 2,
+                      tabScoped: true,
                     );
                   },
               searchLoader: (_, {int page = 1}) async => const [],
@@ -139,8 +152,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    // 续拉经 500ms 节流计时器推进（短页自动续拉）。
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
     expect(offsets, [0, 1]);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     expect(offsets, [0, 1, 2]);
 
@@ -155,9 +171,10 @@ void main() {
 
     selected.value = 0;
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     expect(offsets, [...beforeHidden, 3]);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     expect(offsets, [...beforeHidden, 3, 4]);
     expect(tester.takeException(), isNull);

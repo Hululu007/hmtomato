@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' as mui;
+import 'package:fqapp/widgets/reader/reader_material_localizations.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -317,8 +319,11 @@ void main() {
     expect(find.byType(ReaderPage), findsNothing);
     await tester.binding.setSurfaceSize(const Size(760, 390));
     await tester.pumpWidget(_app(store: store, cache: cache));
-    await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.byType(mui.CircularProgressIndicator).evaluate().isNotEmpty) break;
+    }
+    expect(find.byType(mui.CircularProgressIndicator), findsOneWidget);
     delayed.complete();
     store.delay = null;
     await tester.pumpAndSettle();
@@ -467,7 +472,7 @@ Widget _app({
       data: MediaQuery.of(
         context,
       ).copyWith(textScaler: TextScaler.linear(scale)),
-      child: child!,
+      child: ReaderMaterialLocalizations(child: child!),
     ),
   ),
   home: ReaderPage(

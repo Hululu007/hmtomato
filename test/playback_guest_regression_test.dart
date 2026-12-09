@@ -10,6 +10,7 @@ import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/models/playlet_comment.dart';
 import 'package:fqapp/widgets/player/playlet_comment_panel.dart';
 import 'package:fqapp/widgets/player/playlet_reply_panel.dart';
+import 'package:fqapp/services/player_menu_preferences.dart';
 import 'package:fqapp/services/player_style_config.dart';
 import 'package:fqapp/widgets/video_player_chrome.dart';
 
@@ -26,7 +27,16 @@ void main() {
     final view = binding.platformDispatcher.views.first;
     view.physicalSize = const Size(360, 800);
     view.devicePixelRatio = 1;
-    SharedPreferences.setMockInitialValues({});
+    // 本文件按 10s 定步 / 2x 长按写断言：值写进 mock 盘钉住（建页时
+    // 控件 loadAll 读盘，光设内存会被覆盖），不随产品默认值
+    // （现 5s / 3x）漂移。
+    SharedPreferences.setMockInitialValues({
+      'player_seek_step_seconds': 10,
+      'player_long_press_boost_rate': 2.0,
+    });
+    PlayerMenuPreferences.resetForTest();
+    PlayerMenuPreferences.seekStep.value = 10;
+    PlayerMenuPreferences.boostRate.value = 2;
     // 面板交互用例钉住深色分支（play_control_panel_style_v681.style=1）。
     PlayerStyleConfig.instance = const PlayerStyleConfig(
       useNewPlayerBottomStyle: true,
@@ -34,6 +44,7 @@ void main() {
     );
   });
   tearDown(() {
+    PlayerMenuPreferences.resetForTest();
     PlayerStyleConfig.instance = PlayerStyleConfig.defaults;
     final view = binding.platformDispatcher.views.first;
     view.resetPhysicalSize();

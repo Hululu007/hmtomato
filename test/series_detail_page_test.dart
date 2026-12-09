@@ -287,6 +287,11 @@ void main() {
       episodes: [for (var i = 0; i < 12; i++) chapterAt(i)],
       comments: commentsFixture(),
     );
+    // 头部在折叠下方，先滚到剧评区。
+    await scrollToWidget(
+      tester,
+      find.byKey(const ValueKey('series-detail-comment-section')),
+    );
     // 头部：`剧评 · 952` + 右侧「全部 ›」。
     expect(find.text('剧评 · 952'), findsOneWidget);
     expect(find.text('剧评'), findsNothing);
@@ -306,7 +311,7 @@ void main() {
     expect(find.text('期待你的第一条剧评'), findsNothing);
   });
 
-  testWidgets('剧评区折叠钮：收起只剩头部，再点展开恢复列表', (tester) async {
+  testWidgets('剧评区无折叠钮：头部 + 评论列表常显', (tester) async {
     await pumpSeriesDetail(
       tester,
       detail: seriesDetailFixture(),
@@ -317,22 +322,11 @@ void main() {
       tester,
       find.byKey(const ValueKey('series-detail-comment-list')),
     );
-    final fold = find.byKey(const ValueKey('series-detail-comments-fold'));
-    expect(fold, findsOneWidget);
+    // 现行版式摘了折叠钮：列表常显，全部入口在头部。
     expect(
-      find.descendant(of: fold, matching: find.text('收起')),
-      findsOneWidget,
+      find.byKey(const ValueKey('series-detail-comments-fold')),
+      findsNothing,
     );
-    await tester.tap(fold);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('series-detail-comment-list')), findsNothing);
-    expect(find.text('这剧可以看'), findsNothing);
-    expect(
-      find.descendant(of: fold, matching: find.text('展开')),
-      findsOneWidget,
-    );
-    await tester.tap(fold);
-    await tester.pump();
     expect(
       find.byKey(const ValueKey('series-detail-comment-list')),
       findsOneWidget,
@@ -340,7 +334,7 @@ void main() {
     expect(find.text('这剧可以看'), findsOneWidget);
   });
 
-  testWidgets('剧评区展开时列表竖向滑动', (tester) async {
+  testWidgets('剧评区列表竖排渲染', (tester) async {
     await pumpSeriesDetail(
       tester,
       detail: seriesDetailFixture(),
@@ -351,10 +345,10 @@ void main() {
       tester,
       find.byKey(const ValueKey('series-detail-comment-list')),
     );
-    final list = tester.widget<ListView>(
+    final list = tester.widget<Column>(
       find.byKey(const ValueKey('series-detail-comment-list')),
     );
-    expect(list.scrollDirection, Axis.vertical);
+    expect(list.children.length, commentsFixture().comments.length);
   });
 
   testWidgets('超过 50 集出现分段条，切段显示对应区间', (tester) async {

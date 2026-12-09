@@ -93,7 +93,7 @@ void main() {
 
       await tester.pumpWidget(page());
       await settle();
-      expect(find.textContaining('已处理 123456 条'), findsOneWidget);
+      expect(find.textContaining('已处理 123456 条'), findsNWidgets(2));
       expect(find.text('导入进行中…'), findsOneWidget);
 
       // 离开页面（整页销毁）再回来：任务在服务里，进度仍在。
@@ -101,7 +101,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(page());
       await settle();
-      expect(find.textContaining('已处理 123456 条'), findsOneWidget);
+      expect(find.textContaining('已处理 123456 条'), findsNWidgets(2));
       expect(find.byKey(const ValueKey('dual-import-cancel')), findsOneWidget);
 
       await _savePng(tester, 'preview_import_in_progress.png');

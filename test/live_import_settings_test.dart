@@ -12,6 +12,7 @@ import 'package:fqapp/services/live_sleep_timer.dart';
 import 'package:fqapp/services/live_sources.dart';
 import 'package:fqapp/services/live_subscriptions.dart';
 import 'package:fqapp/services/platform_channel.dart';
+import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 直播第 4 包（导入 + 设置接线）验证：
@@ -123,6 +124,13 @@ void main() {
     WidgetTester tester,
     Finder finder,
   ) async {
+    // 切源弹窗先等站点库装载（最多 3 秒）才开。
+    for (var i = 0; i < 20; i++) {
+      if (find.byKey(const ValueKey('site-picker-list')).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     for (var i = 0; i < 20; i++) {
       if (finder.evaluate().isNotEmpty) return;
       await tester.drag(
@@ -301,7 +309,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.byType(XpAlertDialog),
           matching: find.byType(TextField),
         ),
         'https://example.com/list.m3u',

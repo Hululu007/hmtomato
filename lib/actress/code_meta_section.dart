@@ -244,13 +244,17 @@ Future<CodeMeta?> loadCodeMetaForDrama({
         sourceId: sourceId,
       );
     }
+    // 元数据是增强项：资产/库读取卡住时不许无限挡住调用方后续链
+    // （影视补全、挂载详情标题链都等在本口后面）。4 秒拿不到就按
+    // 没匹配收尾，详情页照常出其余内容。
     final results = await Future.wait([
       JavCodeMeta.instance,
       if (code.isNotEmpty)
         (dbCastLoader ?? dbCastForCode)(code)
       else
         Future<DbCodeCast>.value(emptyDbCodeCast),
-    ]);
+    ]).timeout(const Duration(seconds: 4), onTimeout: () => const []);
+    if (results.isEmpty) return null;
     final map = results[0] as JavCodeMeta;
     final dbCast = results[1] as DbCodeCast;
     return map.match(

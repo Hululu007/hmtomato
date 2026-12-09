@@ -504,6 +504,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       });
     }
     _loadCodeMeta();
+    // 番号补全 / 非 JAV 回填与元数据并行：元数据资产/库读取慢时
+    // 不许挡住补全（信息卡占位先出、补全永不启动的实报根因）。
+    unawaited(_loadFilmFill());
     _loadRecommended();
     unawaited(_loadWorks());
     unawaited(_loadTmdbDetail());
@@ -523,8 +526,6 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     );
     if (!mounted || generation != _codeMetaGeneration) return;
     setState(() => _codeMeta = meta);
-    // 元数据落定后再跑番号补全 / 非 JAV 回填（只跑一次，见 _loadFilmFill）。
-    unawaited(_loadFilmFill());
   }
 
   /// 影视区资料补全（只跑一次，失败吞错）：先用 id / 标题 / 备注提

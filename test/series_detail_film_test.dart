@@ -112,6 +112,13 @@ void main() {
     // 视频进入详情页自动播放」后，进页即自动起播：播放器已
     // 建、海报播放钮不在（旧断言「点海报直接播」就此更新）。
     expect(find.byKey(const ValueKey('film-inline-player')), findsOneWidget);
+    // 自动起播经取流/历史读取后才建播放器，多放几个泵等它建。
+    for (var i = 0; i < 40 && players.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(players, hasLength(1));
     expect(find.byKey(const ValueKey('film-inline-play')), findsNothing);
     // 毛玻璃详情：标题 / 集数 / 站源 / 加入追剧。
@@ -150,6 +157,8 @@ void main() {
       tester,
       find.byKey(const ValueKey('series-episode-1')),
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('series-episode-1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('series-episode-1')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
@@ -329,9 +338,13 @@ void main() {
       seriesId: '002HODV-21431',
       title: '002HODV-21431',
     );
-    // 内置索引是真异步加载（两个 gz 解压 + 建表），多放几个泵等它回来。
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 600));
+    // 内置索引是真异步加载（两个 gz 解压 + 建表）：真等 IO，
+    // 不能用假时钟泵（假时间跑在真 IO 前面会触发元数据超时）。
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
       if (find.text('霧島櫻').evaluate().isNotEmpty) break;
     }
     await tester.pump();
@@ -344,8 +357,11 @@ void main() {
 
   testWidgets('影视区：番号匹配不到时不画演员行', (tester) async {
     await pumpFilmDetail(tester);
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 600));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
     }
     await tester.pump();
     expect(find.byKey(const ValueKey('film-detail-cast-row')), findsNothing);

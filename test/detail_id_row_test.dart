@@ -115,7 +115,6 @@ void main() {
             item: MediaItem(
               id: '7489902587913972766',
               seriesId: '7675233261169167422',
-              episodeId: '7489902587913972766',
               title: '初次沦陷',
               cover: '',
               author: '',
@@ -128,14 +127,20 @@ void main() {
               requested.add(id);
               return const {};
             },
+            // 目录为空不触发视频自动播 push 播放页；ID 行与目录无关。
             directoryLoader: (id, {String tab = '小说'}) async {
               requested.add(id);
-              return [
-                [Chapter(itemId: 'e1', title: '第1集', volumeName: '剧集')],
-              ];
+              return const <List<Chapter>>[];
             },
           ),
         ),
+      );
+      await tester.pumpAndSettle();
+      // ID 行在页尾（简介/目录/评论之后），视频页头区高，先滚到它。
+      await tester.dragUntilVisible(
+        find.byKey(const Key('detail_id_row')),
+        find.byKey(const Key('detail_scroll')),
+        const Offset(0, -300),
       );
       await tester.pumpAndSettle();
       // The series id is what the page requests and what the row shows; the

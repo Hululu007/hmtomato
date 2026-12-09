@@ -190,7 +190,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(sharedEntry?.id, 'hiker:abc123def456');
     expect(clipboardText, contains('￥home_rule￥'));
-    expect(find.text('海阔口令已复制，粘贴给朋友就能导入'), findsOneWidget);
+    // 剪贴板里是 ￥ 长口令（短码没传上去的回落形），提示如实说长口令。
+    expect(
+      find.text('云端短码这次没传上去（网络），已复制长口令，粘贴照样能导入'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('长按海阔条目 → 卸载：确认后条目当场消失', (tester) async {

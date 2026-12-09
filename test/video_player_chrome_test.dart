@@ -1237,7 +1237,8 @@ void main() {
       await tester.pump();
       expect(find.byTooltip('全屏'), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await tester.pump();
+      // 离场暂停有 700ms 转屏宽限，宽限到期才真暂停。
+      await tester.pump(const Duration(milliseconds: 750));
       expect(player.isPlaying, false);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
@@ -1264,7 +1265,7 @@ void main() {
     await tester.pump();
     expect(player.isPlaying, true);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
     expect(player.isPlaying, false);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
@@ -1311,7 +1312,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 600));
         expect(player.rate, 2);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 750));
         expect(player.rate, 1.5);
         expect(player.isPlaying, false);
         await gesture.cancel();

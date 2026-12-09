@@ -124,7 +124,14 @@ class CachedActressLine {
 
   factory CachedActressLine.fromJson(Map<String, dynamic> json) =>
       CachedActressLine(
-        sourceId: json['sourceId'] as String? ?? '',
+        // 旧 id 拼写归一（凡人基点 dart-123av/dart-pornhub → 现行
+        // dart-av123/dart-ph）：存量缓存读回即认现行源名，不与搜线
+        // 同源重复入池、覆盖/删除也对得上。
+        sourceId: switch (json['sourceId'] as String? ?? '') {
+          'dart-123av' || '123av' => 'dart-av123',
+          'dart-pornhub' || 'pornhub' => 'dart-ph',
+          final id => id,
+        },
         sourceLabel: json['sourceLabel'] as String? ?? '',
         url: json['url'] as String? ?? '',
         headers: json['headers'] is Map

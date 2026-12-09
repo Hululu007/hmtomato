@@ -358,7 +358,8 @@ void main() {
         }
         calls.clear();
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-        await tester.pump();
+        // 离场暂停 700ms 转屏宽限到期才真暂停。
+        await tester.pump(const Duration(milliseconds: 750));
         expect(player.playWhenReady, false);
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
@@ -389,7 +390,13 @@ void main() {
       const Offset(80, 0),
     );
     await tester.pumpAndSettle();
-    expect(calls.where((call) => call.method == 'seek'), hasLength(1));
+    // 拖动贴预览帧：拖中发预览 seek、松手发落点 seek，末条是落点。
+    final seeks = calls.where((call) => call.method == 'seek').toList();
+    expect(seeks, isNotEmpty);
+    expect(
+      (seeks.last.arguments as Map)['positionMs'] as int,
+      greaterThan((seeks.first.arguments as Map)['positionMs'] as int),
+    );
     expect(calls.where((call) => call.method == 'play'), hasLength(1));
     expect(player.playWhenReady, true);
   });

@@ -136,7 +136,9 @@ void main() {
     expect(find.text('内置直播源'), findsNothing);
     await tester.tap(find.byTooltip('切换直播源'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    // 切源先等站点库装载（最多 3 秒）才开弹窗。
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
     expect(find.text('切换直播源'), findsOneWidget);
     expect(find.text('秀果'), findsOneWidget);
     expect(find.text('欲火聚合'), findsOneWidget);

@@ -324,10 +324,12 @@ void main() {
     expect(find.text('全部 1 >'), findsOneWidget);
     // 页面封面为空时回落命中条目的封面（海报处）。
     final posterImage = tester.widget<CachedNetworkImage>(
-      find.descendant(
-        of: find.byKey(const ValueKey('film-detail-poster')),
-        matching: find.byType(CachedNetworkImage),
-      ),
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('film-detail-poster')),
+            matching: find.byType(CachedNetworkImage),
+          )
+          .first,
     );
     expect(posterImage.imageUrl, 'https://example.com/search-cover.jpg');
     // 有回填资料时不出底线说明。

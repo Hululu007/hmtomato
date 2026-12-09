@@ -237,9 +237,10 @@ void main() {
             ),
             readerStore: MemoryReaderStore(),
             detailLoader: (id, {String tab = '小说'}) async => const {},
-            directoryLoader: (id, {String tab = '小说'}) async => [
-              [Chapter(itemId: 'e1', title: '第1集', volumeName: '剧集')],
-            ],
+            // 目录为空不触发视频自动播（自动播会 push 播放页盖住
+            // 详情，演员表断言无从下手）；演员链与目录无关。
+            directoryLoader: (id, {String tab = '小说'}) async =>
+                const <List<Chapter>>[],
             seriesLoader: seriesLoader,
           ),
         ),
@@ -258,6 +259,12 @@ void main() {
         },
       );
       expect(requested, ['series-1']);
+      await tester.dragUntilVisible(
+        find.text('演员表'),
+        find.byKey(const Key('detail_scroll')),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('演员表'), findsOneWidget);
       expect(find.text('张楸梓'), findsOneWidget);
     });
@@ -284,7 +291,13 @@ void main() {
       );
       expect(find.text('演员表'), findsNothing);
       expect(tester.takeException(), isNull);
-      // The page still renders its playable parts.
+      // The page still renders its playable parts (read bar below fold).
+      await tester.dragUntilVisible(
+        find.byKey(const Key('detail_read_button')),
+        find.byKey(const Key('detail_scroll')),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('detail_read_button')), findsOneWidget);
     });
 

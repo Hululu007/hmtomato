@@ -59,7 +59,10 @@ Future<void> _pumpList(WidgetTester tester, MemoryActressDatabase db) async {
   );
   // 合并段是异步网络口径，测试里不 settle，定步把本地名单
   // 那几轮查询跑完即可（与 actress_list_bg_test 同口径）。
-  for (var i = 0; i < 10; i++) {
+  for (var i = 0; i < 30; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
