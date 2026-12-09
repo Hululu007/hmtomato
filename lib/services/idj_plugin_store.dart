@@ -148,7 +148,7 @@ class IdjPluginManifest {
     }
     return IdjPluginManifest(
       id: (json['id'] as Object?)?.toString() ?? '',
-      name: (json['name'] as Object?)?.toString() ?? '',
+      name: (json['name'] ?? json['title'])?.toString() ?? '',
       version: (json['version'] as Object?)?.toString() ?? '',
       entry: (json['entry'] as Object?)?.toString() ?? '',
       type: (json['type'] as Object?)?.toString() ?? '',
@@ -1306,7 +1306,9 @@ class IdjPluginStore {
         message: '这是 TVBox 配置，不是 idj1 插件；不支持直接运行 JAR / CatVod / Python 源',
       );
     }
-    if (json.containsKey('plugins') || json.containsKey('cms')) {
+    if (json.containsKey('plugins') ||
+        json.containsKey('cms') ||
+        _subscriptionRows(json) != null) {
       final subscription = parseSubscriptionJson(
         json,
         baseUri ?? Uri.parse('https://localhost/'),
@@ -1541,15 +1543,33 @@ class IdjPluginStore {
   /// `manifest` 可以是相对订阅地址的路径（Uri.resolve 解析，
   /// 失败的条目跳过记日志）；订阅里的插件不自动安装，只展示、
   /// 逐个点安装。
+  /// 订阅插件行宽容取法：plugins / data.plugins / data / items / list
+  /// （/idj/sub?token= 类订阅服务的常见包裹形态）。
+  static List<dynamic>? _subscriptionRows(Map<String, dynamic> json) {
+    if (json['plugins'] is List) return json['plugins'] as List;
+    final data = json['data'];
+    if (data is Map && data['plugins'] is List) {
+      return data['plugins'] as List;
+    }
+    if (data is List) return data;
+    if (json['items'] is List) return json['items'] as List;
+    if (json['list'] is List) return json['list'] as List;
+    return null;
+  }
+
   static IdjSubscription parseSubscriptionJson(
     Map<String, dynamic> json,
     Uri baseUri,
   ) {
     final plugins = <IdjSubscriptionPlugin>[];
-    for (final row in json['plugins'] as List? ?? const []) {
+    for (final row in _subscriptionRows(json) ?? const []) {
       if (row is! Map) continue;
       final parsed = Map<String, dynamic>.from(row);
-      final manifestRaw = parsed['manifest'];
+      final manifestRaw = parsed['manifest'] ??
+          parsed['manifestUrl'] ??
+          parsed['url'] ??
+          parsed['download'] ??
+          parsed['downloadUrl'];
       String manifestUrl = '';
       Map<String, dynamic>? manifest;
       if (manifestRaw is String && manifestRaw.isNotEmpty) {
@@ -1565,7 +1585,7 @@ class IdjPluginStore {
       plugins.add(
         IdjSubscriptionPlugin(
           id: (parsed['id'] as Object?)?.toString() ?? '',
-          name: (parsed['name'] as Object?)?.toString() ?? '',
+          name: (parsed['name'] ?? parsed['title'])?.toString() ?? '',
           version: (parsed['version'] as Object?)?.toString() ?? '',
           type: (parsed['type'] as Object?)?.toString() ?? '',
           adult: parsed['adult'] == true,
@@ -1592,7 +1612,7 @@ class IdjPluginStore {
     ];
     return IdjSubscription(
       url: baseUri.toString(),
-      name: (json['name'] as Object?)?.toString() ?? '',
+      name: (json['name'] ?? json['title'])?.toString() ?? '',
       plugins: plugins,
       cms: cms,
     );
