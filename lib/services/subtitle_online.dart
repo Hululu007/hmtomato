@@ -25,13 +25,17 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum SubtitleSite { assrt, subhd, zimuku }
+enum SubtitleSite { assrt, subhd, zimuku, avsub, javsub, xunlei, cat }
 
 extension SubtitleSiteLabel on SubtitleSite {
   String get label => switch (this) {
     SubtitleSite.assrt => '射手网',
     SubtitleSite.subhd => 'Subhd',
     SubtitleSite.zimuku => '字幕库',
+    SubtitleSite.avsub => 'AVSub',
+    SubtitleSite.javsub => 'JavSub',
+    SubtitleSite.xunlei => '迅雷',
+    SubtitleSite.cat => '字幕猫',
   };
 }
 
@@ -194,6 +198,152 @@ List<OnlineSubtitle> parseZimukuSearch(String html) {
   return out;
 }
 
+/// 是否番号关键词（ABC-123 形态）：番号走番号源、片名走影视站。
+bool isJavCodeKeyword(String kw) =>
+    RegExp(r'^[A-Za-z]{2,6}-\d{2,5}$').hasMatch(kw.trim());
+
+String _normCode(String v) => v.toLowerCase().replaceAll(RegExp(r'[-_ .]'), '');
+
+/// 迅雷字幕 API 解析（纯函数，2026-12-09 实探 200 JSON）：
+/// data[].url 直链 srt/ass；接口模糊匹配会回无关片，按番号
+/// 归一化过滤（name/simple_name 须含番号）。
+List<OnlineSubtitle> parseXunleiSearch(String jsonText, String code) {
+  final out = <OnlineSubtitle>[];
+  try {
+    final data = jsonDecode(jsonText);
+    final list = data is Map ? data['data'] : null;
+    if (list is! List) return out;
+    final want = _normCode(code);
+    for (final item in list) {
+      if (item is! Map) continue;
+      final url = '${item['url'] ?? ''}';
+      final name = '${item['name'] ?? ''}';
+      final simple = '${item['simple_name'] ?? ''}';
+      if (!RegExp(
+        r'\.(srt|ass|ssa|vtt)$',
+        caseSensitive: false,
+      ).hasMatch(url)) {
+        continue;
+      }
+      if (!_normCode('$name $simple').contains(want)) continue;
+      final langs = item['languages'];
+      out.add(
+        OnlineSubtitle(
+          site: SubtitleSite.xunlei,
+          id: '${item['cid'] ?? url.hashCode}',
+          title: name.isEmpty ? code : name,
+          lang: langs is List ? langs.join('/') : '',
+          format: '${item['ext'] ?? ''}',
+          downloadUrl: url,
+        ),
+      );
+    }
+  } catch (_) {}
+  return out;
+}
+
+/// 字幕猫搜索页解析（纯函数，实探通）：详情页 subs/{id}/{name}.html。
+List<String> parseCatSearchPages(String html) {
+  final seen = <String>{};
+  return [
+    for (final m in RegExp(r'href="([^"]*subs/[^"]+\.html)"').allMatches(html))
+      if (seen.add(m.group(1)!)) m.group(1)!,
+  ];
+}
+
+/// 字幕猫详情页解析（纯函数，实探 srt 直链 200 中文）：/subs/{id}/*.srt，
+/// zh-CN 标简体、zh-TW 标繁体。
+List<OnlineSubtitle> parseCatDetail(String html, String code) {
+  final out = <OnlineSubtitle>[];
+  final seen = <String>{};
+  for (final m in RegExp(r'href="(/subs/\d+/([^"]+)\.srt)"').allMatches(html)) {
+    final path = m.group(1)!;
+    if (!seen.add(path)) continue;
+    final name = Uri.decodeComponent(m.group(2)!);
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.cat,
+        id: path,
+        title: '$code $name',
+        lang: name.contains('zh-CN')
+            ? '简体'
+            : name.contains('zh-TW')
+            ? '繁体'
+            : '',
+        format: 'SRT',
+        downloadUrl: 'https://www.subtitlecat.com$path',
+      ),
+    );
+  }
+  return out;
+}
+
+/// AVSub 搜索页解析（纯函数，实探通）：/movie{id}/{slug} 详情链，
+/// slug 须含番号归一化（防模糊命中）。
+List<String> parseAvsubSearchMovies(String html, String code) {
+  final want = _normCode(code);
+  final seen = <String>{};
+  return [
+    for (final m in RegExp(r'href="(/movie\d+/[^"#]+)"').allMatches(html))
+      if (_normCode(m.group(1)!).contains(want) && seen.add(m.group(1)!))
+        m.group(1)!,
+  ];
+}
+
+/// AVSub 详情页解析（纯函数）：/movie{id}/{slug}/subtitles/{lang}/{subid}。
+List<OnlineSubtitle> parseAvsubDetail(String html, String code) {
+  const langNames = {
+    'zh': '简体',
+    'cn': '简体',
+    'tw': '繁体',
+    'en': '英文',
+    'ja': '日文',
+    'ko': '韩文',
+    'th': '泰文',
+  };
+  final out = <OnlineSubtitle>[];
+  final seen = <String>{};
+  for (final m in RegExp(
+    r'href="(/movie\d+/[^/"]+/subtitles/([a-z]{2})/(\d+))"',
+  ).allMatches(html)) {
+    if (!seen.add(m.group(3)!)) continue;
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.avsub,
+        id: m.group(3)!,
+        title: '$code [${m.group(2)!.toUpperCase()}]',
+        lang: langNames[m.group(2)] ?? m.group(2)!.toUpperCase(),
+        format: 'SRT',
+        downloadUrl: 'https://www.avsubtitles.com${m.group(1)}',
+      ),
+    );
+  }
+  return out;
+}
+
+/// JavSub 搜索页解析（纯函数；沙箱被 CF 403 挡，手机侧待验）：
+/// /subtitle(s)/{id} 详情链，下载时再解析直链。
+List<OnlineSubtitle> parseJavsubSearch(String html, String code) {
+  final out = <OnlineSubtitle>[];
+  final seen = <String>{};
+  for (final m in RegExp(
+    r'href="(/subtitles?/[A-Za-z0-9_-]+)"',
+  ).allMatches(html)) {
+    if (!seen.add(m.group(1)!)) continue;
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.javsub,
+        id: m.group(1)!,
+        title: '$code · JavSub',
+        format: 'SRT',
+        downloadUrl: 'https://javsub.ai${m.group(1)}',
+      ),
+    );
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 /// 一条字幕 cue。
 class SubtitleCue {
   const SubtitleCue(this.start, this.end, this.text);
@@ -203,9 +353,8 @@ class SubtitleCue {
 }
 
 Duration _parseTime(String raw) {
-  final m = RegExp(
-    r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})',
-  ).firstMatch(raw.trim());
+  final m = RegExp(r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})')
+      .firstMatch(raw.trim());
   if (m == null) return Duration.zero;
   final ms = m.group(4)!.padRight(3, '0');
   return Duration(
@@ -436,16 +585,73 @@ class OnlineSubtitleService {
     return decodeSubtitleBytes(resp.bodyBytes);
   }
 
-  /// 三站并发搜索，任一站失败不拖累其余。
+  /// 并发搜索，任一站失败不拖累其余。番号走番号源
+  /// （字幕猫/AVSub/JavSub/迅雷），片名走三影视站。
   Future<List<OnlineSubtitle>> searchAll(String keyword) async {
     final kw = keyword.trim();
     if (kw.isEmpty) return const [];
-    final results = await Future.wait([
-      _searchAssrt(kw).catchError((_) => const <OnlineSubtitle>[]),
-      _searchSubhd(kw).catchError((_) => const <OnlineSubtitle>[]),
-      _searchZimuku(kw).catchError((_) => const <OnlineSubtitle>[]),
-    ]);
+    final futures = isJavCodeKeyword(kw)
+        ? [
+            _searchCat(kw).catchError((_) => const <OnlineSubtitle>[]),
+            _searchAvsub(kw).catchError((_) => const <OnlineSubtitle>[]),
+            _searchJavsub(kw).catchError((_) => const <OnlineSubtitle>[]),
+            _searchXunlei(kw).catchError((_) => const <OnlineSubtitle>[]),
+          ]
+        : [
+            _searchAssrt(kw).catchError((_) => const <OnlineSubtitle>[]),
+            _searchSubhd(kw).catchError((_) => const <OnlineSubtitle>[]),
+            _searchZimuku(kw).catchError((_) => const <OnlineSubtitle>[]),
+          ];
+    final results = await Future.wait(futures);
     return [for (final r in results) ...r];
+  }
+
+  Future<List<OnlineSubtitle>> _searchXunlei(String code) async {
+    final text = await _get(
+      'https://api-shoulei-ssl.xunlei.com/oracle/subtitle'
+      '?name=${Uri.encodeQueryComponent(code)}',
+    );
+    return parseXunleiSearch(text, code);
+  }
+
+  Future<List<OnlineSubtitle>> _searchCat(String code) async {
+    final html = await _get(
+      'https://www.subtitlecat.com/index.php'
+      '?search=${Uri.encodeQueryComponent(code)}',
+    );
+    final pages = parseCatSearchPages(html).take(3);
+    final out = <OnlineSubtitle>[];
+    for (final page in pages) {
+      try {
+        final url = page.startsWith('http')
+            ? page
+            : 'https://www.subtitlecat.com/$page';
+        out.addAll(parseCatDetail(await _get(url), code));
+      } catch (_) {}
+    }
+    // 只留番号相关（详情页含多语言同片，标题带番号即可）。
+    return out;
+  }
+
+  Future<List<OnlineSubtitle>> _searchAvsub(String code) async {
+    final html = await _get(
+      'https://www.avsubtitles.com/search_results.php'
+      '?search=${Uri.encodeQueryComponent(code)}',
+    );
+    final movies = parseAvsubSearchMovies(html, code);
+    if (movies.isEmpty) return const [];
+    final detail = await _get('https://www.avsubtitles.com${movies.first}');
+    return parseAvsubDetail(detail, code);
+  }
+
+  Future<List<OnlineSubtitle>> _searchJavsub(String code) async {
+    final html = await _get(
+      'https://javsub.ai/search?q=${Uri.encodeQueryComponent(code)}',
+    );
+    if (html.contains('Attention Required')) {
+      throw SubtitlePackException('JavSub 被 Cloudflare 挡');
+    }
+    return parseJavsubSearch(html, code);
   }
 
   Future<List<OnlineSubtitle>> _searchAssrt(String kw) async {
@@ -473,7 +679,16 @@ class OnlineSubtitleService {
   }
 
   /// 下载一条结果并解析成 cues；同时落缓存文件供下次同片直挂。
-  Future<MountedSubtitle> download(OnlineSubtitle sub, {String keyword = ''}) async {
+  Future<MountedSubtitle> download(
+    OnlineSubtitle sub, {
+    String keyword = '',
+  }) async {
+    if (sub.site == SubtitleSite.avsub) {
+      return _downloadAvsub(sub, keyword: keyword);
+    }
+    if (sub.site == SubtitleSite.javsub) {
+      return _downloadJavsub(sub, keyword: keyword);
+    }
     final url = await _resolveDownloadUrl(sub);
     final resp = await _client
         .get(
@@ -484,6 +699,10 @@ class OnlineSubtitleService {
               SubtitleSite.assrt => 'https://assrt.net/',
               SubtitleSite.subhd => 'https://subhd.tv/a/${sub.id}',
               SubtitleSite.zimuku => 'https://zimuku.org/',
+              SubtitleSite.avsub => 'https://www.avsubtitles.com/',
+              SubtitleSite.javsub => 'https://javsub.ai/',
+              SubtitleSite.xunlei => 'https://www.xunlei.com/',
+              SubtitleSite.cat => 'https://www.subtitlecat.com/',
             },
           },
         )
@@ -502,6 +721,98 @@ class OnlineSubtitleService {
     if (cues.isEmpty) {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
+    unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
+    return MountedSubtitle(name: sub.label, cues: cues);
+  }
+
+  /// AVSub 下载（实探通）：字幕页取 revid → download_page →
+  /// 等倒计时 → download_sub 回 zip；须带 cookie 会话。
+  Future<MountedSubtitle> _downloadAvsub(
+    OnlineSubtitle sub, {
+    String keyword = '',
+  }) async {
+    final cookies = <String, String>{};
+    Future<http.Response> req(String url, {String referer = ''}) async {
+      final resp = await _client
+          .get(
+            Uri.parse(url),
+            headers: {
+              'User-Agent': _ua,
+              if (referer.isNotEmpty) 'Referer': referer,
+              if (cookies.isNotEmpty)
+                'Cookie': cookies.entries
+                    .map((e) => '${e.key}=${e.value}')
+                    .join('; '),
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      final setCookie = resp.headers['set-cookie'];
+      if (setCookie != null) {
+        for (final part in setCookie.split(RegExp(r',(?=[^;]+?=)'))) {
+          final kv = part.split(';').first.split('=');
+          if (kv.length >= 2) cookies[kv[0].trim()] = kv.sublist(1).join('=');
+        }
+      }
+      return resp;
+    }
+
+    final page = await req(sub.downloadUrl);
+    final html = decodeSubtitleBytes(page.bodyBytes);
+    final revid = RegExp(r'name="revid" value="(\d+)"')
+        .firstMatch(html)
+        ?.group(1);
+    if (revid == null) throw SubtitlePackException('AVSub 取不到下载参数');
+    final dlPage =
+        'https://www.avsubtitles.com/download_page.php?subid=${sub.id}&revid=$revid';
+    await req(dlPage, referer: sub.downloadUrl);
+    await Future<void>.delayed(const Duration(seconds: 6));
+    final resp = await req(
+      'https://www.avsubtitles.com/download_sub.php?subid=${sub.id}&revid=$revid',
+      referer: dlPage,
+    );
+    if (resp.statusCode != 200) {
+      throw SubtitlePackException('AVSub 下载失败 HTTP ${resp.statusCode}');
+    }
+    final picked = pickSubtitleFromPack(resp.bodyBytes, 'avsub.zip');
+    final cues = parseSubtitleCues(
+      picked.name,
+      decodeSubtitleBytes(picked.bytes),
+    );
+    if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
+    unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
+    return MountedSubtitle(name: sub.label, cues: cues);
+  }
+
+  /// JavSub 下载（未验：沙箱 CF 挡）：详情页找 srt/zip 直链。
+  Future<MountedSubtitle> _downloadJavsub(
+    OnlineSubtitle sub, {
+    String keyword = '',
+  }) async {
+    final html = await _get(sub.downloadUrl);
+    final m = RegExp(r'href="([^"]+\.(?:srt|ass|vtt|zip)(?:\?[^"]*)?)"')
+        .firstMatch(html);
+    if (m == null) throw SubtitlePackException('JavSub 详情页没有下载链');
+    final url = m.group(1)!.startsWith('http')
+        ? m.group(1)!
+        : 'https://javsub.ai${m.group(1)}';
+    final resp = await _client
+        .get(
+          Uri.parse(url),
+          headers: {'User-Agent': _ua, 'Referer': sub.downloadUrl},
+        )
+        .timeout(const Duration(seconds: 60));
+    if (resp.statusCode != 200) {
+      throw SubtitlePackException('JavSub 下载失败 HTTP ${resp.statusCode}');
+    }
+    final picked = pickSubtitleFromPack(
+      resp.bodyBytes,
+      Uri.parse(url).pathSegments.last,
+    );
+    final cues = parseSubtitleCues(
+      picked.name,
+      decodeSubtitleBytes(picked.bytes),
+    );
+    if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
     return MountedSubtitle(name: sub.label, cues: cues);
   }
@@ -623,15 +934,16 @@ class AutoSubtitle {
   static String keywordForTitle(String title) {
     final t = title.trim();
     if (t.isEmpty) return '';
-    final code = RegExp(
-      r'\b([A-Za-z]{2,6})[-_ ]?(\d{2,5})\b',
-    ).firstMatch(t);
+    final code = RegExp(r'\b([A-Za-z]{2,6})[-_ ]?(\d{2,5})\b').firstMatch(t);
     if (code != null) {
       return '${code.group(1)!.toUpperCase()}-${code.group(2)}';
     }
     var cleaned = t
         .replaceAll(RegExp(r'第\s*\d+\s*[集话期]'), '')
-        .replaceAll(RegExp(r'\b(4K|1080P|720P|HD|BD|WEB[- ]?DL)\b', caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'\b(4K|1080P|720P|HD|BD|WEB[- ]?DL)\b', caseSensitive: false),
+          '',
+        )
         .replaceAll(RegExp(r'[【\[\(（].*?[】\]\)）]'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -663,6 +975,10 @@ class AutoSubtitle {
       );
       if (kw.isNotEmpty && hay.contains(kw.replaceAll(' ', ''))) v += 25;
       v += switch (s.site) {
+        SubtitleSite.cat => 12,
+        SubtitleSite.avsub => 10,
+        SubtitleSite.javsub => 8,
+        SubtitleSite.xunlei => 6,
         SubtitleSite.assrt => 6,
         SubtitleSite.subhd => 4,
         SubtitleSite.zimuku => 2,
@@ -754,10 +1070,7 @@ class AutoSubtitle {
       final file = File('${dir.path}/online_subtitles/$fileName');
       if (!await file.exists()) return false;
       final bytes = await file.readAsBytes();
-      final cues = parseSubtitleCues(
-        fileName,
-        decodeSubtitleBytes(bytes),
-      );
+      final cues = parseSubtitleCues(fileName, decodeSubtitleBytes(bytes));
       if (cues.isEmpty) return false;
       mountedSubtitle.value = MountedSubtitle(name: keyword, cues: cues);
       _mountedKeyword = keyword;

@@ -170,4 +170,87 @@ The.Wandering.Earth.2.2023.1080p.BluRay.x264</a></div>
       expect(AutoSubtitle.cacheIndexDecode('坏数据'), isEmpty);
     });
   });
+
+  group('番号字幕源', () {
+    test('番号判定', () {
+      expect(isJavCodeKeyword('SSIS-001'), isTrue);
+      expect(isJavCodeKeyword('流浪地球2'), isFalse);
+    });
+
+    test('迅雷解析按番号过滤模糊命中', () {
+      const json =
+          '{"code":0,"data":['
+          '{"cid":"a","url":"https://x/SSIS-001.srt","ext":"srt",'
+          '"name":"SSIS-001.srt","languages":["简体"]},'
+          '{"cid":"b","url":"https://x/SS-25-1.ass","ext":"ass",'
+          '"name":"SS-25-1.ass","languages":["繁体"]}]}';
+      final results = parseXunleiSearch(json, 'SSIS-001');
+      expect(results, hasLength(1));
+      expect(results.single.lang, '简体');
+    });
+
+    test('字幕猫搜索/详情解析', () {
+      expect(
+        parseCatSearchPages('<a href="subs/1707/ssis-001-zhTW.html">x</a>'),
+        ['subs/1707/ssis-001-zhTW.html'],
+      );
+      final detail = parseCatDetail(
+        '<a href="/subs/1750/ssis-001-zhTW-zh-CN.srt">简</a>'
+            '<a href="/subs/1707/ssis-001-zhTW-en.srt">en</a>',
+        'SSIS-001',
+      );
+      expect(detail, hasLength(2));
+      expect(detail.first.lang, '简体');
+      expect(
+        detail.first.downloadUrl,
+        'https://www.subtitlecat.com/subs/1750/ssis-001-zhTW-zh-CN.srt',
+      );
+    });
+
+    test('AVSub 搜索/详情解析', () {
+      const search =
+          '<a href="/movie2872/ssis-001--aoi-2021">x</a>'
+          '<a href="/movie1/other-999">y</a>';
+      expect(parseAvsubSearchMovies(search, 'SSIS-001'), [
+        '/movie2872/ssis-001--aoi-2021',
+      ]);
+      final detail = parseAvsubDetail(
+        '<a href="/movie2872/ssis-001--aoi-2021/subtitles/zh/111">中</a>'
+            '<a href="/movie2872/ssis-001--aoi-2021/subtitles/en/4765">en</a>',
+        'SSIS-001',
+      );
+      expect(detail, hasLength(2));
+      expect(detail.first.lang, '简体');
+      expect(detail.first.id, '111');
+    });
+
+    test('JavSub 搜索解析', () {
+      final results = parseJavsubSearch(
+        '<a href="/subtitles/abc123">x</a><a href="/subtitle/def">y</a>',
+        'SSIS-001',
+      );
+      expect(results, hasLength(2));
+      expect(results.first.site, SubtitleSite.javsub);
+    });
+
+    test('挑最佳：番号简体猫源优先英文 AVSub', () {
+      const results = [
+        OnlineSubtitle(
+          site: SubtitleSite.avsub,
+          id: '1',
+          title: 'SSIS-001 [EN]',
+          lang: '英文',
+          format: 'SRT',
+        ),
+        OnlineSubtitle(
+          site: SubtitleSite.cat,
+          id: '2',
+          title: 'SSIS-001 zh-CN',
+          lang: '简体',
+          format: 'SRT',
+        ),
+      ];
+      expect(AutoSubtitle.pickBest(results, 'SSIS-001')?.id, '2');
+    });
+  });
 }
