@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../actress/actress_adapter_models.dart' show AppFailure;
 import '../actress/actress_adapter_player.dart' show pushPlayer;
@@ -37,6 +38,7 @@ import '../services/film_detail_fill.dart';
 import '../services/hongguo_seasons.dart';
 import '../services/library_store.dart';
 import '../services/native_player.dart' show NativePlayer;
+import '../services/page_purify.dart';
 import '../services/player_history.dart';
 import '../services/shelf_store.dart';
 import '../services/watched_episodes.dart' show WatchedEpisodes, watchedIndexes;
@@ -58,6 +60,7 @@ import '../widgets/series_detail/series_detail_top_bar.dart';
 import '../widgets/series_detail/film_inline_player.dart';
 import '../widgets/series_detail/film_stills_gallery.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
+import '../widgets/detail/detail_tools_row.dart';
 import 'detail_page.dart' show openBookDetail;
 import 'kernel_player_page.dart' show KernelPlayerPage;
 
@@ -1834,6 +1837,36 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                     )
                   else
                     _followButton(),
+                  const SizedBox(height: 10),
+                  // 详情工具行（12.79 批5）：分享 / 复制 / 刷新 / 页面净化。
+                  ValueListenableBuilder<bool>(
+                    valueListenable: PagePurifyPreferences.enabled,
+                    builder: (context, purifyEnabled, _) {
+                      return DetailToolsRow(
+                        key: const ValueKey('film-detail-tools'),
+                        shareText: _toolsShareText(),
+                        copyText: _toolsCopyText(),
+                        onShare: _shareDetail,
+                        onCopy: _copyDetailLink,
+                        onRefresh: _refreshDetail,
+                        purifyEnabled: purifyEnabled,
+                        onPurifyChanged: (value) {
+                          unawaited(
+                            PagePurifyPreferences.setEnabled(value),
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  value ? '页面净化已开启' : '页面净化已关闭',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      );
+                    },
+                  ),
                   // 信息卡（番号补全）：站源卡片之后、选集之前；
                   // 整卡无任何行时不画。
                   ..._filmInfoCardBlock(),
@@ -2509,6 +2542,43 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
           onPressed: _toggleShelf,
         );
       },
+    );
+  }
+
+  /// 详情工具行（12.79 批5）：分享文案 = 标题（有番号时带番号）。
+  String _toolsShareText() {
+    final code = _filmCode;
+    return code.isEmpty ? _titleText : '$_titleText（$code）';
+  }
+
+  String _toolsCopyText() => _toolsShareText();
+
+  Future<void> _shareDetail() async {
+    try {
+      await Share.share(_toolsShareText());
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('分享失败，请重试')),
+      );
+    }
+  }
+
+  Future<void> _copyDetailLink() async {
+    await Clipboard.setData(ClipboardData(text: _toolsCopyText()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已复制')),
+    );
+  }
+
+  /// 刷新详情：详情重载完才报「已刷新」；重载内部已吞错，不抛。
+  Future<void> _refreshDetail() async {
+    await _loadDetail();
+    if (_isFilmSite) await _loadFilmDetail();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已刷新')),
     );
   }
 
