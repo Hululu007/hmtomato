@@ -317,6 +317,7 @@ MediaItem _shuffleItem(DramaSiteItem item, SourceEntry entry) => MediaItem(
   ep: item.remark,
   kind: 'video',
   seriesId: item.id,
+  coverHeaders: item.picHeaders,
   // 打 engine 前缀：主页据此走站内详情链路，全程不跳外部站点。
   source: 'engine:${entry.id}',
 );
