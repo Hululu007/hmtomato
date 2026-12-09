@@ -32,8 +32,14 @@ import 'source_registry.dart';
 /// 一轮取数的站数窗口：一波并发试这么多站，不够再开下一波。
 const int adultDramaSiteWave = 4;
 
-/// 一轮最多试的站数：两波。死站再多也不无限换站。
-const int adultDramaSiteAttempts = adultDramaSiteWave * 2;
+/// 一轮最多试的站数：六波。成人短剧池约五十站、死站占比高，
+/// 只试两波（8 站）会整档空掉而活站还没轮到；试满六波仍无
+/// 结果才回空态，死站再多也不无限换站。
+const int adultDramaSiteAttempts = adultDramaSiteWave * 6;
+
+/// 凑够这么多条就停轮次：两波活站已够一屏，不为凑满上限
+/// 继续扇出取数拖慢进档。
+const int adultDramaEnoughEntries = 16;
 
 /// 每站最多留的条目数（首分类第 1 页前几条）。
 const int adultDramaItemsPerSite = 4;
@@ -139,7 +145,7 @@ Future<List<AdultDramaEntry>> fetchAdultDramaMix({
       var start = 0;
       start < shuffled.length &&
           start < adultDramaSiteAttempts &&
-          collected < adultDramaMaxEntries;
+          collected < adultDramaEnoughEntries;
       start += adultDramaSiteWave
     ) {
       final wave = shuffled.skip(start).take(adultDramaSiteWave);
