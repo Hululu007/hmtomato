@@ -118,7 +118,28 @@ class MarketPluginEntry {
           fxpKindOfPluginId(pluginId) == 'sitemod');
 
   /// 文本插件包（`.idjplugin`）。
-  bool get isIdj => !isFxp && !isSiteModule;
+  bool get isIdj => !isFxp && !isSiteModule && !isEnc;
+
+  /// enc 插件包（`.webox.enc`，2026-12-09 用户令新增 enc 区）。
+  bool get isEnc =>
+      format == 'enc' ||
+      category == 'enc' ||
+      url.toLowerCase().endsWith('.webox.enc') ||
+      url.toLowerCase().endsWith('.enc');
+
+  /// 市场分区（2026-12-09 用户令）：删 app/env 分类，新增 idj/enc
+  /// 插件区，条目按类型归位——idj 文本包进 idj 区、enc 包进 enc
+  /// 区，其余按仓库分类。订阅导入的 idj 插件同进 idj 区。
+  String get zone {
+    if (isEnc) return 'enc';
+    if (isIdj || category == 'idj' || url.endsWith('.idjplugin')) {
+      return 'idj';
+    }
+    return category;
+  }
+
+  /// app/env 是运行时组件不是插件，市场不再列出（分类已删）。
+  bool get isRemovedCategory => category == 'app' || category == 'env';
 
   /// FXPK 包的载荷形态（见 [fxpKindOfPluginId]）；idj 文本包
   /// 不是 FXPK、返回空串。
@@ -129,7 +150,9 @@ class MarketPluginEntry {
   /// idj 运行时接管；其余形态没有消费端，条目级就判不可装并给
   /// 原因，不许类目对得上就假绿放行、让用户下载完才撞墙。
   bool get installable {
+    if (isRemovedCategory) return false;
     if (isSiteModule) return true;
+    if (isEnc) return true;
     if (isIdj) return true;
     return switch (fxpKind) {
       'py' => const {'影视', '听书', '短剧', '小说', '漫画'}.contains(category),
@@ -150,7 +173,6 @@ class MarketPluginEntry {
       _ => switch (category) {
         '直播' => '直播包需要在「直播源管理」里导入 m3u，市场这里不代装',
         '模块' => '这是模块包（演员库/海阔），本版没有对应页面',
-        'app' || 'env' => '这是运行时组件包，不是站点插件',
         _ => '这类插件本版没有对应的运行入口',
       },
     };
