@@ -639,9 +639,11 @@ jobs:
               "$release_dir/$apk_name" "$release_dir/$apk_name.sha256" \
               "$release_dir/build-info.txt"
           else
+            notes_file="$RUNNER_TEMP/release-notes.md"
+            if [ -f ./RELEASE_NOTES.md ]; then cp ./RELEASE_NOTES.md "$notes_file"; else printf 'App commit: %s. 与前轮同一签名，可覆盖安装。\n' "$GITHUB_SHA" > "$notes_file"; fi
             gh release create "$GITHUB_REF_NAME" \
               --title "鸿蒙视界 ${GITHUB_REF_NAME}" \
-              --notes "App commit: $GITHUB_SHA. Release signer SHA-256: $RELEASE_SIGNER_SHA256. 与前轮同一签名，可覆盖安装。" \
+              --notes-file "$notes_file" \
               "$release_dir/$apk_name" "$release_dir/$apk_name.sha256" \
               "$release_dir/build-info.txt"
           fi
