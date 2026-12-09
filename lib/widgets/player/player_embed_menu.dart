@@ -532,6 +532,7 @@ class _PlayerEmbedMenuBodyState extends State<PlayerEmbedMenuBody> {
               context: context,
               player: widget.player!,
               section: PlayerTrackSection.subtitles,
+              seriesTitle: _actions.seriesTitle,
             ),
           ),
         ],

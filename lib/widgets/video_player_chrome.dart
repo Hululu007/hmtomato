@@ -23,6 +23,7 @@ import '../services/player_preferences.dart';
 import '../services/player_style_config.dart';
 import '../services/player_system_ui.dart';
 import '../services/short_series_font_scale.dart';
+import '../services/subtitle_online.dart';
 import '../models/playlet_comment.dart';
 import 'home/home_design.dart';
 import 'series_detail/moyi_detail_theme.dart';
@@ -3209,11 +3210,42 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
               child: ValueListenableBuilder<List<String>>(
                 valueListenable: _cues,
                 builder: (context, cues, _) {
-                  if (cues.isEmpty) return const SizedBox.shrink();
-                  return ValueListenableBuilder<SubtitleStyleSettings>(
-                    valueListenable: PlayerMenuPreferences.subtitleStyle,
-                    builder: (context, style, _) =>
-                        _SubtitleCuesOverlay(cues: cues, style: style),
+                  // 在线/本地外挂字幕（字幕批）：按播放位置取当前
+                  // cue 与内嵌 cues 合并渲染，字号倍率叠加。
+                  return ValueListenableBuilder<MountedSubtitle?>(
+                    valueListenable: mountedSubtitle,
+                    builder: (context, mounted, _) {
+                      return ValueListenableBuilder<Duration>(
+                        valueListenable: _position,
+                        builder: (context, position, _) {
+                          final external = mounted?.textAt(position) ?? '';
+                          final merged = <String>[
+                            ...cues,
+                            if (external.isNotEmpty) external,
+                          ];
+                          if (merged.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return ValueListenableBuilder<
+                            SubtitleStyleSettings
+                          >(
+                            valueListenable:
+                                PlayerMenuPreferences.subtitleStyle,
+                            builder: (context, style, _) =>
+                                _SubtitleCuesOverlay(
+                                  cues: merged,
+                                  style: external.isEmpty || mounted == null
+                                      ? style
+                                      : style.copyWith(
+                                          fontScale:
+                                              style.fontScale *
+                                              mounted.fontScale,
+                                        ),
+                                ),
+                          );
+                        },
+                      );
+                    },
                   );
                 },
               ),

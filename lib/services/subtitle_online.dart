@@ -1,0 +1,566 @@
+// 在线字幕（字幕批）：字幕库 zimuku.org / 射手网 assrt.net /
+// Subhd subhd.tv 三站按片名（或番号）搜字幕、下载解压
+// srt/ass/vtt，挂到播放器外挂字幕层（Dart 侧按播放位置渲染，
+// 全内核通用，不依赖宿主运行时加轨）。本地字幕文件导入兜底。
+//
+// 三站链路（2026-12-09 沙箱实探）：
+// - 射手网：GET /sub/?searchword={kw} 搜索页直接带下载链
+//   /download/{id}/{name}.zip，实测 200 zip 全链通。
+// - Subhd：GET /search/{kw} 结果 /a/{sid}；下载 POST
+//   /api/sub/prepare-download {sid} → {success,url:/down/{sid}}
+//   （实测接口通；/down 本体沙箱 IP 被 CF 挑战挡，手机侧待验）。
+// - 字幕库：/search?q={kw} 沙箱被 WAF 验证码挡，按公开页面
+//   结构写（/detail/{id}.html → /dld/{id}.html），未验。
+//
+// 下载包可能是 zip/rar/7z 或裸字幕文件：zip 用 archive 包解，
+// rar/7z 解不了给明确提示（换一条或本地导入解压后的文件）。
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum SubtitleSite { assrt, subhd, zimuku }
+
+extension SubtitleSiteLabel on SubtitleSite {
+  String get label => switch (this) {
+    SubtitleSite.assrt => '射手网',
+    SubtitleSite.subhd => 'Subhd',
+    SubtitleSite.zimuku => '字幕库',
+  };
+}
+
+/// 一条在线字幕搜索结果。
+class OnlineSubtitle {
+  const OnlineSubtitle({
+    required this.site,
+    required this.id,
+    required this.title,
+    this.release = '',
+    this.lang = '',
+    this.format = '',
+    this.downloadUrl = '',
+  });
+
+  final SubtitleSite site;
+
+  /// 站内 id（assrt 数字 id / subhd sid / zimuku detail id）。
+  final String id;
+  final String title;
+
+  /// 适配版本名（如 The.Wandering.Earth.2.2023.1080p...）。
+  final String release;
+  final String lang;
+  final String format;
+
+  /// 已知直链（射手网搜索页自带）；空则下载时再解析。
+  final String downloadUrl;
+
+  String get label {
+    final parts = <String>[
+      title,
+      if (lang.isNotEmpty) lang,
+      if (format.isNotEmpty) format.toUpperCase(),
+    ];
+    return parts.join(' · ');
+  }
+}
+
+const String _ua =
+    'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+
+String _stripTags(String html) => html
+    .replaceAll(RegExp(r'<[^>]+>'), '')
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// 射手网搜索页解析（纯函数）：每条 subitem 带标题/版本/格式/
+/// 语言与 /download/{id}/{name}.zip 直链。
+List<OnlineSubtitle> parseAssrtSearch(String html) {
+  final out = <OnlineSubtitle>[];
+  final itemRe = RegExp(
+    r'class="introtitle"[^>]*title="([^"]*)"[^>]*href="/xml/sub/\d+/(\d+)\.xml"',
+  );
+  final downRe = RegExp(r"location\.href='(/download/(\d+)/[^']+)'");
+  final downs = <String, String>{
+    for (final m in downRe.allMatches(html)) m.group(2)!: m.group(1)!,
+  };
+  for (final m in itemRe.allMatches(html)) {
+    final id = m.group(2)!;
+    final title = _stripTags(m.group(1)!);
+    // 条目片段：标题后 1200 字内找格式/语言。
+    final seg = html.substring(m.start, (m.start + 1600).clamp(0, html.length));
+    final format =
+        RegExp(r'格式：\s*([A-Za-z0-9()]+)').firstMatch(seg)?.group(1) ?? '';
+    final lang = RegExp(r'语言：([^<]+)').firstMatch(seg)?.group(1)?.trim() ?? '';
+    final release = RegExp(
+      r'版本：<b>(.*?)</b>',
+      dotAll: true,
+    ).firstMatch(seg)?.group(1);
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.assrt,
+        id: id,
+        title: title,
+        release: release == null ? '' : _stripTags(release),
+        lang: _stripTags(lang),
+        format: format,
+        downloadUrl: downs[id] == null ? '' : 'https://assrt.net${downs[id]}',
+      ),
+    );
+  }
+  return out;
+}
+
+/// Subhd 搜索页解析（纯函数）：卡片 /a/{sid} 标题 + 版本名 +
+/// 语言/格式徽标。
+List<OnlineSubtitle> parseSubhdSearch(String html) {
+  final out = <OnlineSubtitle>[];
+  final seen = <String>{};
+  final cardRe = RegExp(
+    r"""href=['"]/a/([A-Za-z0-9]+)['"][^>]*>(.*?)</a>""",
+    dotAll: true,
+  );
+  for (final m in cardRe.allMatches(html)) {
+    final sid = m.group(1)!;
+    final text = _stripTags(m.group(2)!);
+    if (text.isEmpty) continue;
+    if (!seen.add(sid)) {
+      // 同卡第二条链接是版本名，补进 release。
+      final idx = out.indexWhere((e) => e.id == sid);
+      if (idx >= 0 && out[idx].release.isEmpty) {
+        final e = out[idx];
+        out[idx] = OnlineSubtitle(
+          site: e.site,
+          id: e.id,
+          title: e.title,
+          release: text,
+          lang: e.lang,
+          format: e.format,
+        );
+      }
+      continue;
+    }
+    final seg = html.substring(m.start, (m.start + 1600).clamp(0, html.length));
+    final lang =
+        RegExp(r'fw-bold">(简体|繁体|英文|双语|简英|繁英)<').firstMatch(seg)?.group(1) ??
+        '';
+    final format =
+        RegExp(
+          r'text-secondary">(ASS|SRT|SSA|VTT|SUP)<',
+          caseSensitive: false,
+        ).firstMatch(seg)?.group(1) ??
+        '';
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.subhd,
+        id: sid,
+        title: text,
+        lang: lang,
+        format: format,
+      ),
+    );
+  }
+  return out;
+}
+
+/// 字幕库搜索页解析（纯函数，未验：沙箱被 WAF 挡）：结果行
+/// /detail/{id}.html 标题，下载走 /dld/{id}.html。
+List<OnlineSubtitle> parseZimukuSearch(String html) {
+  final out = <OnlineSubtitle>[];
+  final seen = <String>{};
+  final re = RegExp(r'href="/detail/(\d+)\.html"[^>]*>(.*?)</a>', dotAll: true);
+  for (final m in re.allMatches(html)) {
+    final id = m.group(1)!;
+    final title = _stripTags(m.group(2)!);
+    if (title.isEmpty || !seen.add(id)) continue;
+    out.add(
+      OnlineSubtitle(
+        site: SubtitleSite.zimuku,
+        id: id,
+        title: title,
+        downloadUrl: 'https://zimuku.org/dld/$id.html',
+      ),
+    );
+  }
+  return out;
+}
+
+/// 一条字幕 cue。
+class SubtitleCue {
+  const SubtitleCue(this.start, this.end, this.text);
+  final Duration start;
+  final Duration end;
+  final String text;
+}
+
+Duration _parseTime(String raw) {
+  final m = RegExp(
+    r'(\d+):(\d{2}):(\d{2})[,.](\d{1,3})',
+  ).firstMatch(raw.trim());
+  if (m == null) return Duration.zero;
+  final ms = m.group(4)!.padRight(3, '0');
+  return Duration(
+    hours: int.parse(m.group(1)!),
+    minutes: int.parse(m.group(2)!),
+    seconds: int.parse(m.group(3)!),
+    milliseconds: int.parse(ms),
+  );
+}
+
+String _cleanCueText(String raw) => raw
+    .replaceAll(RegExp(r'\{[^}]*\}'), '')
+    .replaceAll(RegExp(r'<[^>]+>'), '')
+    .replaceAll(r'\N', '\n')
+    .replaceAll(r'\n', '\n')
+    .trim();
+
+/// SRT/VTT 解析（纯函数）。
+List<SubtitleCue> parseSrtCues(String content) {
+  final cues = <SubtitleCue>[];
+  final blocks = content.replaceAll('\r\n', '\n').split(RegExp(r'\n\s*\n'));
+  for (final block in blocks) {
+    final lines = block.trim().split('\n');
+    final timeIdx = lines.indexWhere((l) => l.contains('-->'));
+    if (timeIdx < 0) continue;
+    final parts = lines[timeIdx].split('-->');
+    if (parts.length != 2) continue;
+    final text = _cleanCueText(lines.sublist(timeIdx + 1).join('\n'));
+    if (text.isEmpty) continue;
+    cues.add(SubtitleCue(_parseTime(parts[0]), _parseTime(parts[1]), text));
+  }
+  cues.sort((a, b) => a.start.compareTo(b.start));
+  return cues;
+}
+
+/// ASS/SSA 解析（纯函数）：Dialogue 行，字段序按 Format 行认，
+/// 缺省 Start,End,Text 在 1,2,9 位（常见序）。
+List<SubtitleCue> parseAssCues(String content) {
+  final cues = <SubtitleCue>[];
+  var startIdx = 1, endIdx = 2, textIdx = 9;
+  for (final rawLine in content.split(RegExp(r'\r?\n'))) {
+    final line = rawLine.trim();
+    if (line.toLowerCase().startsWith('format:')) {
+      final fields = line
+          .substring(7)
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .toList();
+      final s = fields.indexOf('start');
+      final e = fields.indexOf('end');
+      final t = fields.indexOf('text');
+      if (s >= 0) startIdx = s;
+      if (e >= 0) endIdx = e;
+      if (t >= 0) textIdx = t;
+      continue;
+    }
+    if (!line.toLowerCase().startsWith('dialogue:')) continue;
+    final body = line.substring(9);
+    // Text 字段可含逗号：按 textIdx 切，前段逐字段、余下整段。
+    final parts = <String>[];
+    var rest = body;
+    for (var i = 0; i < textIdx; i++) {
+      final comma = rest.indexOf(',');
+      if (comma < 0) break;
+      parts.add(rest.substring(0, comma));
+      rest = rest.substring(comma + 1);
+    }
+    parts.add(rest);
+    if (parts.length <= textIdx ||
+        parts.length <= startIdx ||
+        parts.length <= endIdx) {
+      continue;
+    }
+    final text = _cleanCueText(parts[textIdx]);
+    if (text.isEmpty) continue;
+    cues.add(
+      SubtitleCue(_parseTime(parts[startIdx]), _parseTime(parts[endIdx]), text),
+    );
+  }
+  cues.sort((a, b) => a.start.compareTo(b.start));
+  return cues;
+}
+
+/// 按扩展名分流解析字幕文本；认不出返回空。
+List<SubtitleCue> parseSubtitleCues(String fileName, String content) {
+  final lower = fileName.toLowerCase();
+  if (lower.endsWith('.ass') || lower.endsWith('.ssa')) {
+    return parseAssCues(content);
+  }
+  return parseSrtCues(content);
+}
+
+/// 字幕文本解码：UTF-8 优先，失败按 GBK 字节直转（latin1 保字节
+/// 不丢，中文会乱——GBK 真解码需额外包，先保不崩，报告标注）。
+String decodeSubtitleBytes(List<int> bytes) {
+  var data = bytes;
+  if (data.length >= 3 && data[0] == 0xEF && data[1] == 0xBB) {
+    data = data.sublist(3);
+  }
+  try {
+    return utf8.decode(data);
+  } catch (_) {
+    return latin1.decode(data);
+  }
+}
+
+/// 从下载包字节里挑字幕文件（纯函数）：zip 解包挑
+/// srt/ass/ssa/vtt（简体优先），裸字幕文件直认；rar/7z 抛
+/// [SubtitlePackException] 明说。
+class SubtitlePackException implements Exception {
+  SubtitlePackException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+({String name, List<int> bytes}) pickSubtitleFromPack(
+  List<int> bytes,
+  String fileName,
+) {
+  final lower = fileName.toLowerCase();
+  bool isSub(String n) =>
+      n.endsWith('.srt') ||
+      n.endsWith('.ass') ||
+      n.endsWith('.ssa') ||
+      n.endsWith('.vtt');
+  if (isSub(lower)) return (name: fileName, bytes: bytes);
+  final isZip = bytes.length > 4 && bytes[0] == 0x50 && bytes[1] == 0x4B;
+  if (isZip || lower.endsWith('.zip')) {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final subs = archive.files
+        .where((f) => f.isFile && isSub(f.name.toLowerCase()))
+        .toList();
+    if (subs.isEmpty) {
+      throw SubtitlePackException('压缩包里没有 srt/ass 字幕文件');
+    }
+    subs.sort((a, b) {
+      int score(String n) =>
+          (n.contains('简') || n.toLowerCase().contains('chs')) ? 0 : 1;
+      return score(a.name).compareTo(score(b.name));
+    });
+    final picked = subs.first;
+    return (name: picked.name, bytes: picked.content as List<int>);
+  }
+  if (lower.endsWith('.rar') ||
+      lower.endsWith('.7z') ||
+      (bytes.length > 4 && bytes[0] == 0x52 && bytes[1] == 0x61)) {
+    throw SubtitlePackException('rar/7z 包暂不能直解，换一条 zip 的或本地导入');
+  }
+  throw SubtitlePackException('不是可识别的字幕包');
+}
+
+/// 当前挂载的外挂字幕（在线下载/本地导入共用）：播放器字幕层
+/// 监听它按位置渲染。开关/延迟/字号随挂载一起走。
+class MountedSubtitle {
+  const MountedSubtitle({
+    required this.name,
+    required this.cues,
+    this.enabled = true,
+    this.delayMs = 0,
+    this.fontScale = 1.0,
+  });
+
+  final String name;
+  final List<SubtitleCue> cues;
+  final bool enabled;
+
+  /// 延迟微调（毫秒，正=字幕延后）。
+  final int delayMs;
+  final double fontScale;
+
+  MountedSubtitle copyWith({bool? enabled, int? delayMs, double? fontScale}) {
+    return MountedSubtitle(
+      name: name,
+      cues: cues,
+      enabled: enabled ?? this.enabled,
+      delayMs: delayMs ?? this.delayMs,
+      fontScale: fontScale ?? this.fontScale,
+    );
+  }
+
+  /// 位置 [position] 处应显示的文本（已含延迟）；无则空串。
+  String textAt(Duration position) {
+    if (!enabled || cues.isEmpty) return '';
+    final t = position - Duration(milliseconds: delayMs);
+    // 二分找最后一条 start<=t。
+    var lo = 0, hi = cues.length - 1, idx = -1;
+    while (lo <= hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (cues[mid].start <= t) {
+        idx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (idx < 0) return '';
+    final cue = cues[idx];
+    return t <= cue.end ? cue.text : '';
+  }
+}
+
+/// 全局挂载点：字幕菜单写入，播放器字幕层监听。
+final ValueNotifier<MountedSubtitle?> mountedSubtitle =
+    ValueNotifier<MountedSubtitle?>(null);
+
+/// 三站搜索+下载服务。网络失败逐站吞掉、汇总其余站结果；
+/// 全失败抛错给 UI 明说。
+class OnlineSubtitleService {
+  OnlineSubtitleService({http.Client? client})
+    : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  Future<String> _get(String url, {String referer = ''}) async {
+    final resp = await _client
+        .get(
+          Uri.parse(url),
+          headers: {
+            'User-Agent': _ua,
+            if (referer.isNotEmpty) 'Referer': referer,
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    if (resp.statusCode != 200) {
+      throw SubtitlePackException('HTTP ${resp.statusCode}');
+    }
+    return decodeSubtitleBytes(resp.bodyBytes);
+  }
+
+  /// 三站并发搜索，任一站失败不拖累其余。
+  Future<List<OnlineSubtitle>> searchAll(String keyword) async {
+    final kw = keyword.trim();
+    if (kw.isEmpty) return const [];
+    final results = await Future.wait([
+      _searchAssrt(kw).catchError((_) => const <OnlineSubtitle>[]),
+      _searchSubhd(kw).catchError((_) => const <OnlineSubtitle>[]),
+      _searchZimuku(kw).catchError((_) => const <OnlineSubtitle>[]),
+    ]);
+    return [for (final r in results) ...r];
+  }
+
+  Future<List<OnlineSubtitle>> _searchAssrt(String kw) async {
+    final html = await _get(
+      'https://assrt.net/sub/?searchword=${Uri.encodeQueryComponent(kw)}',
+    );
+    return parseAssrtSearch(html);
+  }
+
+  Future<List<OnlineSubtitle>> _searchSubhd(String kw) async {
+    final html = await _get(
+      'https://subhd.tv/search/${Uri.encodeComponent(kw)}',
+    );
+    return parseSubhdSearch(html);
+  }
+
+  Future<List<OnlineSubtitle>> _searchZimuku(String kw) async {
+    final html = await _get(
+      'https://zimuku.org/search?q=${Uri.encodeQueryComponent(kw)}',
+    );
+    if (html.contains('验证码')) {
+      throw SubtitlePackException('字幕库要过验证码');
+    }
+    return parseZimukuSearch(html);
+  }
+
+  /// 下载一条结果并解析成 cues；同时落缓存文件供下次同片直挂。
+  Future<MountedSubtitle> download(OnlineSubtitle sub) async {
+    final url = await _resolveDownloadUrl(sub);
+    final resp = await _client
+        .get(
+          Uri.parse(url),
+          headers: {
+            'User-Agent': _ua,
+            'Referer': switch (sub.site) {
+              SubtitleSite.assrt => 'https://assrt.net/',
+              SubtitleSite.subhd => 'https://subhd.tv/a/${sub.id}',
+              SubtitleSite.zimuku => 'https://zimuku.org/',
+            },
+          },
+        )
+        .timeout(const Duration(seconds: 60));
+    if (resp.statusCode != 200) {
+      throw SubtitlePackException('下载失败 HTTP ${resp.statusCode}');
+    }
+    final fileName = Uri.parse(url).pathSegments.isEmpty
+        ? 'subtitle.zip'
+        : Uri.parse(url).pathSegments.last;
+    final picked = pickSubtitleFromPack(resp.bodyBytes, fileName);
+    final cues = parseSubtitleCues(
+      picked.name,
+      decodeSubtitleBytes(picked.bytes),
+    );
+    if (cues.isEmpty) {
+      throw SubtitlePackException('字幕文件解析不出内容');
+    }
+    unawaited(_cacheSubtitle(sub, picked.name, picked.bytes));
+    return MountedSubtitle(name: sub.label, cues: cues);
+  }
+
+  Future<String> _resolveDownloadUrl(OnlineSubtitle sub) async {
+    if (sub.downloadUrl.isNotEmpty) return sub.downloadUrl;
+    if (sub.site == SubtitleSite.subhd) {
+      final resp = await _client
+          .post(
+            Uri.parse('https://subhd.tv/api/sub/prepare-download'),
+            headers: {
+              'User-Agent': _ua,
+              'Content-Type': 'application/json; charset=utf-8',
+              'Referer': 'https://subhd.tv/a/${sub.id}',
+            },
+            body: jsonEncode({'sid': sub.id}),
+          )
+          .timeout(const Duration(seconds: 20));
+      final data = jsonDecode(decodeSubtitleBytes(resp.bodyBytes));
+      if (data is Map && data['success'] == true && data['url'] is String) {
+        return 'https://subhd.tv${data['url']}';
+      }
+      throw SubtitlePackException('Subhd 准备下载失败');
+    }
+    throw SubtitlePackException('没有下载地址');
+  }
+
+  Future<void> _cacheSubtitle(
+    OnlineSubtitle sub,
+    String fileName,
+    List<int> bytes,
+  ) async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final cacheDir = Directory('${dir.path}/online_subtitles');
+      await cacheDir.create(recursive: true);
+      final safe = '${sub.site.name}_${sub.id}_$fileName'.replaceAll(
+        RegExp(r'[^\w.\-]'),
+        '_',
+      );
+      await File('${cacheDir.path}/$safe').writeAsBytes(bytes);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('online_subtitle_last', safe);
+    } catch (_) {}
+  }
+
+  /// 本地字幕文件导入（兜底）：读文件解析挂载。
+  Future<MountedSubtitle> importLocalFile(String path) async {
+    final file = File(path);
+    final bytes = await file.readAsBytes();
+    final name = path.split(Platform.pathSeparator).last;
+    final picked = pickSubtitleFromPack(bytes, name);
+    final cues = parseSubtitleCues(
+      picked.name,
+      decodeSubtitleBytes(picked.bytes),
+    );
+    if (cues.isEmpty) {
+      throw SubtitlePackException('字幕文件解析不出内容');
+    }
+    return MountedSubtitle(name: name, cues: cues);
+  }
+}

@@ -1,7 +1,9 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/native_player.dart';
 import '../../services/player_tracks.dart';
+import '../../services/subtitle_online.dart';
 import '../home/home_sheet.dart';
 
 /// 轨道选择层的分段（照录屏改造批）：统一菜单的音轨/视轨/字幕
@@ -16,6 +18,9 @@ Future<void> showPlayerTrackPicker({
   required BuildContext context,
   required NativePlayer player,
   PlayerTrackSection section = PlayerTrackSection.all,
+
+  /// 当前影片名（在线字幕按片名/番号搜索的预填词）。
+  String seriesTitle = '',
 }) {
   final title = switch (section) {
     PlayerTrackSection.all => '音轨与字幕',
@@ -26,15 +31,26 @@ Future<void> showPlayerTrackPicker({
   return showHomeSheet<void>(
     context: context,
     title: title,
-    children: [_TrackPickerBody(player: player, section: section)],
+    children: [
+      _TrackPickerBody(
+        player: player,
+        section: section,
+        seriesTitle: seriesTitle,
+      ),
+    ],
   );
 }
 
 class _TrackPickerBody extends StatefulWidget {
-  const _TrackPickerBody({required this.player, required this.section});
+  const _TrackPickerBody({
+    required this.player,
+    required this.section,
+    this.seriesTitle = '',
+  });
 
   final NativePlayer player;
   final PlayerTrackSection section;
+  final String seriesTitle;
 
   @override
   State<_TrackPickerBody> createState() => _TrackPickerBodyState();
@@ -103,17 +119,15 @@ class _TrackPickerBodyState extends State<_TrackPickerBody> {
         (showAudio && audioMenu.isNotEmpty) ||
         (showVideo && videoMenu.isNotEmpty) ||
         (showSubtitles && _subtitles.isNotEmpty);
-    if (!anyVisible) {
+    if (!anyVisible && !showSubtitles) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Text(
-          switch (section) {
-            PlayerTrackSection.audio => '当前视频没有可选的音轨',
-            PlayerTrackSection.video => '当前视频没有可选的视轨',
-            PlayerTrackSection.subtitles => '当前视频没有可选的字幕轨',
-            PlayerTrackSection.all => '当前视频没有可选的音轨或字幕轨',
-          },
-        ),
+        child: Text(switch (section) {
+          PlayerTrackSection.audio => '当前视频没有可选的音轨',
+          PlayerTrackSection.video => '当前视频没有可选的视轨',
+          PlayerTrackSection.subtitles => '当前视频没有可选的字幕轨',
+          PlayerTrackSection.all => '当前视频没有可选的音轨或字幕轨',
+        }),
       );
     }
     return Column(
@@ -133,6 +147,8 @@ class _TrackPickerBodyState extends State<_TrackPickerBody> {
           const _SectionTitle('字幕'),
           for (final entry in subtitleMenu)
             _TrackRow(entry: entry, onTap: () => _pickSubtitle(entry)),
+          const _SectionTitle('在线字幕'),
+          _OnlineSubtitleBlock(seriesTitle: widget.seriesTitle),
         ],
       ],
     );
@@ -171,12 +187,206 @@ class _TrackRow extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: Text(entry.label),
       trailing: entry.selected
-          ? Icon(
-              Icons.check,
-              color: Theme.of(context).colorScheme.primary,
-            )
+          ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
           : null,
       onTap: onTap,
+    );
+  }
+}
+
+/// 在线字幕块（字幕批）：按片名/番号搜字幕库/射手网/Subhd，
+/// 点选下载解压挂载；本地文件导入兜底；已挂载时给开关/延迟/
+/// 字号微调与卸载。
+class _OnlineSubtitleBlock extends StatefulWidget {
+  const _OnlineSubtitleBlock({required this.seriesTitle});
+
+  final String seriesTitle;
+
+  @override
+  State<_OnlineSubtitleBlock> createState() => _OnlineSubtitleBlockState();
+}
+
+class _OnlineSubtitleBlockState extends State<_OnlineSubtitleBlock> {
+  final _service = OnlineSubtitleService();
+  late final TextEditingController _keyword = TextEditingController(
+    text: widget.seriesTitle,
+  );
+  bool _busy = false;
+  String _status = '';
+  List<OnlineSubtitle> _results = const [];
+
+  @override
+  void dispose() {
+    _keyword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    setState(() {
+      _busy = true;
+      _status = '搜索中…';
+    });
+    try {
+      final results = await _service.searchAll(_keyword.text);
+      if (!mounted) return;
+      setState(() {
+        _results = results;
+        _status = results.isEmpty ? '三站都没搜到，换个关键词试试' : '共 ${results.length} 条';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _status = '搜索失败：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _download(OnlineSubtitle sub) async {
+    setState(() {
+      _busy = true;
+      _status = '下载 ${sub.site.label} 字幕…';
+    });
+    try {
+      final mountedSub = await _service.download(sub);
+      mountedSubtitle.value = mountedSub;
+      if (mounted) {
+        setState(() => _status = '已挂载：${mountedSub.name}');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importLocal() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: '字幕',
+          extensions: ['srt', 'ass', 'ssa', 'vtt', 'zip'],
+        ),
+      ],
+    );
+    if (file == null) return;
+    setState(() {
+      _busy = true;
+      _status = '导入本地字幕…';
+    });
+    try {
+      final mountedSub = await _service.importLocalFile(file.path);
+      mountedSubtitle.value = mountedSub;
+      if (mounted) setState(() => _status = '已挂载：${mountedSub.name}');
+    } catch (e) {
+      if (mounted) setState(() => _status = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<MountedSubtitle?>(
+      valueListenable: mountedSubtitle,
+      builder: (context, mounted, _) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (mounted != null) ...[
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.subtitles),
+                title: Text(mounted.name, maxLines: 1),
+                subtitle: Text(
+                  '延迟 ${(mounted.delayMs / 1000).toStringAsFixed(1)}s · '
+                  '字号 ${mounted.fontScale.toStringAsFixed(1)}x',
+                ),
+                trailing: Switch(
+                  value: mounted.enabled,
+                  onChanged: (v) =>
+                      mountedSubtitle.value = mounted.copyWith(enabled: v),
+                ),
+              ),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
+                      delayMs: mounted.delayMs - 500,
+                    ),
+                    child: const Text('提前0.5s'),
+                  ),
+                  TextButton(
+                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
+                      delayMs: mounted.delayMs + 500,
+                    ),
+                    child: const Text('延后0.5s'),
+                  ),
+                  TextButton(
+                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
+                      fontScale: (mounted.fontScale - 0.1).clamp(0.6, 2.0),
+                    ),
+                    child: const Text('字号-'),
+                  ),
+                  TextButton(
+                    onPressed: () => mountedSubtitle.value = mounted.copyWith(
+                      fontScale: (mounted.fontScale + 0.1).clamp(0.6, 2.0),
+                    ),
+                    child: const Text('字号+'),
+                  ),
+                  TextButton(
+                    onPressed: () => mountedSubtitle.value = null,
+                    child: const Text('卸载'),
+                  ),
+                ],
+              ),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _keyword,
+                    decoration: const InputDecoration(
+                      hintText: '片名 / 番号',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _search(),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _search,
+                  child: const Text('搜索字幕'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _importLocal,
+                  child: const Text('本地导入'),
+                ),
+              ],
+            ),
+            if (_status.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  _status,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            for (final sub in _results)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Chip(
+                  label: Text(sub.site.label),
+                  visualDensity: VisualDensity.compact,
+                ),
+                title: Text(sub.label, maxLines: 2),
+                subtitle: sub.release.isEmpty
+                    ? null
+                    : Text(sub.release, maxLines: 1),
+                onTap: _busy ? null : () => _download(sub),
+              ),
+          ],
+        );
+      },
     );
   }
 }
