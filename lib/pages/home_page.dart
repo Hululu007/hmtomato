@@ -33,6 +33,7 @@ import '../services/zone_source_gate.dart';
 import '../widgets/home/drama_site_grid.dart';
 import '../widgets/home/reading_site_grid.dart';
 import '../widgets/home/home_film_zone.dart';
+import '../widgets/home/home_imported_works_zone.dart';
 import '../widgets/home/home_moyi_card.dart';
 import '../widgets/home/home_moyi_carousel.dart';
 import '../widgets/home/home_moyi_style.dart';
@@ -1255,6 +1256,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                             // 不跳转到该站点。
                             if (state.tabIndex == 0)
                               HomeShuffleFilmRail(onOpen: _openItem),
+                            // 导入库作品段（2026-12-09 用户令）：演员库
+                            // 导入数据库作品上首页卡片流，排影视区前
+                            // （导入库优先）；18 关/未导入整段不显示。
+                            if (state.tabIndex == 0)
+                              HomeImportedWorksZone(gridWidth: gridWidth),
                             if (state.tabIndex == 0)
                               HomeFilmZone(gridWidth: gridWidth),
                             ...content,
