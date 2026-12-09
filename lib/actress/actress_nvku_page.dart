@@ -1739,15 +1739,27 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       ],
       resolve: (stripItem) async {
         final drama = byId[stripItem.id];
-        if (drama == null || drama.source == 'mounted') return null;
+        if (drama == null) return null;
+        // 挂载作品：播放链接就在库里，首集非磁力直链直接
+        // 卡内静音预览（旧口径整类跳过，挂载卡永远只剩海报）。
+        if (drama.source == 'mounted') {
+          final hit = _mountedById[drama.sourceId];
+          for (final episode in hit?.item.episodes ?? const []) {
+            final url = episode.url.trim();
+            if (url.startsWith('http://') || url.startsWith('https://')) {
+              return FilmStripSource(url);
+            }
+          }
+          return null;
+        }
         try {
           final detail = await widget.repository
               .detail(drama)
-              .timeout(const Duration(seconds: 4));
+              .timeout(const Duration(seconds: 6));
           if (detail.episodes.isEmpty) return null;
           final plan = await widget.repository
               .resolve(detail.drama, detail.episodes.first)
-              .timeout(const Duration(seconds: 4));
+              .timeout(const Duration(seconds: 6));
           return plan.url.isEmpty
               ? null
               : FilmStripSource(plan.url, keyHex: plan.decryptionKey);

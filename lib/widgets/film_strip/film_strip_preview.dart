@@ -15,6 +15,7 @@ class FilmStripItem {
     required this.cover,
     this.badge = '',
     this.coverHeaders = const {},
+    this.subtitle = '',
   });
 
   final String id;
@@ -24,6 +25,9 @@ class FilmStripItem {
   /// 海报左下角分类角标（截图「动画/奇幻」式），空不画。
   final String badge;
   final Map<String, String> coverHeaders;
+
+  /// 标题下副行（如女优卡「约 N 部」），空不画。
+  final String subtitle;
 }
 
 /// 预览取流结果：可直接交给 NativePlayer 的地址。
@@ -113,14 +117,24 @@ class FilmStripPreview extends StatefulWidget {
     required this.resolve,
     required this.onTap,
     this.previewAllowed = true,
+    this.scrollWithoutPreview = false,
+    this.coverBuilder,
   });
 
   final List<FilmStripItem> items;
   final FilmStripResolver resolve;
   final void Function(FilmStripItem item) onTap;
 
-  /// 成人门禁等外部判据：false 时只滚海报不预览。
+  /// 成人门禁等外部判据：false 时不预览（滚动见下）。
   final bool previewAllowed;
+
+  /// 无预览也自动滚动（女优头像卡：静态头像 marquee 滚动，
+  /// 不取流不播视频；预览开关关时同样滚动）。
+  final bool scrollWithoutPreview;
+
+  /// 自定义卡面（如女优头像走多地址兜底入口），null 走默认
+  /// Image.network(cover)。
+  final Widget Function(FilmStripItem item)? coverBuilder;
 
   @override
   State<FilmStripPreview> createState() => _FilmStripPreviewState();
@@ -230,7 +244,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   void _onTick(Duration elapsed) {
     final dt = elapsed - _lastTick;
     _lastTick = elapsed;
-    if (!_enabled ||
+    if ((!_enabled && !widget.scrollWithoutPreview) ||
         _dragging ||
         !_appActive ||
         !_scroll.hasClients ||
@@ -265,6 +279,9 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
     for (final index in _players.keys.toList()) {
       if (!want.contains(index)) _release(index);
     }
+    // 取流失败的卡滚出可见区后清失败标记：下一圈回来再试
+    // 一次（失败跳过不卡死，瞬时超时不永久只剩海报）。
+    _failed.removeWhere((index) => !want.contains(index));
     for (final index in want) {
       if (_players.containsKey(index) ||
           _resolving.contains(index) ||
@@ -358,7 +375,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 176,
+            height: items.any((item) => item.subtitle.isNotEmpty) ? 194 : 176,
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
                 if (n is ScrollStartNotification && n.dragDetails != null) {
@@ -441,7 +458,9 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (item.cover.isNotEmpty)
+                    if (widget.coverBuilder != null)
+                      widget.coverBuilder!(item)
+                    else if (item.cover.isNotEmpty)
                       Image.network(
                         item.cover,
                         headers: item.coverHeaders.isEmpty
@@ -496,6 +515,17 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13),
             ),
+            if (item.subtitle.isNotEmpty)
+              Text(
+                item.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
           ],
         ),
       ),

@@ -39,7 +39,6 @@ import 'actress_adapter_store.dart';
 import 'actress_adapter_player.dart';
 import 'actress_adapter_http.dart';
 import 'actress_nvku_page.dart';
-import 'actress_play.dart';
 import 'actress_roster_sources.dart';
 
 /// 女优库浏览页：人物列表 + 搜索/性别筛选/排序 + 同步横幅。
@@ -196,14 +195,13 @@ class _ActressListPageState extends State<ActressListPage> {
 
   var _persons = <ActressPerson>[];
 
-  /// 胶片带作品（12.70 旧形态，2026-12-09 用户令保持不改）：
-  /// 导入库只读有封面作品卡，(作品, 所属演员) 成对，点卡进
-  /// 演员详情页内播。未导入数据库整条隐藏（_noLibraryDb 时
-  /// 不加载、不占位）。显示哪批视频每小时轮换（同小时稳定、
-  /// 跨小时换一批，杀进程重进按当前小时取样一致）。
-  var _stripWorks = <(ActressWork, ActressPerson)>[];
-  var _stripLoading = false;
-  int? _stripBucket;
+  /// 女优界面轮播头像卡（2026-12-09 用户令）：头像+女优名+
+  /// 作品数，不再摆作品封面（演员库首页作品胶卷不变、照旧
+  /// 自动预览）。每小时轮换一批女优（同小时稳定、跨小时换
+  /// 批），点卡进女优作品网格（演员详情页）。头像卡无视频
+  /// 预览，静态 marquee 滚动。未导入数据库整条隐藏。
+  var _stripPersons = <ActressPerson>[];
+  String? _stripKey;
   var _loading = true;
   var _loadingMore = false;
   var _hasMore = true;
@@ -1472,119 +1470,58 @@ class _ActressListPageState extends State<ActressListPage> {
     NvkuEntryCache.clear();
   }
 
-  /// 胶片带数据（12.70 旧形态作品卡 + 每小时轮换）：从导入库
-  /// 名单前段池里按当前小时取样一批演员，再只读其有封面作品
-  /// （只取分类/标题/封面/播放链接，不写不爬不同步）。同一
-  /// 小时取样稳定，跨小时换一批；加载失败/无作品整条隐藏。
-  void _loadStripWorks() {
-    final bucket = hourlyBucket(DateTime.now());
-    if (_stripLoading || _persons.isEmpty) return;
-    if (_stripBucket == bucket && _stripWorks.isNotEmpty) return;
-    if (_stripBucket == bucket && _stripAttemptedBucket == bucket) return;
-    _stripLoading = true;
-    _stripAttemptedBucket = bucket;
-    unawaited(() async {
-      try {
-        final pool = [
-          for (final person in _persons.take(240))
-            if (person.localId > 0) person,
-        ];
-        final sampled = hourlySample(pool, 24, salt: 'actress-strip');
-        final picked = <(ActressWork, ActressPerson)>[];
-        for (final person in sampled) {
-          if (picked.length >= 8) break;
-          final works = await _db.worksForPerson(
-            person.localId,
-            offset: 0,
-            limit: 12,
-          );
-          final covered = [
-            for (final work in works)
-              if (work.coverUrl.isNotEmpty) work,
-          ];
-          for (final work in hourlySample(
-            covered,
-            2,
-            salt: 'actress-strip:${person.localId}',
-          )) {
-            if (picked.length >= 8) break;
-            picked.add((work, person));
-          }
-        }
-        if (mounted && picked.isNotEmpty) {
-          setState(() {
-            _stripWorks = picked;
-            _stripBucket = bucket;
-          });
-        }
-      } catch (_) {
-        // 胶片带是锦上添花，读失败整条隐藏不报错。
-      } finally {
-        _stripLoading = false;
-      }
-    }());
-  }
-
-  int? _stripAttemptedBucket;
-
+  /// 女优头像轮播（取样纯函数见文件尾
+  /// [actressAvatarStripSample]）：性别筛选行正上方，头像卡
+  /// 静态滚动不取流，点卡进女优作品网格。
   Widget _buildFilmStrip() {
-    // 跨小时自动换一批：build 时发现桶变了就重取（同小时稳定）。
-    if (_stripBucket != null && _stripBucket != hourlyBucket(DateTime.now())) {
-      _stripWorks = [];
-      _stripBucket = null;
+    final bucket = hourlyBucket(DateTime.now());
+    final key = '$bucket:${_persons.length}:${_persons.firstOrNull?.localId}';
+    if (_stripKey != key) {
+      _stripKey = key;
+      _stripPersons = actressAvatarStripSample(_persons);
     }
-    if (_stripWorks.isEmpty) {
-      _loadStripWorks();
-      return const SizedBox.shrink();
-    }
+    if (_stripPersons.length < 4) return const SizedBox.shrink();
     final byId = {
-      for (final (work, person) in _stripWorks)
-        '${work.personId}:${work.codeKey}:${work.titleKey}': (work, person),
+      for (final person in _stripPersons) '${person.localId}': person,
     };
     return FilmStripPreview(
+      // 头像卡静态滚动：不取流、不播视频（预览只在演员库
+      // 首页作品胶卷/影视区作品卡上卡内嵌播）。
+      previewAllowed: false,
+      scrollWithoutPreview: true,
       items: [
-        for (final (work, person) in _stripWorks)
+        for (final person in _stripPersons)
           FilmStripItem(
-            id: '${work.personId}:${work.codeKey}:${work.titleKey}',
-            title: work.displayTitle,
-            cover: work.coverUrl,
-            badge: work.category.isNotEmpty
-                ? work.category
-                : person.displayName,
+            id: '${person.localId}',
+            title: person.displayName,
+            cover: person.avatarUrl,
+            subtitle: '约 ${person.displayWorks} 部',
           ),
       ],
-      resolve: (stripItem) async {
-        final entry = byId[stripItem.id];
-        if (entry == null) return null;
-        final (work, _) = entry;
-        // 预览取流走详情页同一条静默换线链，预算压到预览口径：
-        // 解不出保持海报，不弹错。只读口径不变（探活只读）。
-        final chain = ActressPlayChain(
-          repository: widget.repository,
-          store: widget.store,
-          avId: work.playCode,
-          titleQuery: work.title,
-          resolveTimeout: const Duration(seconds: 4),
-          totalBudget: const Duration(seconds: 8),
-          preferSiteId: work.site.isEmpty ? null : work.site,
+      coverBuilder: (item) {
+        final person = byId[item.id];
+        return ColoredBox(
+          color: AvStyle.softBg,
+          child: ActressAvatarImage(
+            name: person?.displayName ?? item.title,
+            candidates: [item.cover],
+            placeholder: Center(
+              child: Text(
+                item.title.isEmpty ? '?' : item.title.characters.first,
+                style: TextStyle(
+                  color: AvStyle.dim,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         );
-        final candidate = await chain.nextPlayable(
-          profileEpoch: widget.store.profileEpoch,
-        );
-        if (candidate == null || candidate.detail.episodes.isEmpty) {
-          return null;
-        }
-        final plan = await widget.repository.resolve(
-          candidate.detail.drama,
-          candidate.detail.episodes[candidate.episodeIndex],
-        );
-        return plan.url.isEmpty
-            ? null
-            : FilmStripSource(plan.url, keyHex: plan.decryptionKey);
       },
+      resolve: (_) async => null,
       onTap: (stripItem) {
-        final entry = byId[stripItem.id];
-        if (entry != null) _openPerson(entry.$2);
+        final person = byId[stripItem.id];
+        if (person != null) _openPerson(person);
       },
     );
   }
@@ -2792,4 +2729,40 @@ class _ActressSettingsSheetState extends State<_ActressSettingsSheet> {
       ),
     );
   }
+}
+
+/// 女优界面轮播取样（纯函数，可单测）：名单前 240 位里
+/// localId>0、非伪演员（素人等归属桶）、有入库作品的，
+/// 每小时确定性取 8 位（同小时稳定、跨小时换批）。
+List<ActressPerson> actressAvatarStripSample(
+  List<ActressPerson> persons, {
+  DateTime? now,
+}) {
+  final pool = [
+    for (final person in persons.take(240))
+      if (person.localId > 0 &&
+          person.displayWorks > 0 &&
+          !actressPseudoNames.contains(person.displayName))
+        person,
+  ];
+  // 有头像的优先入池；不足 8 位再用无头像的补（头像入口
+  // 按名还有 JavDB/潮流兜底，补位不至于整卡空白）。
+  final withAvatar = [for (final p in pool) if (p.avatarUrl.isNotEmpty) p];
+  final picked = hourlySample(
+    withAvatar,
+    8,
+    now: now,
+    salt: 'actress-avatar-strip',
+  );
+  if (picked.length >= 8) return picked;
+  final rest = [for (final p in pool) if (p.avatarUrl.isEmpty) p];
+  return [
+    ...picked,
+    ...hourlySample(
+      rest,
+      8 - picked.length,
+      now: now,
+      salt: 'actress-avatar-strip-rest',
+    ),
+  ];
 }
