@@ -490,4 +490,49 @@ void main() {
     }
     expect(find.textContaining('选文件失败'), findsOneWidget);
   });
+  test('py 文件夹批量导入：扫描 .py、同名替换、失败跳过报数', () async {
+    expect(
+      selectPyFolderPaths(['/a/b.py', '/a/c.txt', '/a/.hidden.py', '/a/D.PY']),
+      ['/a/D.PY', '/a/b.py'],
+    );
+    final folder = await Directory('${temp.path}/py').create();
+    await File('${folder.path}/folder_site.py').writeAsString(_videoPy);
+    await File('${folder.path}/broken.py').writeAsString('   ');
+    await File('${folder.path}/note.txt').writeAsString('hello');
+    final sub = await Directory('${folder.path}/sub').create();
+    await File('${sub.path}/folder_novel.py').writeAsString(_novelPy);
+
+    final first = await LocalFileImportService.instance.importPyFolder(
+      folder.path,
+    );
+    expect(first.successCount, 2);
+    expect(first.failureCount, 1);
+    expect(first.summaryText, contains('成功 2 个，失败 1 个'));
+    expect(first.summaryText, contains('broken.py'));
+    final registry = SourceRegistry.instance;
+    expect(registry.custom.where((e) => e.name == 'folder_site').length, 1);
+
+    // 同名再导：替换不追加，仍只有一个。
+    final second = await LocalFileImportService.instance.importPyFolder(
+      folder.path,
+    );
+    expect(second.successCount, 2);
+    expect(registry.custom.where((e) => e.name == 'folder_site').length, 1);
+    expect(registry.custom.where((e) => e.name == 'folder_novel').length, 1);
+  });
+
+  test('py 文件夹批量导入：文件夹不存在抛权限签名文案', () async {
+    expect(
+      () => LocalFileImportService.instance.importPyFolder(
+        '${temp.path}/no_such_dir',
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('没有全部文件访问权限'),
+        ),
+      ),
+    );
+  });
 }
