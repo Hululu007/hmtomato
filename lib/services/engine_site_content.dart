@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'drama_playback.dart';
 import 'local_media_proxy.dart';
+import 'parse_fallback.dart';
 import 'player_tracks.dart';
 import 'drama_site_content.dart';
 import 'drama_sites.dart';
@@ -311,6 +312,27 @@ DramaPlaySource parseTvboxPlay(Map<String, dynamic> json) {
   );
 }
 
+/// parseTvboxPlay + 解析兜底：parse=1/空址且有原播放页地址时，
+/// 按用户自加解析源轮换嗅探直链；无源/全失败回原错误。
+Future<DramaPlaySource> parseTvboxPlayWithFallback(
+  Map<String, dynamic> json, {
+  String pageUrl = '',
+}) async {
+  try {
+    return parseTvboxPlay(json);
+  } on StateError {
+    final candidate = pageUrl.startsWith('http')
+        ? pageUrl
+        : _text(json['url']).startsWith('http')
+            ? _text(json['url'])
+            : '';
+    if (candidate.isEmpty) rethrow;
+    final url = await ParseFallbackStore.instance.resolve(candidate);
+    if (url.isEmpty) rethrow;
+    return DramaPlaySource(url: url);
+  }
+}
+
 class PySiteContentClient extends DramaSiteContentClient
     implements LocalProxyCapable {
   PySiteContentClient(this.pyPath, {this.ext = ''});
@@ -355,12 +377,13 @@ class PySiteContentClient extends DramaSiteContentClient
     if (parts.length < 2) {
       throw StateError('选集缺少播放线路信息');
     }
+    final playId = parts.sublist(1).join('\u0001');
     final json = await _call({
       'action': 'resolve',
       'flag': parts[0],
-      'playId': parts.sublist(1).join('\u0001'),
+      'playId': playId,
     });
-    return parseTvboxPlay(json);
+    return parseTvboxPlayWithFallback(json, pageUrl: playId);
   }
 
   @override
@@ -628,7 +651,7 @@ class JsSiteContentClient extends DramaSiteContentClient
       flag: parts[0],
       playId: playId,
     );
-    return parseTvboxPlay(json);
+    return parseTvboxPlayWithFallback(json, pageUrl: playId);
   }
 
   @override
@@ -712,12 +735,13 @@ class JarSiteContentClient extends DramaSiteContentClient
     if (parts.length < 2) {
       throw StateError('选集缺少播放线路信息');
     }
+    final playId = parts.sublist(1).join('\u0001');
     final json = await JarBridge.callJson(spec, 'playerContent', {
       'flag': parts[0],
-      'id': parts.sublist(1).join('\u0001'),
+      'id': playId,
       'vipFlags': <String>[],
     });
-    return parseTvboxPlay(json);
+    return parseTvboxPlayWithFallback(json, pageUrl: playId);
   }
 
   @override
