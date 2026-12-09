@@ -617,6 +617,14 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 ],
               ),
             )
+          else if (index != null && index.releases.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                '暂无可换核心，当前用的是内置核心',
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
+            )
           else if (index != null)
             for (final release in index.releases)
               _coreRow(release, target, state),

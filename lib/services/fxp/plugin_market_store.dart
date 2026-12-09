@@ -48,6 +48,12 @@ const List<String> kPluginMarketProxies = <String>[
   'https://gh-proxy.playdreamer.cn/',
 ];
 
+/// 索引镜像候选：直连 raw → jsDelivr CDN → 加速前缀，失败自动换源。
+const List<String> kPluginMarketIndexMirrors = <String>[
+  kPluginMarketIndexUrl,
+  'https://cdn.jsdelivr.net/gh/hoyittvggfh45/fanren-apk-plugins@main/index.json',
+];
+
 /// FXPK 条目的载荷形态（pluginId 结构段）：一站一包口径
 /// `com.fanren.plugin.<形态>.<canon>`，形态段就是包内站行 kind
 /// 的条目级投影（py/jar/live/module/hiker/idj/data…）。结构
@@ -376,6 +382,8 @@ class PluginMarketStore {
           _indexName = parsed.name;
           return _entries;
         }
+        // 坏缓存自清：解析不了就删，下次走网络重拉，不反复撞坏数据。
+        await prefs.remove(_cacheKey);
       }
       return _entries;
     } finally {
@@ -407,7 +415,7 @@ class PluginMarketStore {
 
   Future<String?> _fetchIndexText() async {
     for (final url in <String>[
-      kPluginMarketIndexUrl,
+      ...kPluginMarketIndexMirrors,
       for (final proxy in kPluginMarketProxies) '$proxy$kPluginMarketIndexUrl',
     ]) {
       try {
