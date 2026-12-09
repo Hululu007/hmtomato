@@ -222,8 +222,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           if (SourceRegistry.instance.customById(_dramaSiteId) == null) {
             return const [];
           }
-          final client =
-              await SourceRegistry.instance.clientFor(_dramaSiteId);
+          final client = await SourceRegistry.instance.clientFor(_dramaSiteId);
           if (client == null) return const [];
           final categories = await client.categories();
           for (final category in categories) {
@@ -475,8 +474,8 @@ class _HomePageState extends ConsumerState<HomePage> {
       xp,
     );
     // 装载失败原因直接上弹窗空态（同影视口径）。
-    final loadFailureHint =
-        await SiteLibraryService.instance.bundledLoadFailureHintZh();
+    final loadFailureHint = await SiteLibraryService.instance
+        .bundledLoadFailureHintZh();
     if (!mounted) return;
     SiteGridEntry? landing;
     for (final id in landOnSiteIds) {
@@ -501,8 +500,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           landing?.zone ??
           entries
               .where(
-                (entry) =>
-                    entry.id == (currentId ?? readingZoneMergedSiteId),
+                (entry) => entry.id == (currentId ?? readingZoneMergedSiteId),
               )
               .firstOrNull
               ?.zone ??
@@ -646,10 +644,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   child: CircularProgressIndicator(strokeWidth: 2.4),
                 ),
                 const SizedBox(width: 16),
-                const Text(
-                  '正在装载站点库…',
-                  style: TextStyle(color: Color(0xFF1B1B18)),
-                ),
+                Text('正在装载站点库…', style: TextStyle(color: XpPalette.ink)),
               ],
             ),
           ),
@@ -657,9 +652,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       ),
     ).then((_) => closed = true);
     try {
-      await library
-          .ensureLoadedForRead()
-          .timeout(const Duration(seconds: 120));
+      await library.ensureLoadedForRead().timeout(const Duration(seconds: 120));
     } catch (_) {
       // 超时/失败都不挡后续（弹窗会带装载失败原因出来）。
     } finally {
@@ -702,20 +695,15 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
     // 装载失败原因直接上弹窗空态（同批修法）：真空时用户截
     // 图即可定案，不再无声全 0。
-    final loadFailureHint =
-        await SiteLibraryService.instance.bundledLoadFailureHintZh();
+    final loadFailureHint = await SiteLibraryService.instance
+        .bundledLoadFailureHintZh();
     if (!mounted) return;
     // 海阔站并入插件区（与 idj 插件站共用一个区），口径同影视页。
-    final entriesWithHiker = [
-      ...entries,
-      ...await hikerPluginZoneEntries(),
-    ];
+    final entriesWithHiker = [...entries, ...await hikerPluginZoneEntries()];
     if (!mounted) return;
     SiteGridEntry? landing;
     for (final id in landOnSiteIds) {
-      landing = entriesWithHiker
-          .where((entry) => entry.id == id)
-          .firstOrNull;
+      landing = entriesWithHiker.where((entry) => entry.id == id).firstOrNull;
       if (landing != null) break;
     }
     // 源分区定版（2026-12-01）：可切换的影视站为 0、或只有当前
@@ -733,10 +721,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       builtinEmptyHint: loadFailureHint,
       initialZone:
           landing?.zone ??
-          entries
-              .where((entry) => entry.id == _filmSiteId)
-              .firstOrNull
-              ?.zone ??
+          entries.where((entry) => entry.id == _filmSiteId).firstOrNull?.zone ??
           SiteGridZone.builtin,
       focusSiteId: landing?.id,
       enablePluginZone: true,
@@ -780,15 +765,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   Future<void> _fallBackFilmSiteIfHidden() async {
     final xp = CultivationService.instance.snapshot.totalXp;
     final entries = videoZoneSiteEntries(SourceRegistry.instance.custom, xp);
-    final resolved = resolveCurrentSiteId(
-      _filmSiteId,
-      [
-        for (final entry in entries) entry.id,
-        // 海阔壳内站不在登记表里：不补这份名单，当前站是海阔站
-        // 时会被误判隐藏而换掉（二期）。
-        ...await hikerShellSiteIds(),
-      ],
-    );
+    final resolved = resolveCurrentSiteId(_filmSiteId, [
+      for (final entry in entries) entry.id,
+      // 海阔壳内站不在登记表里：不补这份名单，当前站是海阔站
+      // 时会被误判隐藏而换掉（二期）。
+      ...await hikerShellSiteIds(),
+    ]);
     if (resolved == _filmSiteId) return;
     try {
       final preferences = await SharedPreferences.getInstance();
@@ -1188,9 +1170,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                               // 单源态画当前源的分类条，合并态画合并
                               // 分类条（点一项进混排目录页）。
                               _novelSiteId != null
-                                  ? _readingSiteCategoryStrip(
-                                      ReadingZone.novel,
-                                    )
+                                  ? _readingSiteCategoryStrip(ReadingZone.novel)
                                   : _novelCategoryStrip(),
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
@@ -1330,12 +1310,15 @@ class _HomePageState extends ConsumerState<HomePage> {
           onSiteTap: switch (homeAvatarSiteActionForTabLabel(label)) {
             HomeAvatarSiteAction.film => _openFilmSiteList,
             HomeAvatarSiteAction.drama => _openSiteList,
-            HomeAvatarSiteAction.novel =>
-              () => _openReadingSiteList(ReadingZone.novel),
-            HomeAvatarSiteAction.audio =>
-              () => _openReadingSiteList(ReadingZone.audio),
-            HomeAvatarSiteAction.comic =>
-              () => _openReadingSiteList(ReadingZone.comic),
+            HomeAvatarSiteAction.novel => () => _openReadingSiteList(
+              ReadingZone.novel,
+            ),
+            HomeAvatarSiteAction.audio => () => _openReadingSiteList(
+              ReadingZone.audio,
+            ),
+            HomeAvatarSiteAction.comic => () => _openReadingSiteList(
+              ReadingZone.comic,
+            ),
             HomeAvatarSiteAction.none => null,
           },
         ),
@@ -1348,9 +1331,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 长按删/藏（导入站真删、内置站隐藏），删/藏了当前站就回落到首站。
   /// [landOnSiteIds] 是刚导入的新站 id（导入流重开时传）：表里
   /// 第一个命中的新站决定打开的区与滚动定位；平时不传。
-  Future<void> _openSiteList({
-    List<String> landOnSiteIds = const [],
-  }) async {
+  Future<void> _openSiteList({List<String> landOnSiteIds = const []}) async {
     // 同影视弹窗：先装载就绪＋对账，再算短剧站表。
     // 装载最多等 3 秒（2026-11-30 站点打不开）：包内站点库要解析
     // 45MB 转储再落 588 份代码，真机首启几十秒；干等会让「站源」
@@ -1429,10 +1410,9 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 时回落到可见表首站并持久化；还在表里就不动。
   Future<void> _fallBackDramaSiteIfHidden() async {
     final fresh = _shortDramaPickerSites();
-    final resolved = resolveCurrentSiteId(
-      _dramaSiteId,
-      [for (final site in fresh) site.id],
-    );
+    final resolved = resolveCurrentSiteId(_dramaSiteId, [
+      for (final site in fresh) site.id,
+    ]);
     if (resolved == null || resolved == _dramaSiteId) return;
     await DramaSitePreferences.save(resolved);
     if (!mounted) return;
@@ -1583,12 +1563,14 @@ class _HomePageState extends ConsumerState<HomePage> {
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      border: Border.all(color: moyiBodyOnDark.withValues(alpha: 0.35)),
+                      border: Border.all(
+                        color: moyiBodyOnDark.withValues(alpha: 0.35),
+                      ),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       '全部分类 ${categories.length}',
-                      style: const TextStyle(fontSize: 12, color: moyiBodyOnDark),
+                      style: TextStyle(fontSize: 12, color: moyiBodyOnDark),
                     ),
                   ),
                 ),
@@ -1642,7 +1624,10 @@ class _HomePageState extends ConsumerState<HomePage> {
         final media = MediaQuery.of(dialogContext);
         return Dialog(
           backgroundColor: Theme.of(dialogContext).colorScheme.surface,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 36,
+          ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
@@ -1766,10 +1751,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     ),
                     child: Text(
                       category.name,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: moyiBodyOnDark,
-                      ),
+                      style: TextStyle(fontSize: 12, color: moyiBodyOnDark),
                     ),
                   ),
                 ),
@@ -1919,10 +1901,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         state.tabIndex < homeCategories.length &&
         homeCategories[state.tabIndex].label == panHomeCategoryLabel) {
       return const [
-        SliverFillRemaining(
-          hasScrollBody: true,
-          child: CloudMultimediaBody(),
-        ),
+        SliverFillRemaining(hasScrollBody: true, child: CloudMultimediaBody()),
       ];
     }
     // 小说 / 听书 / 漫画单源态：本区选了具体源时不画书城流，改画

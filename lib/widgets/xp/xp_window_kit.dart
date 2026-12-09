@@ -165,24 +165,23 @@ class XpSurfaceScope extends StatelessWidget {
   Widget build(BuildContext context) {
     final base = Theme.of(context);
     final bg = activeBackgroundPalette();
-    final main = bg?.ink ??
-        (darkSurface ? XpPalette.inkOnDark : XpPalette.ink);
-    final secondary = bg?.muted ??
-        (darkSurface
-            ? XpPalette.inkSecondaryOnDark
-            : XpPalette.inkSecondary);
-    final scheme = ColorScheme.fromSeed(
-      seedColor: XpPalette.frameBlue,
-      brightness: bg != null
-          ? (bg.dark ? Brightness.dark : Brightness.light)
-          : (darkSurface ? Brightness.dark : Brightness.light),
-    ).copyWith(
-      onSurface: main,
-      onSurfaceVariant: secondary,
-      surface: bg?.dialog,
-      primary: bg?.accent,
-      onPrimary: bg?.onAccent,
-    );
+    final main = bg?.ink ?? (darkSurface ? XpPalette.inkOnDark : XpPalette.ink);
+    final secondary =
+        bg?.muted ??
+        (darkSurface ? XpPalette.inkSecondaryOnDark : XpPalette.inkSecondary);
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: XpPalette.frameBlue,
+          brightness: bg != null
+              ? (bg.dark ? Brightness.dark : Brightness.light)
+              : (darkSurface ? Brightness.dark : Brightness.light),
+        ).copyWith(
+          onSurface: main,
+          onSurfaceVariant: secondary,
+          surface: bg?.dialog,
+          primary: bg?.accent,
+          onPrimary: bg?.onAccent,
+        );
     final themed = base.copyWith(
       colorScheme: scheme,
       textTheme: base.textTheme.apply(bodyColor: main, displayColor: main),
@@ -462,10 +461,21 @@ class XpSilverButton extends StatelessWidget {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
+            // 九档主题时按钮走色板 surfaceHigh→surface，不再白底；
+            // 默认档保留 XP 银白渐变。
+            gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFFFCFCF9), Color(0xFFF1EEE3), Color(0xFFDFDACB)],
+              colors: activeBackgroundPalette() == null
+                  ? const [
+                      Color(0xFFFCFCF9),
+                      Color(0xFFF1EEE3),
+                      Color(0xFFDFDACB),
+                    ]
+                  : [
+                      activeBackgroundPalette()!.surfaceHigh,
+                      activeBackgroundPalette()!.surface,
+                    ],
             ),
             borderRadius: BorderRadius.circular(3),
             border: Border.all(color: XpPalette.buttonBorder),
@@ -477,7 +487,7 @@ class XpSilverButton extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: enabled ? Colors.black : const Color(0xFF6B6B6B),
+              color: enabled ? XpPalette.ink : XpPalette.inkSecondary,
               fontSize: fontSize,
             ),
           ),

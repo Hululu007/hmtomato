@@ -188,28 +188,25 @@ class _PlayerSplitPanelState extends State<PlayerSplitPanel> {
         ? const BorderRadius.horizontal(left: Radius.circular(14))
         : const BorderRadius.vertical(top: Radius.circular(14));
     return Theme(
-      data: ThemeData(
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      data: ThemeData(brightness: Brightness.dark, useMaterial3: true),
       child: Material(
         key: const ValueKey('player-split-panel'),
         color: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
-          side: const BorderSide(color: moyiDarkCardBorder, width: .8),
+          side: BorderSide(color: moyiDarkCardBorder, width: .8),
         ),
         clipBehavior: Clip.antiAlias,
         child: MoyiPageBackground(
           child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Tab 行是面板唯一的固定层；剧信息与选集都跟着「简介」页
-            // 滚动，评论页只剩 Tab 行，垂直空间比原来多出一整个头部。
-            _tabs(palette),
-            Divider(height: 1, color: moyiDarkCardBorder),
-            Expanded(child: _body(palette, sideBySide, largeText)),
-          ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Tab 行是面板唯一的固定层；剧信息与选集都跟着「简介」页
+              // 滚动，评论页只剩 Tab 行，垂直空间比原来多出一整个头部。
+              _tabs(palette),
+              Divider(height: 1, color: moyiDarkCardBorder),
+              Expanded(child: _body(palette, sideBySide, largeText)),
+            ],
           ),
         ),
       ),
@@ -288,7 +285,10 @@ class _PlayerSplitPanelState extends State<PlayerSplitPanel> {
                         meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, color: moyiMutedOnDark),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: moyiMutedOnDark,
+                        ),
                       ),
                     ],
                     if (widget.synopsis.isNotEmpty) ...[
@@ -374,11 +374,7 @@ class _PlayerSplitPanelState extends State<PlayerSplitPanel> {
           color: moyiDarkCardFill,
           borderRadius: BorderRadius.circular(6),
         ),
-        child: Icon(
-          LucideIcons.clapperboard,
-          size: 22,
-          color: moyiMutedOnDark,
-        ),
+        child: Icon(LucideIcons.clapperboard, size: 22, color: moyiMutedOnDark),
       );
 
   Widget _action(String label, VoidCallback? onPressed, HomePalette palette) =>

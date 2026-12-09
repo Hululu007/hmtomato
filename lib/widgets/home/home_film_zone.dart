@@ -243,7 +243,7 @@ class _HomeFilmZoneState extends State<HomeFilmZone> {
           ),
         ),
         if (pool.isEmpty)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(

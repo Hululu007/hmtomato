@@ -45,7 +45,7 @@ class LiveStatusPanel extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: moyiBodyOnDark),
+              style: TextStyle(color: moyiBodyOnDark),
             ),
           ],
           if (onRetry != null) ...[

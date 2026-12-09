@@ -338,11 +338,7 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
       width: width,
       height: height,
       color: moyiDarkCardFill,
-      child: const Icon(
-        Icons.menu_book_outlined,
-        size: 28,
-        color: moyiMutedOnDark,
-      ),
+      child: Icon(Icons.menu_book_outlined, size: 28, color: moyiMutedOnDark),
     );
     if (book.coverUrl.isEmpty) return fallback;
     return ClipRRect(

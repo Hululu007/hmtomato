@@ -58,11 +58,7 @@ class ActressTypeFolderGrid extends StatelessWidget {
 /// 文件夹回落图标：没封面、或封面加载失败时都显示它（原来那
 /// 个通用黄色文件夹图标，只在没封面时出现）。
 const _folderIcon = Center(
-  child: Icon(
-    Icons.folder_rounded,
-    size: 52,
-    color: Color(0xFFFFC93C),
-  ),
+  child: Icon(Icons.folder_rounded, size: 52, color: Color(0xFFFFC93C)),
 );
 
 class _FolderCard extends StatelessWidget {
@@ -124,7 +120,7 @@ class _FolderCard extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Neon.text,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -138,7 +134,7 @@ class _FolderCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Neon.text,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -187,10 +183,7 @@ class ActressFolderVideoCard extends StatelessWidget {
                     ? Center(
                         child: Text(
                           entry.code.isEmpty ? 'NV' : entry.code,
-                          style: const TextStyle(
-                            color: Neon.textDim,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Neon.textDim, fontSize: 12),
                         ),
                       )
                     : Image.network(
@@ -206,11 +199,7 @@ class ActressFolderVideoCard extends StatelessWidget {
             entry.displayTitle,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Neon.text,
-              fontSize: 12,
-              height: 1.3,
-            ),
+            style: TextStyle(color: Neon.text, fontSize: 12, height: 1.3),
           ),
         ],
       ),

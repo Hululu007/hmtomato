@@ -148,8 +148,7 @@ class SettingsPage extends StatelessWidget {
             subtitle: '线路与协议参数自动同步状态，可手动同步',
             onTap: (context, _) => Navigator.push(
               context,
-              MaterialPageRoute(
-                  builder: (_) => const HongguoRouteStatusPage()),
+              MaterialPageRoute(builder: (_) => const HongguoRouteStatusPage()),
             ),
           ),
         ],
@@ -509,7 +508,6 @@ class SettingsPage extends StatelessWidget {
     onTap: (context, setState) => _showSkinDialog(context),
   );
 
-
   Future<void> _showSkinDialog(BuildContext context) async {
     final selected = await showDialog<AppSkin>(
       context: context,
@@ -554,7 +552,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                     subtitle: Text(
                       appSkinDescription(skin),
-                      style: const TextStyle(color: moyiMutedOnDark),
+                      style: TextStyle(color: moyiMutedOnDark),
                     ),
                   ),
               ],
@@ -652,7 +650,7 @@ class SettingsPage extends StatelessWidget {
                       style: const TextStyle(color: Colors.white),
                     ),
                     subtitle: choice == _AppearanceChoice.eink
-                        ? const Text(
+                        ? Text(
                             '纯黑白、无毛玻璃、无过渡动画，适合墨水屏设备',
                             style: TextStyle(color: moyiMutedOnDark),
                           )
@@ -715,9 +713,8 @@ class SettingsPage extends StatelessWidget {
       builder: (context, value, _) => SettingsSwitch(
         value: value,
         semanticLabel: '选集剧照',
-        onChanged: (v) => unawaited(
-          EpisodeStillPreferences.instance.setShowStills(v),
-        ),
+        onChanged: (v) =>
+            unawaited(EpisodeStillPreferences.instance.setShowStills(v)),
       ),
     ),
     onTap: (context, setState) => unawaited(
@@ -1123,7 +1120,7 @@ class SettingsPage extends StatelessWidget {
                       AudioRateEngine.platform => '系统混音器变速，不依赖本应用的 native 库',
                       AudioRateEngine.builtIn =>
                         'Media3 内建 Sonic，最稳（默认，1.0.121 的行为）',
-                    }, style: const TextStyle(color: moyiMutedOnDark)),
+                    }, style: TextStyle(color: moyiMutedOnDark)),
                   ),
               ],
             ),

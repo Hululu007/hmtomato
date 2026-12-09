@@ -402,7 +402,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
       return const SliverToBoxAdapter(child: HomeFeedLoading());
     }
     if (_gateBlocked) {
-      return const SliverToBoxAdapter(
+      return SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Column(
@@ -518,7 +518,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
   List<Widget> _tailSlivers() {
     return [
       if (_loadingMore)
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.all(16),
             child: Row(
@@ -557,7 +557,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
           ),
         )
       else
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Center(
@@ -754,7 +754,7 @@ class _MixedBannerCard extends StatelessWidget {
                           item.remark,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: moyiMutedOnDark,
                             fontSize: 11,
                           ),
@@ -822,7 +822,7 @@ class _MixedRowCard extends StatelessWidget {
                         item.remark,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: moyiMutedOnDark,
                           fontSize: 12,
                           height: 1.3,
@@ -881,7 +881,7 @@ class _MixedTextRow extends StatelessWidget {
                   item.remark,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
+                  style: TextStyle(color: moyiMutedOnDark, fontSize: 11),
                 ),
               ),
           ],

@@ -61,21 +61,18 @@ class _ChannelTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = channels[index];
     return ListTile(
-      title: Text(channel.title, style: const TextStyle(color: moyiBodyOnDark)),
+      title: Text(channel.title, style: TextStyle(color: moyiBodyOnDark)),
       subtitle: channel.subtitle.isEmpty
           ? (channel.group.isEmpty
                 ? null
-                : Text(
-                    channel.group,
-                    style: const TextStyle(color: moyiMutedOnDark),
-                  ))
+                : Text(channel.group, style: TextStyle(color: moyiMutedOnDark)))
           : Text(
               channel.group.isEmpty
                   ? channel.subtitle
                   : '${channel.group} · ${channel.subtitle}',
-              style: const TextStyle(color: moyiMutedOnDark),
+              style: TextStyle(color: moyiMutedOnDark),
             ),
-      trailing: const Icon(Icons.play_arrow, color: moyiMutedOnDark),
+      trailing: Icon(Icons.play_arrow, color: moyiMutedOnDark),
       onTap: () => openLiveChannel(
         context,
         channels: channels,
@@ -113,13 +110,13 @@ class _ListChannelsPage extends StatelessWidget {
               return Center(
                 child: Text(
                   '频道表加载失败：${snapshot.error}',
-                  style: const TextStyle(color: moyiBodyOnDark),
+                  style: TextStyle(color: moyiBodyOnDark),
                 ),
               );
             }
             final channels = snapshot.data ?? const [];
             if (channels.isEmpty) {
-              return const Center(
+              return Center(
                 child: Text('暂无频道', style: TextStyle(color: moyiBodyOnDark)),
               );
             }
@@ -167,13 +164,13 @@ class _PingtaiPlatformsPage extends StatelessWidget {
               return Center(
                 child: Text(
                   '分类加载失败：${snapshot.error}',
-                  style: const TextStyle(color: moyiBodyOnDark),
+                  style: TextStyle(color: moyiBodyOnDark),
                 ),
               );
             }
             final platforms = snapshot.data ?? const [];
             if (platforms.isEmpty) {
-              return const Center(
+              return Center(
                 child: Text('暂无分类', style: TextStyle(color: moyiBodyOnDark)),
               );
             }
@@ -183,18 +180,15 @@ class _PingtaiPlatformsPage extends StatelessWidget {
                   ListTile(
                     title: Text(
                       platform.name,
-                      style: const TextStyle(color: moyiBodyOnDark),
+                      style: TextStyle(color: moyiBodyOnDark),
                     ),
                     subtitle: platform.count > 0
                         ? Text(
                             '${platform.count} 个频道',
-                            style: const TextStyle(color: moyiMutedOnDark),
+                            style: TextStyle(color: moyiMutedOnDark),
                           )
                         : null,
-                    trailing: const Icon(
-                      Icons.chevron_right,
-                      color: moyiMutedOnDark,
-                    ),
+                    trailing: Icon(Icons.chevron_right, color: moyiMutedOnDark),
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
@@ -244,13 +238,13 @@ class _PingtaiChannelsPage extends StatelessWidget {
               return Center(
                 child: Text(
                   '频道加载失败：${snapshot.error}',
-                  style: const TextStyle(color: moyiBodyOnDark),
+                  style: TextStyle(color: moyiBodyOnDark),
                 ),
               );
             }
             final channels = snapshot.data ?? const [];
             if (channels.isEmpty) {
-              return const Center(
+              return Center(
                 child: Text(
                   '该分类暂时没有频道',
                   style: TextStyle(color: moyiBodyOnDark),

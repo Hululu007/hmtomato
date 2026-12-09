@@ -105,8 +105,7 @@ bool filmIsStrictVideosSchema(GenericDbSchema schema) {
   final works = schema.worksTable;
   if (works == null || works.table != 'videos') return false;
   final tables = {for (final t in schema.tables) t.table};
-  return tables.contains('video_actress') &&
-      tables.contains('video_category');
+  return tables.contains('video_actress') && tables.contains('video_category');
 }
 
 /// 影视库统一条目：严格路径 SQL 行与通用路径 [GenericDbWork] 都
@@ -208,9 +207,7 @@ class FilmLibraryStateStore {
   void _writeDoc(Map<String, dynamic> doc) {
     try {
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(
-        const JsonEncoder.withIndent('  ').convert(doc),
-      );
+      file.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(doc));
     } catch (_) {
       // 状态存不下来不崩：本次仍用内存里的值。
     }
@@ -286,9 +283,7 @@ class FilmLibraryStateStore {
         for (final item in raw)
           if (item is Map<String, dynamic>) item,
     ];
-    marks.removeWhere(
-      (m) => m['site'] == site && m['code'] == code,
-    );
+    marks.removeWhere((m) => m['site'] == site && m['code'] == code);
     marks.insert(0, {
       'site': site,
       'code': code,
@@ -319,15 +314,9 @@ class FilmLibraryStateStore {
     return raw is Map<String, dynamic> ? raw : null;
   }
 
-  void saveLastRepair(
-    String fingerprint,
-    Map<String, dynamic> summary,
-  ) {
+  void saveLastRepair(String fingerprint, Map<String, dynamic> summary) {
     final entry = _entry(fingerprint);
-    entry['lastRepair'] = {
-      ...summary,
-      'at': DateTime.now().toIso8601String(),
-    };
+    entry['lastRepair'] = {...summary, 'at': DateTime.now().toIso8601String()};
     _saveEntry(fingerprint, entry);
   }
 
@@ -344,10 +333,7 @@ class FilmLibraryStateStore {
     Map<String, dynamic> checkpoint,
   ) {
     final entry = _entry(fingerprint);
-    entry['append'] = {
-      ...checkpoint,
-      'at': DateTime.now().toIso8601String(),
-    };
+    entry['append'] = {...checkpoint, 'at': DateTime.now().toIso8601String()};
     _saveEntry(fingerprint, entry);
   }
 }
@@ -473,7 +459,7 @@ class FilmLibraryOpenResult {
 
 /// 影视库服务：打开绑定库、列表/筛选/计数、域名比对替换、现爬追加。
 /// 同时是兜底提供方（implements FilmDbFallbackProvider）：详情页/
- /// 播放兜底先查本库。
+/// 播放兜底先查本库。
 class FilmLibraryService implements FilmDbFallbackProvider {
   FilmLibraryService({required this.database, this.autoReplaceDomain = false});
 
@@ -507,8 +493,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
   /// 严格结构（女优库 videos 表）时为 true；瘦身库同级（其
   /// 查询分支在本文件内按 [_isSlim] 分流）。
   bool get isStrict =>
-      _schema != null &&
-      (filmIsStrictVideosSchema(_schema!) || _isSlim);
+      _schema != null && (filmIsStrictVideosSchema(_schema!) || _isSlim);
 
   GenericDbSchema? get schema => _schema;
 
@@ -566,7 +551,11 @@ class FilmLibraryService implements FilmDbFallbackProvider {
         error: '库文件不存在或为空：$dbPath',
       );
     }
-    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    final db = await openDatabase(
+      dbPath,
+      readOnly: true,
+      singleInstance: false,
+    );
     // 2026-11-25 读库提速第二阶段：只读连接也设三条安全 PRAGMA
     // （与 SqfliteActressDatabase._openDbAt 同款，不改持久化；
     // 红线两条不在其中）。下面 open() 里的 countFilms() 与之后
@@ -579,9 +568,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
     // 表、严格结构判定不认，靠标记/结构探针单独识别，按严
     // 格级接待、各查询走瘦身分支。
     _isSlim = await detectSlimLibraryDb(db);
-    final stateFile = File(
-      path.join(path.dirname(dbPath), '影视库状态.json'),
-    );
+    final stateFile = File(path.join(path.dirname(dbPath), '影视库状态.json'));
     final state = FilmLibraryStateStore(file: stateFile);
     _state = state;
     final strict = filmIsStrictVideosSchema(schema) || _isSlim;
@@ -623,15 +610,13 @@ class FilmLibraryService implements FilmDbFallbackProvider {
     // 瘦身库跳过补登记：分类直接读 videos.category 行内列，
     // 不靠磁力登记；且不在瘦身库文件里另建登记表。
     if (!_isSlim) {
-      unawaited(
-        () async {
-          final meta = await loadActressDbImportMeta();
-          await backfillMagnetAutoRegistration(
-            dbPath,
-            sourceName: meta?.sourceName ?? '',
-          );
-        }(),
-      );
+      unawaited(() async {
+        final meta = await loadActressDbImportMeta();
+        await backfillMagnetAutoRegistration(
+          dbPath,
+          sourceName: meta?.sourceName ?? '',
+        );
+      }());
     }
     return FilmLibraryOpenResult(
       dbPath: dbPath,
@@ -694,20 +679,14 @@ class FilmLibraryService implements FilmDbFallbackProvider {
   /// 批量替换播放地址域名：只换域名部分，路径与 hash 不动。
   /// 严格结构换 videos 三列 + actresses 头像 + index_categories 封面；
   /// 通用结构换映射里的播放地址列与封面列。返回每列改的行数。
-  Future<Map<String, int>> replaceDomain(
-    String oldHost,
-    String newHost,
-  ) async {
+  Future<Map<String, int>> replaceDomain(String oldHost, String newHost) async {
     if (oldHost.isEmpty ||
         newHost.isEmpty ||
         oldHost == newHost ||
         _dbPath == null) {
       return {};
     }
-    final writer = await openDatabase(
-      _dbPath!,
-      singleInstance: false,
-    );
+    final writer = await openDatabase(_dbPath!, singleInstance: false);
     try {
       final out = <String, int>{};
       if (isStrict) {
@@ -787,10 +766,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       );
       return [
         for (final row in rows)
-          (
-            row['main_category'].toString(),
-            (row['c'] as num).toInt(),
-          ),
+          (row['main_category'].toString(), (row['c'] as num).toInt()),
       ];
     }
     if (isStrict) {
@@ -801,10 +777,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
       );
       final result = <(String, int)>[
         for (final row in rows)
-          (
-            row['main_category'].toString(),
-            (row['c'] as num).toInt(),
-          ),
+          (row['main_category'].toString(), (row['c'] as num).toInt()),
       ];
       // 磁力分类库的分类跟着来源登记走（2026-11-27 动态
       // 分类）：导入了才出现、删库就消失；与主分类同名时
@@ -836,10 +809,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
                 'WHERE ml.category = ?)',
                 [name, name],
               );
-              result[index] = (
-                name,
-                (unionRows.first['c'] as num).toInt(),
-              );
+              result[index] = (name, (unionRows.first['c'] as num).toInt());
             }
           }
         } catch (_) {
@@ -1143,9 +1113,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
     if (_isSlim) {
       // 与瘦身谓词配对：两种形态都只有一个占位符。
       args.add(
-        (category == '有码' || category == '无码')
-            ? '%$category%'
-            : category,
+        (category == '有码' || category == '无码') ? '%$category%' : category,
       );
       return;
     }
@@ -1430,8 +1398,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
         videoTag,
         genericTagKey,
       ].join('|');
-      final cachedCount =
-          NvkuEntryCache.count(stamp, 'countFilms', filterKey);
+      final cachedCount = NvkuEntryCache.count(stamp, 'countFilms', filterKey);
       if (cachedCount != null) return cachedCount;
       final rows = await db.rawQuery(
         'SELECT COUNT(DISTINCT v.vod_id) AS c FROM videos v '
@@ -1449,7 +1416,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
   /// 内置片库原来只读 documents/actress_json/ 里的 whos.json /
   /// mjv011.json，v58 删了包内 whos.json、用户又定 App 里不内置
   /// 任何 JSON，没那两个文件就确定性播不了；改成优先读本地数据库
-/// （.sql 导入落成的内部工作库，地址封面都有），没库才读 JSON。
+  /// （.sql 导入落成的内部工作库，地址封面都有），没库才读 JSON。
   /// 只读严格结构库；打不开/非严格结构回空，不抛错。
   /// 排序是最新在前（vod_pubdate 倒序，不是 listFilms 的 vod_id
   /// 字典序）；brand 按番号前缀筛（`rki-%`，走 vod_id 主键前缀）；
@@ -1662,8 +1629,11 @@ class FilmLibraryService implements FilmDbFallbackProvider {
         cleanBrands.join(','),
         rankedOnly ? 'rank' : '',
       ].join('|');
-      final cachedCount =
-          NvkuEntryCache.count(stamp, 'countLibraryFilms', filterKey);
+      final cachedCount = NvkuEntryCache.count(
+        stamp,
+        'countLibraryFilms',
+        filterKey,
+      );
       if (cachedCount != null) return cachedCount;
       final rows = await db.rawQuery(
         'SELECT COUNT(*) AS c FROM videos v '
@@ -1671,12 +1641,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
         args,
       );
       final total = (rows.first['c'] as num?)?.toInt() ?? 0;
-      NvkuEntryCache.putCount(
-        stamp,
-        'countLibraryFilms',
-        filterKey,
-        total,
-      );
+      NvkuEntryCache.putCount(stamp, 'countLibraryFilms', filterKey, total);
       return total;
     } catch (_) {
       return 0;
@@ -1765,11 +1730,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
         if (matched.isEmpty) return const [];
         final out = <ActressJsonEntry>[];
         for (final n in matched) {
-          final films = await listFilms(
-            actress: n,
-            offset: 0,
-            limit: 500,
-          );
+          final films = await listFilms(actress: n, offset: 0, limit: 500);
           out.addAll([for (final f in films) f.toJsonEntry()]);
         }
         return _filterFallbackSite(out, site);
@@ -2086,21 +2047,19 @@ class FilmLibraryService implements FilmDbFallbackProvider {
           ...row,
           'm3u8_url':
               firstById[row['vod_id']?.toString() ?? '']?['play_url']
-                      ?.toString() ??
-                  '',
+                  ?.toString() ??
+              '',
           'vod_play_from':
               firstById[row['vod_id']?.toString() ?? '']?['play_from']
-                      ?.toString() ??
-                  '',
+                  ?.toString() ??
+              '',
         },
     ];
   }
 
   /// 严格结构按主键批量取行（供 [entriesForCodes] 用）：
   /// vod_id 是主键，IN 一次取回，不走 LIKE 扫表。
-  Future<List<FilmLibraryEntry>> _strictFilmsByIds(
-    List<String> vodIds,
-  ) async {
+  Future<List<FilmLibraryEntry>> _strictFilmsByIds(List<String> vodIds) async {
     final db = _readDb;
     if (db == null || vodIds.isEmpty) return const [];
     final inList = List.filled(vodIds.length, '?').join(',');
@@ -2130,9 +2089,9 @@ class FilmLibraryService implements FilmDbFallbackProvider {
 
   FilmLibraryEntry _strictRowToEntry(Map<String, Object?> row) {
     String text(String key) => row[key]?.toString() ?? '';
-    final play = extractPlayUrl(text('m3u8_url').isNotEmpty
-        ? text('m3u8_url')
-        : text('vod_play_url'));
+    final play = extractPlayUrl(
+      text('m3u8_url').isNotEmpty ? text('m3u8_url') : text('vod_play_url'),
+    );
     final actresses = text('actresses');
     return FilmLibraryEntry(
       vodId: text('vod_id'),
@@ -2156,9 +2115,7 @@ class FilmLibraryService implements FilmDbFallbackProvider {
     return row['type_name']?.toString() ?? '';
   }
 
-
   FilmLibraryStateStore? get stateStoreForRepair => _state;
-
 
   /// 当前库的 sidecar 状态（域名/失效标记/修复汇总）。
   FilmLibraryStateStore? get stateStore => _state;
@@ -2291,10 +2248,7 @@ class FilmLinkRepairService {
   /// 超时为死（用户口径：超时即失效）；没网这类本地错为 unknown。
   Future<FilmLinkProbe> probePlayUrl(String url) async {
     if (url.isEmpty) {
-      return const FilmLinkProbe(
-        status: FilmLinkStatus.dead,
-        reason: '无播放地址',
-      );
+      return const FilmLinkProbe(status: FilmLinkStatus.dead, reason: '无播放地址');
     }
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme) {
@@ -2306,9 +2260,7 @@ class FilmLinkRepairService {
     final client = _httpClient ?? HttpClient();
     final owned = _httpClient == null;
     try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(probeTimeout);
+      final request = await client.getUrl(uri).timeout(probeTimeout);
       request.headers.set('Range', 'bytes=0-0');
       request.headers.set(
         'User-Agent',
@@ -2316,15 +2268,10 @@ class FilmLinkRepairService {
       );
       final response = await request.close().timeout(probeTimeout);
       // 只读状态行：不读 body，Range 响应只有 1 字节。
-      await response.drain<void>().timeout(
-        const Duration(seconds: 3),
-      );
+      await response.drain<void>().timeout(const Duration(seconds: 3));
       final code = response.statusCode;
       if (code == 200 || code == 206) {
-        return FilmLinkProbe(
-          status: FilmLinkStatus.alive,
-          httpCode: code,
-        );
+        return FilmLinkProbe(status: FilmLinkStatus.alive, httpCode: code);
       }
       if (code == 404 || code == 410 || code == 403) {
         return FilmLinkProbe(
@@ -2339,10 +2286,7 @@ class FilmLinkRepairService {
         reason: 'HTTP $code',
       );
     } on TimeoutException {
-      return const FilmLinkProbe(
-        status: FilmLinkStatus.dead,
-        reason: '超时',
-      );
+      return const FilmLinkProbe(status: FilmLinkStatus.dead, reason: '超时');
     } on SocketException catch (e) {
       return FilmLinkProbe(
         status: FilmLinkStatus.unknown,
@@ -2385,8 +2329,7 @@ class FilmLinkRepairService {
     final wantName = entry.site.trim().toLowerCase().replaceAll(' ', '');
     if (wantName.isNotEmpty) {
       for (final source in visibleSources) {
-        if (source.name.trim().toLowerCase().replaceAll(' ', '') ==
-            wantName) {
+        if (source.name.trim().toLowerCase().replaceAll(' ', '') == wantName) {
           return source.id;
         }
       }
@@ -2404,12 +2347,7 @@ class FilmLinkRepairService {
     final state = service.stateStore;
     final fingerprint = service.fingerprint;
     if (state == null || fingerprint.isEmpty) return;
-    state.markDead(
-      fingerprint,
-      site: site,
-      code: code,
-      reason: reason,
-    );
+    state.markDead(fingerprint, site: site, code: code, reason: reason);
   }
 
   /// 批量修复一批条目（调用方分页给，内存不一次全载）。
@@ -2553,9 +2491,7 @@ class FilmLinkRepairService {
     );
   }
 
-  Future<FilmRepairResult?> _repairWithSite(
-    FilmLibraryEntry entry,
-  ) async {
+  Future<FilmRepairResult?> _repairWithSite(FilmLibraryEntry entry) async {
     final siteId = filmMatchSiteId(entry, store.visibleSources);
     if (siteId == null) {
       return FilmRepairResult(
@@ -2602,27 +2538,15 @@ class FilmLinkRepairService {
       newPlayUrl: freshUrl,
     );
     if (!ok) {
-      return FilmRepairResult(
-        entry: entry,
-        outcome: 'failed',
-        reason: '写库失败',
-      );
+      return FilmRepairResult(entry: entry, outcome: 'failed', reason: '写库失败');
     }
     service.noteObservedPlayUrl(freshUrl);
     final state = service.stateStore;
     final fingerprint = service.fingerprint;
     if (state != null && fingerprint.isNotEmpty) {
-      state.clearDeadMark(
-        fingerprint,
-        filmSiteId(entry.site),
-        entry.code,
-      );
+      state.clearDeadMark(fingerprint, filmSiteId(entry.site), entry.code);
     }
-    return FilmRepairResult(
-      entry: entry,
-      outcome: 'fixed',
-      newUrl: freshUrl,
-    );
+    return FilmRepairResult(entry: entry, outcome: 'fixed', newUrl: freshUrl);
   }
 
   /// 站内搜新链：先番号后标题（调用方已排好顺序，这里只跑一次查询）。
@@ -2670,16 +2594,15 @@ class FilmLinkRepairService {
 }
 
 /// 去 HTML 标签（vod_content 是站方简介 + 标签列表的 HTML）。
-String filmPlainText(String html) =>
-    html
-        .replaceAll(RegExp(r'<[^>]*>'), ' ')
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+String filmPlainText(String html) => html
+    .replaceAll(RegExp(r'<[^>]*>'), ' ')
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 /// 影视库页：按影片浏览绑定库里的全部作品（卡片：封面/标题/女优/
- /// 番号），分类/站点/女优/关键词筛选，点卡进详情页（不直播放）。
+/// 番号），分类/站点/女优/关键词筛选，点卡进详情页（不直播放）。
 class FilmLibraryPage extends StatefulWidget {
   const FilmLibraryPage({
     super.key,
@@ -2866,7 +2789,6 @@ class _FilmLibraryPageState extends State<FilmLibraryPage> {
     unawaited(_resolveMagnetStates(films));
   }
 
-
   /// 手动“更新域名”：当前域名与爬虫最近见到的域名不一样时，
   /// 批量替换库里全部播放地址的域名并记数。
   Future<void> _updateDomain() async {
@@ -2876,15 +2798,15 @@ class _FilmLibraryPageState extends State<FilmLibraryPage> {
     final stored = state.currentDomain(fingerprint);
     final observed = state.observedDomain(fingerprint);
     if (observed.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('还没见过新域名：爬虫取到新播放地址后才会记下')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('还没见过新域名：爬虫取到新播放地址后才会记下')));
       return;
     }
     if (stored == observed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('域名一致，无需更新（当前：$stored）')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('域名一致，无需更新（当前：$stored）')));
       return;
     }
     final counts = await _service.replaceDomain(stored, observed);
@@ -2951,50 +2873,50 @@ class _FilmLibraryPageState extends State<FilmLibraryPage> {
       body: _loading && open == null
           ? const Center(child: CircularProgressIndicator())
           : open?.error != null
-              ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    '影视库打不开：${open!.error}',
-                    textAlign: TextAlign.center,
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  '影视库打不开：${open!.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${open!.displayPath} · 共 $_total 部'
+                          '${open.strict ? '' : ' · 通用结构'}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: 2,
+                        ),
+                      ),
+                      if (_actress.isNotEmpty)
+                        ActionChip(
+                          label: Text('女优：$_actress'),
+                          onPressed: () async {
+                            setState(() => _actress = '');
+                            await _reload();
+                          },
+                        ),
+                    ],
                   ),
                 ),
-              )
-              : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${open!.displayPath} · 共 $_total 部'
-                            '${open.strict ? '' : ' · 通用结构'}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 2,
-                          ),
-                        ),
-                        if (_actress.isNotEmpty)
-                          ActionChip(
-                            label: Text('女优：$_actress'),
-                            onPressed: () async {
-                              setState(() => _actress = '');
-                              await _reload();
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: TextField(
-                      controller: _searchController,
-                      decoration: InputDecoration(
-                        hintText: '搜标题 / 番号',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: '搜标题 / 番号',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
                               icon: const Icon(Icons.clear),
                               onPressed: () async {
                                 _searchController.clear();
@@ -3002,99 +2924,92 @@ class _FilmLibraryPageState extends State<FilmLibraryPage> {
                                 await _reload();
                               },
                             ),
-                        border: const OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (value) async {
+                      setState(() => _query = value.trim());
+                      await _reload();
+                    },
+                  ),
+                ),
+                if (_categories.isNotEmpty)
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      children: [
+                        _CategoryChip(
+                          label: '全部',
+                          selected: _category.isEmpty,
+                          onTap: () async {
+                            setState(() => _category = '');
+                            await _reload();
+                          },
+                        ),
+                        for (final (name, count) in _categories)
+                          _CategoryChip(
+                            label: '$name（$count）',
+                            selected: _category == name,
+                            onTap: () async {
+                              setState(() => _category = name);
+                              await _reload();
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_sites.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _site.isEmpty ? null : _site,
+                      decoration: const InputDecoration(
+                        labelText: '站点',
+                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (value) async {
-                        setState(() => _query = value.trim());
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('全部站点')),
+                        for (final site in _sites)
+                          DropdownMenuItem(value: site, child: Text(site)),
+                      ],
+                      onChanged: (value) async {
+                        setState(() => _site = value ?? '');
                         await _reload();
                       },
                     ),
                   ),
-                  if (_categories.isNotEmpty)
-                    SizedBox(
-                      height: 44,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        children: [
-                          _CategoryChip(
-                            label: '全部',
-                            selected: _category.isEmpty,
-                            onTap: () async {
-                              setState(() => _category = '');
-                              await _reload();
-                            },
-                          ),
-                          for (final (name, count) in _categories)
-                            _CategoryChip(
-                              label: '$name（$count）',
-                              selected: _category == name,
-                              onTap: () async {
-                                setState(() => _category = name);
-                                await _reload();
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                  if (_sites.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _site.isEmpty ? null : _site,
-                        decoration: const InputDecoration(
-                          labelText: '站点',
-                          border: OutlineInputBorder(),
-                          isDense: true,
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _films.isEmpty
+                      ? const Center(child: Text('没有符合条件的作品'))
+                      : ListView.builder(
+                          controller: _scrollController,
+                          itemCount: _films.length + (_hasMore ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index >= _films.length) {
+                              return const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              );
+                            }
+                            final film = _films[index];
+                            return _FilmCard(
+                              film: film,
+                              magnetState: _magnetStates[film.vodId],
+                              onTap: () => _openFilm(film),
+                            );
+                          },
                         ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('全部站点'),
-                          ),
-                          for (final site in _sites)
-                            DropdownMenuItem(
-                              value: site,
-                              child: Text(site),
-                            ),
-                        ],
-                        onChanged: (value) async {
-                          setState(() => _site = value ?? '');
-                          await _reload();
-                        },
-                      ),
-                    ),
-                  Expanded(
-                    child: _loading
-                        ? const Center(child: CircularProgressIndicator())
-                        : _films.isEmpty
-                            ? const Center(child: Text('没有符合条件的作品'))
-                            : ListView.builder(
-                              controller: _scrollController,
-                              itemCount:
-                                  _films.length + (_hasMore ? 1 : 0),
-                              itemBuilder: (context, index) {
-                                if (index >= _films.length) {
-                                  return const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  );
-                                }
-                                final film = _films[index];
-                                return _FilmCard(
-                                  film: film,
-                                  magnetState: _magnetStates[film.vodId],
-                                  onTap: () => _openFilm(film),
-                                );
-                              },
-                            ),
-                  ),
-                ],
-              ),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -3114,11 +3029,7 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      child: ActressNeonPill(
-        label: label,
-        selected: selected,
-        onTap: onTap,
-      ),
+      child: ActressNeonPill(label: label, selected: selected, onTap: onTap),
     );
   }
 }
@@ -3131,11 +3042,7 @@ Color _magnetStateColor(MagnetDriveState state) => switch (state) {
 };
 
 class _FilmCard extends StatelessWidget {
-  const _FilmCard({
-    required this.film,
-    required this.onTap,
-    this.magnetState,
-  });
+  const _FilmCard({required this.film, required this.onTap, this.magnetState});
 
   final FilmLibraryEntry film;
   final VoidCallback onTap;
@@ -3167,23 +3074,23 @@ class _FilmCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                       child: film.coverUrl.isEmpty
                           ? Container(
-                            color: Neon.surfaceHigh,
-                            child: const Icon(
-                              Icons.movie_outlined,
-                              color: Neon.textDim,
-                            ),
-                          )
-                          : Image.network(
-                            film.coverUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
                               color: Neon.surfaceHigh,
-                              child: const Icon(
+                              child: Icon(
                                 Icons.movie_outlined,
                                 color: Neon.textDim,
                               ),
+                            )
+                          : Image.network(
+                              film.coverUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                color: Neon.surfaceHigh,
+                                child: Icon(
+                                  Icons.movie_outlined,
+                                  color: Neon.textDim,
+                                ),
+                              ),
                             ),
-                          ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -3197,8 +3104,9 @@ class _FilmCard extends StatelessWidget {
                             film.displayTitle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(color: Neon.text),
+                            style: Theme.of(
+                              context,
+                            ).textTheme.titleMedium?.copyWith(color: Neon.text),
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -3231,9 +3139,7 @@ class _FilmCard extends StatelessWidget {
                                   const SizedBox(width: 4),
                                   Text(
                                     '115 · ${magnetState!.label}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
                                           color: _magnetStateColor(
                                             magnetState!,
@@ -3301,8 +3207,7 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
   // actress_online_detail.dart 的 actressPan115GatewayOf）；
   // 没有网关时 _playMagnet 给中文不可用提示，不再有第二条路。
 
-  String get _magnetCode =>
-      _entry.code.isNotEmpty ? _entry.code : _entry.vodId;
+  String get _magnetCode => _entry.code.isNotEmpty ? _entry.code : _entry.vodId;
 
   @override
   void initState() {
@@ -3352,9 +3257,9 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
     if (urls.isEmpty) urls = await _collectMagnetUrls();
     if (!mounted) return;
     if (urls.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这部作品没有磁力链接')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这部作品没有磁力链接')));
       return;
     }
     setState(() => _magnetBusy = true);
@@ -3405,18 +3310,18 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
         );
       case MagnetPlayOutcomeKind.submitted:
         setState(() => _magnetState = MagnetDriveState.downloading);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(outcome.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(outcome.message)));
       case MagnetPlayOutcomeKind.downloading:
         setState(() => _magnetState = MagnetDriveState.downloading);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(outcome.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(outcome.message)));
       case MagnetPlayOutcomeKind.failed:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(outcome.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(outcome.message)));
     }
   }
 
@@ -3434,14 +3339,13 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
     if (!_entry.playable) {
       if (!_magnetLoaded) await _loadMagnetState();
       if (!mounted) return;
-      if (_magnetUrls.isNotEmpty ||
-          actressIsMagnetPlayUrl(_entry.playUrl)) {
+      if (_magnetUrls.isNotEmpty || actressIsMagnetPlayUrl(_entry.playUrl)) {
         await _playMagnet();
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这条没有可播地址，可点右上角修复试试')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这条没有可播地址，可点右上角修复试试')));
       return;
     }
     final state = widget.service.stateStore;
@@ -3511,9 +3415,9 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
       entries: [_entry],
     );
     if (report != null && report.fixed > 0 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已修好，返回列表重进即可播放')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已修好，返回列表重进即可播放')));
     }
   }
 
@@ -3554,20 +3458,17 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
                   children: [
                     _entry.coverUrl.isEmpty
                         ? Container(
-                          color: colors.surfaceContainerHighest,
-                          child: const Icon(Icons.movie_outlined, size: 48),
-                        )
-                        : Image.network(
-                          _entry.coverUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
                             color: colors.surfaceContainerHighest,
-                            child: const Icon(
-                              Icons.movie_outlined,
-                              size: 48,
+                            child: const Icon(Icons.movie_outlined, size: 48),
+                          )
+                        : Image.network(
+                            _entry.coverUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: colors.surfaceContainerHighest,
+                              child: const Icon(Icons.movie_outlined, size: 48),
                             ),
                           ),
-                        ),
                     const Center(
                       child: IgnorePointer(
                         child: ActressPosterPlayKey(diameter: 72, iconSize: 44),
@@ -3593,8 +3494,7 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
                 Chip(label: Text(_entry.category)),
               if (_entry.site.isNotEmpty) Chip(label: Text(_entry.site)),
               if (_entry.date.isNotEmpty) Chip(label: Text(_entry.date)),
-              if (_entry.remarks.isNotEmpty)
-                Chip(label: Text(_entry.remarks)),
+              if (_entry.remarks.isNotEmpty) Chip(label: Text(_entry.remarks)),
             ],
           ),
           if (actresses.isNotEmpty) ...[
@@ -3615,18 +3515,12 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
           ],
           if (synopsis.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(
-              '简介',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text('简介', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(synopsis),
           ],
           const SizedBox(height: 16),
-          Text(
-            '播放线路',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+          Text('播放线路', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           ListTile(
             leading: const Icon(Icons.play_circle_fill),
@@ -3640,10 +3534,10 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
             ),
             trailing: _checking
                 ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.chevron_right),
             onTap: _checking ? null : _play,
           ),
@@ -3665,9 +3559,7 @@ class _FilmDetailPageState extends State<FilmDetailPage> {
                         color: _magnetStateColor(_magnetState!),
                         fontSize: 12,
                       ),
-                      side: BorderSide(
-                        color: _magnetStateColor(_magnetState!),
-                      ),
+                      side: BorderSide(color: _magnetStateColor(_magnetState!)),
                       visualDensity: VisualDensity.compact,
                     )
                   : const Icon(Icons.chevron_right),
@@ -3848,18 +3740,12 @@ Future<FilmAppendReport?> showFilmAppendDialog(
   return showDialog<FilmAppendReport>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _FilmAppendDialog(
-      service: service,
-      database: database,
-    ),
+    builder: (_) => _FilmAppendDialog(service: service, database: database),
   );
 }
 
 class _FilmAppendDialog extends StatefulWidget {
-  const _FilmAppendDialog({
-    required this.service,
-    required this.database,
-  });
+  const _FilmAppendDialog({required this.service, required this.database});
 
   final FilmLibraryService service;
   final ActressDatabase database;
@@ -3938,12 +3824,12 @@ class _FilmAppendDialogState extends State<_FilmAppendDialog> {
               Text(
                 report.done
                     ? '追加完成：扫了 ${report.scanned} 行，'
-                        '送进女优库 ${report.mirrored} 条，'
-                        '失败 ${report.failedBatches} 批。'
+                          '送进女优库 ${report.mirrored} 条，'
+                          '失败 ${report.failedBatches} 批。'
                     : '追加停下：扫了 ${report.scanned} 行，'
-                        '送进女优库 ${report.mirrored} 条，'
-                        '失败 ${report.failedBatches} 批，'
-                        '下次打开接着跑。',
+                          '送进女优库 ${report.mirrored} 条，'
+                          '失败 ${report.failedBatches} 批，'
+                          '下次打开接着跑。',
               ),
               const SizedBox(height: 8),
               const Text('回女优库列表刷新，就能看到数涨上去了；播放地址仍走数据库兜底。'),

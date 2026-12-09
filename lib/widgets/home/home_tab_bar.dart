@@ -132,121 +132,123 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
     // 导航同一套毛玻璃半透明 + 高光描边，随主题同色（紫红/中国红走色板，
     // 常规深色走深紫，浅色走画布色）；墨水屏实色白不跑模糊。
     final bgPalette = eink ? null : activeBackgroundPalette();
-    final glassFill = bgPalette?.dialog ??
-        (dark ? moyiSheetFill : palette.canvas);
+    final glassFill =
+        bgPalette?.dialog ?? (dark ? moyiSheetFill : palette.canvas);
     final glassBar = DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: eink
-              ? null
-              : LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    glassFill.withValues(alpha: dark ? 0.62 : 0.72),
-                    glassFill.withValues(alpha: dark ? 0.45 : 0.58),
-                  ],
-                ),
-          color: eink ? Colors.white : null,
-          border: Border(
-            bottom: BorderSide(
-              color: eink
-                  ? Colors.black
-                  : Colors.white.withValues(alpha: dark ? 0.22 : 0.5),
-              width: 0.8,
-            ),
+      decoration: BoxDecoration(
+        gradient: eink
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  glassFill.withValues(alpha: dark ? 0.62 : 0.72),
+                  glassFill.withValues(alpha: dark ? 0.45 : 0.58),
+                ],
+              ),
+        color: eink ? Colors.white : null,
+        border: Border(
+          bottom: BorderSide(
+            color: eink
+                ? Colors.black
+                : (bgPalette?.ink ?? Colors.white).withValues(
+                    alpha: dark ? 0.22 : 0.5,
+                  ),
+            width: 0.8,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: bottomPadding),
-          child: SizedBox(
-            height: rowHeight,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // 网盘档不进横滑区：钉在分类行右端固定显示（用户
-                // 2026-11-28 令「把网盘添加到右上角分类旁边」——此前
-                // 它是第八档，手机上被挤出右缘只露半个字）。下标与
-                // 选中语义仍按全表走（home_provider 按标签对位），
-                // 滚动区只是不再画它，行里不会出现两个网盘入口。
-                final panIndex = categories.indexWhere(
-                  (c) => c.label == panHomeCategoryLabel,
-                );
-                final scrollIndices = [
-                  for (var i = 0; i < categories.length; i++)
-                    if (i != panIndex) i,
-                ];
-                // 固定钮占的宽度：网盘两字在未选中字号下的宽 + 左右
-                // 留白与分隔线，让滚动区的间隔平摊只算剩下的空间。
-                var panReserve = 0.0;
-                if (panIndex >= 0) {
-                  final painter = TextPainter(
-                    text: TextSpan(
-                      text: categories[panIndex].label,
-                      style: _labelStyle(false, palette),
-                    ),
-                    textDirection: Directionality.of(context),
-                    textScaler: MediaQuery.textScalerOf(context),
-                    maxLines: 1,
-                  )..layout();
-                  panReserve = painter.width + 10 + 1 + 8;
-                  painter.dispose();
-                }
-                final gap = _gapWidth(
-                  context,
-                  constraints.maxWidth - panReserve,
-                  palette,
-                  [for (final i in scrollIndices) categories[i]],
-                );
-                return Row(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.only(
-                          left: sidePadding,
-                          right: panIndex >= 0 ? 4 : sidePadding,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (
-                              var pos = 0;
-                              pos < scrollIndices.length;
-                              pos++
-                            ) ...[
-                              if (pos > 0) SizedBox(width: gap),
-                              _tab(
-                                scrollIndices[pos],
-                                rowHeight,
-                                duration,
-                                palette,
-                              ),
-                            ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: bottomPadding),
+        child: SizedBox(
+          height: rowHeight,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 网盘档不进横滑区：钉在分类行右端固定显示（用户
+              // 2026-11-28 令「把网盘添加到右上角分类旁边」——此前
+              // 它是第八档，手机上被挤出右缘只露半个字）。下标与
+              // 选中语义仍按全表走（home_provider 按标签对位），
+              // 滚动区只是不再画它，行里不会出现两个网盘入口。
+              final panIndex = categories.indexWhere(
+                (c) => c.label == panHomeCategoryLabel,
+              );
+              final scrollIndices = [
+                for (var i = 0; i < categories.length; i++)
+                  if (i != panIndex) i,
+              ];
+              // 固定钮占的宽度：网盘两字在未选中字号下的宽 + 左右
+              // 留白与分隔线，让滚动区的间隔平摊只算剩下的空间。
+              var panReserve = 0.0;
+              if (panIndex >= 0) {
+                final painter = TextPainter(
+                  text: TextSpan(
+                    text: categories[panIndex].label,
+                    style: _labelStyle(false, palette),
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                panReserve = painter.width + 10 + 1 + 8;
+                painter.dispose();
+              }
+              final gap = _gapWidth(
+                context,
+                constraints.maxWidth - panReserve,
+                palette,
+                [for (final i in scrollIndices) categories[i]],
+              );
+              return Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.only(
+                        left: sidePadding,
+                        right: panIndex >= 0 ? 4 : sidePadding,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (
+                            var pos = 0;
+                            pos < scrollIndices.length;
+                            pos++
+                          ) ...[
+                            if (pos > 0) SizedBox(width: gap),
+                            _tab(
+                              scrollIndices[pos],
+                              rowHeight,
+                              duration,
+                              palette,
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
-                    if (panIndex >= 0) ...[
-                      Container(
-                        width: 1,
-                        height: 22,
-                        color: dark
-                            ? Colors.white24
-                            : palette.muted.withValues(alpha: 0.35),
+                  ),
+                  if (panIndex >= 0) ...[
+                    Container(
+                      width: 1,
+                      height: 22,
+                      color: dark
+                          ? Colors.white24
+                          : palette.muted.withValues(alpha: 0.35),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        left: 10,
+                        right: sidePadding,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          left: 10,
-                          right: sidePadding,
-                        ),
-                        child: _tab(panIndex, rowHeight, duration, palette),
-                      ),
-                    ],
+                      child: _tab(panIndex, rowHeight, duration, palette),
+                    ),
                   ],
-                );
-              },
-            ),
+                ],
+              );
+            },
           ),
         ),
+      ),
     );
     return SwipeStationary(
       // 分类条也钉在屏幕上：横滑时应该只有内容在走（短剧页的顶栏就在滑动区
@@ -315,9 +317,7 @@ class HomeTabBarDelegate extends SliverPersistentHeaderDelegate {
               : activeBackgroundPalette()!.muted)
         : (selected
               ? (dark ? Colors.white : palette.ink)
-              : (dark
-                    ? Colors.white.withValues(alpha: 0.72)
-                    : palette.muted)),
+              : (dark ? Colors.white.withValues(alpha: 0.72) : palette.muted)),
     height: 1,
   );
 

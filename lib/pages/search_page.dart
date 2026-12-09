@@ -1014,10 +1014,7 @@ class _SearchPageState extends State<SearchPage> {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: '搜索名称或作品 ID',
-                hintStyle: const TextStyle(
-                  fontSize: 13.5,
-                  color: moyiMutedOnDark,
-                ),
+                hintStyle: TextStyle(fontSize: 13.5, color: moyiMutedOnDark),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 10,
@@ -1150,7 +1147,7 @@ class _SearchPageState extends State<SearchPage> {
                     : (!_shuqiSource && _minimumScore > 0
                           ? '已加载结果中暂无达到评分的作品'
                           : (feed.hasMore ? '当前页暂无匹配结果' : '无结果')),
-                style: const TextStyle(color: moyiBodyOnDark),
+                style: TextStyle(color: moyiBodyOnDark),
               ),
               if (_idQuery == null && !_shuqiSource && _minimumScore > 0)
                 TextButton(
@@ -1214,7 +1211,7 @@ class _SearchPageState extends State<SearchPage> {
     if (_siteResults.isEmpty) {
       return _resultsShell(
         context,
-        const Center(
+        Center(
           child: Text('站源里没有搜到相关内容', style: TextStyle(color: moyiBodyOnDark)),
         ),
       );
@@ -1455,7 +1452,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.fromLTRB(homeGutter, 20, homeGutter, 8),
             child: Row(
               children: [
-                const SizedBox.square(
+                SizedBox.square(
                   dimension: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
@@ -1463,7 +1460,7 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   '正在搜索全部站点…',
                   style: TextStyle(fontSize: 13, color: moyiMutedOnDark),
                 ),

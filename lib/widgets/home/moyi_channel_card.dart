@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/media_item.dart';
 import '../../services/drama_site_content.dart';
+import '../series_detail/moyi_detail_theme.dart';
 import 'home_design.dart';
 import 'home_media_card.dart';
 
@@ -19,9 +20,7 @@ enum MoyiChannelBadge { hd, fresh }
 
 /// 备注里是否写着完结。
 bool moyiIsFinished(String remark) =>
-    remark.contains('完结') ||
-    remark.contains('全集') ||
-    remark.contains('大结局');
+    remark.contains('完结') || remark.contains('全集') || remark.contains('大结局');
 
 /// 备注里的日期（`yyyy-MM-dd` / `yyyy/MM/dd` / `MM-dd`，后者按当年算）；
 /// 没有日期返回 null。最新排序就用它——站方没给时间字段时，
@@ -95,9 +94,8 @@ class MoyiChannelWork {
   MoyiChannelBadge? get badge => moyiBadgeForRemark(item.remark);
 
   /// 底部第二行小字：分类 + 备注（有备注才拼，没有只剩分类）。
-  String get subtitle => item.remark.isEmpty
-      ? category
-      : '$category · ${item.remark}';
+  String get subtitle =>
+      item.remark.isEmpty ? category : '$category · ${item.remark}';
 }
 
 /// 魔蚁风频道分类卡片：海报 + 右上角标 + 底部标题/分类小字。
@@ -126,10 +124,7 @@ class MoyiChannelCard extends StatelessWidget {
           key: ValueKey('moyi_card_${work.siteId}_${work.item.id}'),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: const Color(0xFF8B5CF6),
-              width: 1.5,
-            ),
+            border: Border.all(color: moyiPurple, width: 1.5),
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(
@@ -167,9 +162,7 @@ class MoyiChannelCard extends StatelessWidget {
                   top: 8,
                   right: 8,
                   child: Container(
-                    key: ValueKey(
-                      'moyi_badge_${work.siteId}_${work.item.id}',
-                    ),
+                    key: ValueKey('moyi_badge_${work.siteId}_${work.item.id}'),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 7,
                       vertical: 2,
@@ -177,7 +170,7 @@ class MoyiChannelCard extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: badge == MoyiChannelBadge.fresh
                           ? const Color(0xFFFF4D8D)
-                          : const Color(0xFF22D3EE),
+                          : moyiCyan,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(

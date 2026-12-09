@@ -57,7 +57,6 @@ Future<void> _loadFonts(WidgetTester tester) async {
   await loadPreviewFonts(tester, serif: true, lucide: true);
 }
 
-
 /// 成人站角标：粉底白字「18」+ 站名（不用 🔞 emoji，测试环境没有
 /// 系统 emoji 字体、NotoSerifCJK 里也没有它，写了就是方框）。
 Widget _adultLabel(String name, {double fontSize = 13}) {
@@ -119,8 +118,9 @@ class _FakeClient extends DramaSiteContentClient {
   final List<String> titles;
 
   @override
-  Future<List<DramaSiteCategory>> categories() async =>
-      const [DramaSiteCategory('all', '全部')];
+  Future<List<DramaSiteCategory>> categories() async => const [
+    DramaSiteCategory('all', '全部'),
+  ];
 
   @override
   Future<DramaSiteCatalogPage> catalog(String categoryId, int page) async {
@@ -181,14 +181,8 @@ Widget _zoneShell({
   double height = 844,
 }) {
   return MaterialApp(
-    theme: ThemeData(
-      fontFamily: 'NotoSerifCJK',
-      brightness: Brightness.dark,
-    ),
-    home: RepaintBoundary(
-      key: ValueKey<String>(keyName),
-      child: child,
-    ),
+    theme: ThemeData(fontFamily: 'NotoSerifCJK', brightness: Brightness.dark),
+    home: RepaintBoundary(key: ValueKey<String>(keyName), child: child),
   );
 }
 
@@ -391,10 +385,7 @@ void main() {
             actions: [
               TextButton(
                 onPressed: () {},
-                child: const Text(
-                  '分类',
-                  style: TextStyle(color: Colors.white),
-                ),
+                child: const Text('分类', style: TextStyle(color: Colors.white)),
               ),
             ],
           ),
@@ -433,7 +424,7 @@ void main() {
                         children: [
                           _adultLabel('91成人短剧', fontSize: 14),
                           const SizedBox(width: 4),
-                          const Icon(
+                          Icon(
                             Icons.arrow_drop_down,
                             size: 20,
                             color: moyiMutedOnDark,

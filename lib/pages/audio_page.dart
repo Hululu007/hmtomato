@@ -747,7 +747,8 @@ class _AudioPageState extends State<AudioPage> {
 
   /// 封面取色结果 + OLED 画布降黑；还没算完时用官方暖棕兜底。
   AudioPageTheme _coverTheme(bool pageDark, HomePalette palette) =>
-      (_theme ??
+      (AudioPageTheme.fromActivePalette() ??
+              _theme ??
               (pageDark
                   ? AudioPageTheme.fallbackDark
                   : AudioPageTheme.fallback))

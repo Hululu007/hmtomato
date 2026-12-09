@@ -132,7 +132,7 @@ class _MinePageState extends State<MinePage> {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        foregroundColor: Colors.white,
+        foregroundColor: moyiInkNow,
         actions: [
           IconButton(
             tooltip: '应用设置',

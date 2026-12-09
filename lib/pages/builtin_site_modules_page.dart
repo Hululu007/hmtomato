@@ -188,7 +188,7 @@ class _BuiltinSiteModulesPageState extends State<BuiltinSiteModulesPage> {
                     child: Text(
                       '已装 $installed / 共有 $total 个模块。'
                       '删除是真删（模块文件一起删），可随时装回或从文件导入。',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: moyiMutedOnDark,
                         fontSize: 12,
                         height: 1.4,
@@ -222,18 +222,22 @@ class _BuiltinSiteModulesPageState extends State<BuiltinSiteModulesPage> {
               child: TextField(
                 onChanged: (value) => setState(() => _query = value),
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
                   hintText: '搜站点名或 id',
                   hintStyle: TextStyle(color: moyiMutedOnDark, fontSize: 13),
-                  prefixIcon: Icon(Icons.search, size: 18, color: moyiMutedOnDark),
+                  prefixIcon: Icon(
+                    Icons.search,
+                    size: 18,
+                    color: moyiMutedOnDark,
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 8),
             Expanded(
               child: rows.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         '没有匹配的模块',
                         style: TextStyle(color: moyiMutedOnDark),
@@ -243,24 +247,28 @@ class _BuiltinSiteModulesPageState extends State<BuiltinSiteModulesPage> {
                       itemCount: rows.length,
                       itemBuilder: (context, index) {
                         final module = rows[index];
-                        final installedNow = BuiltinSiteModules.contains(module.id);
-                        final external =
-                            !BuiltinSiteModules.isInstalledBundled(module.id);
+                        final installedNow = BuiltinSiteModules.contains(
+                          module.id,
+                        );
+                        final external = !BuiltinSiteModules.isInstalledBundled(
+                          module.id,
+                        );
                         return ListTile(
                           dense: true,
                           title: Text(
                             module.name,
-                            style: const TextStyle(color: moyiBodyOnDark),
+                            style: TextStyle(color: moyiBodyOnDark),
                           ),
                           subtitle: Text(
                             [
                               installedNow ? '已安装' : '未安装',
                               if (external) '外部导入',
-                              if (module.version.isNotEmpty) 'v${module.version}',
+                              if (module.version.isNotEmpty)
+                                'v${module.version}',
                               module.isShortZone ? '短剧区' : '影视区',
                               if (module.bridge != 'core') '桥 ${module.bridge}',
                             ].join(' · '),
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: moyiMutedOnDark,
                               fontSize: 12,
                             ),
@@ -270,7 +278,9 @@ class _BuiltinSiteModulesPageState extends State<BuiltinSiteModulesPage> {
                             children: [
                               if (installedNow)
                                 TextButton(
-                                  onPressed: _busy ? null : () => _export(ids: [module.id]),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _export(ids: [module.id]),
                                   child: const Text('导出'),
                                 ),
                               TextButton(

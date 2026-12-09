@@ -49,71 +49,113 @@ class MoyiPageBackground extends StatelessWidget {
 }
 
 /// 深底上的卡片 / 面板填充：深紫半透明（替代原来的浅色底、白色卡片底）。
-const Color moyiDarkCardFill = Color(0x2EFFFFFF);
+Color get moyiDarkCardFill => activeBackgroundPalette() == null
+    ? const Color(0x2EFFFFFF)
+    : activeBackgroundPalette()!.surface.withValues(alpha: 0.72);
 
 /// 深底上的卡片描边：紫 35% 透明度（比海报卡片的 55% 淡一档，适合大面积面板）。
-const Color moyiDarkCardBorder = Color(0x59FFFFFF);
+Color get moyiDarkCardBorder => activeBackgroundPalette() == null
+    ? const Color(0x59FFFFFF)
+    : activeBackgroundPalette()!.cardBorder.withValues(alpha: 0.35);
 
 /// 深底上的正文：白 70%。
-const Color moyiBodyOnDark = Color(0xB3FFFFFF);
+Color get moyiBodyOnDark =>
+    activeBackgroundPalette()?.muted ?? const Color(0xB3FFFFFF);
 
 /// 深底上的次要文字：白 55%。
-const Color moyiMutedOnDark = Color(0x8CFFFFFF);
+Color get moyiMutedOnDark => activeBackgroundPalette() == null
+    ? const Color(0x8CFFFFFF)
+    : activeBackgroundPalette()!.muted.withValues(alpha: 0.85);
 
 /// 弹窗 / 底部表的深底：实色深紫（渐变在小面积弹窗上看不出，用实色）。
-const Color moyiSheetFill = Color(0xFF1A0F3C);
+Color get moyiSheetFill =>
+    activeBackgroundPalette()?.dialog ?? const Color(0xFF1A0F3C);
 
 /// 当前弹窗 / 底部表底色：紫红 / 中国红色板时跟色板 dialog 走，
 /// 否则原深紫。写死 [moyiSheetFill] 的调用点逐步改走这里。
 Color get moyiSheetFillNow =>
     activeBackgroundPalette()?.dialog ?? moyiSheetFill;
 
+/// 当前主题正文字色：九档色板走 ink（樱花粉为深梅字），默认白。
+Color get moyiInkNow => activeBackgroundPalette()?.ink ?? Colors.white;
+
+/// 当前主题次级字色。
+Color get moyiMutedNow => activeBackgroundPalette()?.muted ?? moyiMutedOnDark;
+
+/// 压在 accent/selected 选中底上的字色。
+Color get moyiOnAccentNow =>
+    activeBackgroundPalette()?.onAccent ?? Colors.white;
+
 /// 底部表 / 弹窗里卡片的填充。
-const Color moyiSheetCardFill = Color(0x2EFFFFFF);
+Color get moyiSheetCardFill => activeBackgroundPalette() == null
+    ? const Color(0x2EFFFFFF)
+    : activeBackgroundPalette()!.surfaceHigh.withValues(alpha: 0.8);
 
 /// 深紫蓝渐变底（对照魔蚁 box 首页与频道分类页的底色）。
-const LinearGradient moyiPageGradient = LinearGradient(
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-  colors: [
-    Color(0xFF2E1B62),
-    Color(0xFF1A0F3C),
-    Color(0xFF0E0724),
-  ],
-  stops: [0.0, 0.55, 1.0],
-);
+LinearGradient get moyiPageGradient =>
+    activeBackgroundPalette()?.pageGradient ??
+    const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0xFF2E1B62), Color(0xFF1A0F3C), Color(0xFF0E0724)],
+      stops: [0.0, 0.55, 1.0],
+    );
 
 /// 主按钮粉紫渐变（对照图里「马上看」按钮）。
-const LinearGradient moyiPrimaryGradient = LinearGradient(
-  begin: Alignment.centerLeft,
-  end: Alignment.centerRight,
-  colors: [Color(0xFFEC4899), Color(0xFF8B5CF6)],
-);
+LinearGradient get moyiPrimaryGradient => activeBackgroundPalette() == null
+    ? const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [Color(0xFFEC4899), Color(0xFF8B5CF6)],
+      )
+    : LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          activeBackgroundPalette()!.accent,
+          activeBackgroundPalette()!.selected,
+        ],
+      );
 
 /// 选中态青蓝渐变（对照频道页「热门」选中胶囊）。
-const LinearGradient moyiSelectedGradient = LinearGradient(
-  begin: Alignment.centerLeft,
-  end: Alignment.centerRight,
-  colors: [Color(0xFF22D3EE), Color(0xFF3B82F6)],
-);
+LinearGradient get moyiSelectedGradient => activeBackgroundPalette() == null
+    ? const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [Color(0xFF22D3EE), Color(0xFF3B82F6)],
+      )
+    : LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          activeBackgroundPalette()!.selected,
+          activeBackgroundPalette()!.accent,
+        ],
+      );
 
 /// 魔蚁紫（描边 / 强调色）。
-const Color moyiPurple = Color(0xFF8B5CF6);
+Color get moyiPurple =>
+    activeBackgroundPalette()?.selected ?? const Color(0xFF8B5CF6);
 
 /// 深紫（当前集浅底等紫色填充）。
-const Color moyiPurpleDeep = Color(0xFF7C3AED);
+Color get moyiPurpleDeep =>
+    activeBackgroundPalette()?.accent ?? const Color(0xFF7C3AED);
 
 /// 魔蚁粉（主按钮起点）。
-const Color moyiPink = Color(0xFFEC4899);
+Color get moyiPink =>
+    activeBackgroundPalette()?.accent ?? const Color(0xFFEC4899);
 
 /// 魔蚁青（选中胶囊起点）。
-const Color moyiCyan = Color(0xFF22D3EE);
+Color get moyiCyan =>
+    activeBackgroundPalette()?.selected ?? const Color(0xFF22D3EE);
 
 /// 深紫蓝渐变顶（详情页顶部色带 / 渐变罩的起点）。
-const Color moyiBandTop = Color(0xFF2E1B62);
+Color get moyiBandTop =>
+    activeBackgroundPalette()?.gradientTop ?? const Color(0xFF2E1B62);
 
 /// 标题旁的金字（集数行 / 金色点缀）。
-const Color moyiGold = Color(0xFFF2C14E);
+Color get moyiGold =>
+    activeBackgroundPalette()?.accent ?? const Color(0xFFF2C14E);
 
 /// 圆角卡片 + 紫色描边（对照图里海报卡片的紫色描边）。
 BoxDecoration moyiCardDecoration({double radius = 16, Color? fill}) =>
@@ -132,7 +174,7 @@ const TextStyle moyiTitleStyle = TextStyle(
 );
 
 /// 集数 / 状态行：金字。
-const TextStyle moyiGoldLineStyle = TextStyle(
+TextStyle moyiGoldLineStyle = TextStyle(
   fontSize: 13,
   height: 1.5,
   fontWeight: FontWeight.w600,
@@ -161,15 +203,17 @@ class MoyiDetailBackground extends StatelessWidget {
       children: [
         Positioned.fill(
           child: imageUrl.isEmpty
-              ? const DecoratedBox(decoration: BoxDecoration(gradient: moyiPageGradient))
+              ? DecoratedBox(
+                  decoration: BoxDecoration(gradient: moyiPageGradient),
+                )
               : CachedNetworkImage(
                   key: const ValueKey('moyi-detail-background-image'),
                   imageUrl: imageUrl,
                   fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => const DecoratedBox(
+                  errorWidget: (_, _, _) => DecoratedBox(
                     decoration: BoxDecoration(gradient: moyiPageGradient),
                   ),
-                  placeholder: (_, _) => const DecoratedBox(
+                  placeholder: (_, _) => DecoratedBox(
                     decoration: BoxDecoration(gradient: moyiPageGradient),
                   ),
                 ),
@@ -260,10 +304,7 @@ class MoyiGradientButton extends StatelessWidget {
                   ),
                 ),
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: 4),
-                trailing!,
-              ],
+              if (trailing != null) ...[const SizedBox(width: 4), trailing!],
             ],
           ),
         ),
@@ -271,7 +312,6 @@ class MoyiGradientButton extends StatelessWidget {
     );
   }
 }
-
 
 /// 七彩琉璃流光背景：虹彩渐变缓慢流动（14 秒一往返，低功耗）。
 /// 切后台停、系统关动效或设置关「背景动效」时退静态渐变。
@@ -336,7 +376,8 @@ class _IridescentBackgroundState extends State<_IridescentBackground>
 
   @override
   Widget build(BuildContext context) {
-    final colors = widget.palette.gradientColors ??
+    final colors =
+        widget.palette.gradientColors ??
         [
           widget.palette.gradientTop,
           widget.palette.gradientMid,

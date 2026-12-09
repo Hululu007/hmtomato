@@ -25,14 +25,14 @@ import 'actress_models.dart';
 /// 高清与来源角标），不是背景面，本次不动。
 abstract final class AvStyle {
   static Color get bg => moyiSheetFillNow;
-  static const softBg = moyiDarkCardFill;
-  static const fieldFill = moyiSheetCardFill;
-  static const text = Colors.white;
-  static const dim = moyiMutedOnDark;
-  static const warm = moyiBodyOnDark;
-  static const accent = moyiPink;
-  static const accentSoft = moyiSheetCardFill;
-  static const border = moyiDarkCardBorder;
+  static Color get softBg => moyiDarkCardFill;
+  static Color get fieldFill => moyiSheetCardFill;
+  static Color get text => moyiInkNow;
+  static Color get dim => moyiMutedOnDark;
+  static Color get warm => moyiBodyOnDark;
+  static Color get accent => moyiPink;
+  static Color get accentSoft => moyiSheetCardFill;
+  static Color get border => moyiDarkCardBorder;
   static const green = Color(0xFF55B16C);
   static const orange = Color(0xFFF08C00);
   static const blue = Color(0xFF2B91AF);
@@ -231,7 +231,7 @@ class AvWorkCard extends StatelessWidget {
                         ? Center(
                             child: Text(
                               displayCode.isEmpty ? 'NV' : displayCode,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AvStyle.dim,
                                 fontSize: 11,
                               ),
@@ -240,8 +240,7 @@ class AvWorkCard extends StatelessWidget {
                         : Image.network(
                             cover,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                const SizedBox.shrink(),
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
                           ),
                   ),
                   if (duration.isNotEmpty)
@@ -293,7 +292,7 @@ class AvWorkCard extends StatelessWidget {
             displayTitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               color: AvStyle.text,
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -307,7 +306,7 @@ class AvWorkCard extends StatelessWidget {
                   displayCode,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AvStyle.accent,
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -342,7 +341,7 @@ class AvWorkCard extends StatelessWidget {
             date,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AvStyle.dim, fontSize: 11),
+            style: TextStyle(color: AvStyle.dim, fontSize: 11),
           ),
         ],
       ),

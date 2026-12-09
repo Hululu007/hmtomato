@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../cloud_drive/cloud_drive_login.dart';
+import '../services/app_theme.dart';
 import '../services/hongguo_account.dart';
 import '../services/hongguo_account_sync.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
@@ -58,9 +59,9 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _sendCode() async {
@@ -234,7 +235,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '手机号',
                   hintText: '大陆 11 位，境外不填前导 0',
                   labelStyle: TextStyle(color: moyiMutedOnDark),
@@ -253,7 +254,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
                 controller: _codeController,
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '短信验证码',
                   hintText: '4—8 位数字',
                   labelStyle: TextStyle(color: moyiMutedOnDark),
@@ -273,9 +274,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
         FilledButton(
           onPressed: busy ? null : _verifyCode,
           child: Text(
-            _service.loginState == HongguoLoginState.verifying
-                ? '正在登录…'
-                : '登录',
+            _service.loginState == HongguoLoginState.verifying ? '正在登录…' : '登录',
           ),
         ),
         if (_service.statusMessage.isNotEmpty)
@@ -370,7 +369,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
             ),
             subtitle: Text(
               _service.statusMessage,
-              style: const TextStyle(color: Colors.white70),
+              style: TextStyle(color: moyiMutedNow),
             ),
             trailing: TextButton(
               onPressed: _service.busy ? null : _logout,
@@ -403,7 +402,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
               subtitle: Text(
                 '第 ${item.episodeIndex + 1} 集 · 已看到 ${_formatMs(item.positionMs)}'
                 '${item.durationMs > 0 ? ' / 共 ${_formatMs(item.durationMs)}' : ''}',
-                style: const TextStyle(color: Colors.white70),
+                style: TextStyle(color: moyiMutedNow),
               ),
               trailing: TextButton(
                 onPressed: () => _showResumeDialog(item),
@@ -429,7 +428,7 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
               ),
               subtitle: Text(
                 item.badge.isEmpty ? '账户收藏' : item.badge,
-                style: const TextStyle(color: Colors.white70),
+                style: TextStyle(color: moyiMutedNow),
               ),
               trailing: IconButton(
                 tooltip: '取消账户收藏',
@@ -474,19 +473,17 @@ class _HongguoLoginPageState extends State<HongguoLoginPage> {
               ),
               subtitle: Text(
                 [
-                  if (item.publishAtMs > 0) '预计 ${_formatDate(item.publishAtMs)}',
+                  if (item.publishAtMs > 0)
+                    '预计 ${_formatDate(item.publishAtMs)}',
                   if (item.publishText.isNotEmpty) item.publishText,
                   if (item.playable) '已上线，可播',
                 ].join(' · '),
-                style: const TextStyle(color: Colors.white70),
+                style: TextStyle(color: moyiMutedNow),
               ),
             ),
           ),
         const SizedBox(height: 16),
-        _noteCard(
-          '退出登录只清账号数据，本机历史与书架不动。',
-          color: Colors.blue,
-        ),
+        _noteCard('退出登录只清账号数据，本机历史与书架不动。', color: Colors.blue),
         // 网盘账号区（登入中心并入）：与红果账号互不影响。
         const CloudDriveAccountSection(),
       ],
@@ -523,29 +520,28 @@ class HongguoAccountTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = HongguoAccountService.instance;
     return ListenableBuilder(
-      listenable: service,
+      listenable: Listenable.merge([service, backgroundNotifier]),
       builder: (context, _) {
         final signedIn = service.signedIn;
+        // 九档主题：卡面走色板 surfaceHigh→surface 渐变 + ink/muted 字，
+        // 不再深藏青实色（全红档截图不协调定根）。主题切换靠外层
+        // backgroundNotifier 监听重建（见 build 包裹）。
+        final pal = activeBackgroundPalette();
         return Card(
-          color: moyiSheetFillNow,
+          color: pal?.surface ?? moyiSheetFillNow,
           child: ListTile(
-            leading: const Icon(LucideIcons.user, color: Colors.white),
-            title: const Text('红果账号', style: TextStyle(color: Colors.white)),
+            leading: Icon(LucideIcons.user, color: moyiInkNow),
+            title: Text('红果账号', style: TextStyle(color: moyiInkNow)),
             subtitle: Text(
               signedIn
                   ? '已登录 · ${service.profile?.nickname ?? '红果用户'} · 云端同步已开启'
                   : '未登录 · 手机号登录（主）/ 扫码登录（备）',
-              style: const TextStyle(color: Colors.white70),
+              style: TextStyle(color: moyiMutedNow),
             ),
-            trailing: const Icon(
-              LucideIcons.chevron_right,
-              color: Colors.white70,
-            ),
+            trailing: Icon(LucideIcons.chevron_right, color: moyiMutedNow),
             onTap: () => Navigator.push(
               context,
-              MaterialPageRoute<void>(
-                builder: (_) => const HongguoLoginPage(),
-              ),
+              MaterialPageRoute<void>(builder: (_) => const HongguoLoginPage()),
             ),
           ),
         );

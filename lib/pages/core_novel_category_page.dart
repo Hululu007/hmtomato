@@ -172,10 +172,7 @@ class _CoreNovelCategoryPageState extends State<CoreNovelCategoryPage> {
                       style: const TextStyle(color: Colors.white),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      '核心站暂无内容',
-                      style: TextStyle(color: moyiMutedOnDark),
-                    ),
+                    Text('核心站暂无内容', style: TextStyle(color: moyiMutedOnDark)),
                     const SizedBox(height: 16),
                     FilledButton(onPressed: _load, child: const Text('重新加载')),
                   ],
@@ -191,7 +188,7 @@ class _CoreNovelCategoryPageState extends State<CoreNovelCategoryPage> {
                         horizontal: 16,
                         vertical: 8,
                       ),
-                      child: const Text(
+                      child: Text(
                         '核心站暂无内容 · 已切换到番茄小说',
                         style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
                       ),

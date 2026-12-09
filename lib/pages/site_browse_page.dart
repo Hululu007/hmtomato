@@ -345,7 +345,7 @@ class _SiteBrowsePageState extends State<SiteBrowsePage> {
                 labelStyle: TextStyle(
                   color: selectedId == cat.id ? Colors.white : moyiBodyOnDark,
                 ),
-                side: const BorderSide(color: moyiDarkCardBorder),
+                side: BorderSide(color: moyiDarkCardBorder),
                 onSelected: (_) {
                   setState(() {
                     _lastCategoryId = cat.id;

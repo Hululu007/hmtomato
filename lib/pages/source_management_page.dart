@@ -711,20 +711,20 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                     _rowCard(
                       ListTile(
                         key: const ValueKey('source-management-detect'),
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.health_and_safety_outlined,
                           color: moyiGold,
                         ),
-                        title: const Text(
+                        title: Text(
                           '源检测',
                           style: TextStyle(color: moyiBodyOnDark),
                         ),
-                        subtitle: const Text(
+                        subtitle: Text(
                           '对这里已登记的源做有效性四步检测（结构 / 可达 / 取样 / 播放）'
                           '与 101 条风险扫描，出可用·部分·失效清单',
                           style: TextStyle(color: moyiMutedOnDark),
                         ),
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.chevron_right,
                           color: moyiMutedOnDark,
                         ),
@@ -748,11 +748,11 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                         key: const ValueKey(
                           'source-management-builtin-modules',
                         ),
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.extension_outlined,
                           color: moyiGold,
                         ),
-                        title: const Text(
+                        title: Text(
                           '管理内置站点模块',
                           style: TextStyle(color: moyiBodyOnDark),
                         ),
@@ -760,9 +760,9 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                           '已装 ${BuiltinSiteModules.all.length} / 共 '
                           '${BuiltinSiteModules.bundled.length} 个 · 删除是真删文件，'
                           '可从 json / zip 外部安装、更新、替换',
-                          style: const TextStyle(color: moyiMutedOnDark),
+                          style: TextStyle(color: moyiMutedOnDark),
                         ),
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.chevron_right,
                           color: moyiMutedOnDark,
                         ),
@@ -784,7 +784,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                           ListTile(
                             title: Text(
                               group.emptyTitle,
-                              style: const TextStyle(color: moyiMutedOnDark),
+                              style: TextStyle(color: moyiMutedOnDark),
                             ),
                           ),
                         ),
@@ -793,7 +793,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   ..._section('live', '直播源', [
                     _rowCard(
                       ListTile(
-                        title: const Text(
+                        title: Text(
                           '直播源汇总',
                           style: TextStyle(color: moyiBodyOnDark),
                         ),
@@ -802,7 +802,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                               ? '${LiveSources.builtin.length} 个直播源：$liveNames'
                               : '${LiveSources.builtin.length} 个直播源：$liveNames'
                                     '，其中欲火直播频道表 $_liveChannelCount 条',
-                          style: const TextStyle(color: moyiMutedOnDark),
+                          style: TextStyle(color: moyiMutedOnDark),
                         ),
                       ),
                     ),
@@ -810,7 +810,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   ..._section('jar-builtin', 'jar 内置', [
                     if (builtinJar.isEmpty)
                       _rowCard(
-                        const ListTile(
+                        ListTile(
                           title: Text(
                             '暂无 jar 内置站源',
                             style: TextStyle(color: moyiMutedOnDark),
@@ -821,7 +821,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                   ]),
                   ..._section('content', '内容源', [
                     _rowCard(
-                      const ListTile(
+                      ListTile(
                         title: Text(
                           '小说 / 听书 / 漫画内容源',
                           style: TextStyle(color: moyiBodyOnDark),
@@ -841,7 +841,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                       onPressed: _addDialog,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: moyiGold,
-                        side: const BorderSide(color: moyiDarkCardBorder),
+                        side: BorderSide(color: moyiDarkCardBorder),
                       ),
                       child: const Text('添加 MacCMS / 远程 JSON 站源'),
                     ),
@@ -852,7 +852,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                       onPressed: _addImportDialog,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: moyiGold,
-                        side: const BorderSide(color: moyiDarkCardBorder),
+                        side: BorderSide(color: moyiDarkCardBorder),
                       ),
                       child: const Text('导入 Python / Jar / JS / XBPQ'),
                     ),
@@ -863,12 +863,12 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                       onPressed: _importLocalFiles,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: moyiGold,
-                        side: const BorderSide(color: moyiDarkCardBorder),
+                        side: BorderSide(color: moyiDarkCardBorder),
                       ),
                       child: const Text('批量导入本地文件（.py / .json / .html）'),
                     ),
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
                     child: Text(
                       '一次可选多个文件；单个失败不中断整批，导完汇总一次告诉你每个站分到了影视区还是小说区；导进影视区的站，下次打开影视区切换弹窗时直接切到导入区。',
@@ -931,7 +931,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
             ),
             Text(
               failure.reasonZh,
-              style: const TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
             ),
           ],
         ),
@@ -1024,14 +1024,14 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
         entry.id == 'original';
     return _rowCard(
       ListTile(
-        title: Text(entry.name, style: const TextStyle(color: moyiBodyOnDark)),
+        title: Text(entry.name, style: TextStyle(color: moyiBodyOnDark)),
         subtitle: Text(
           checkError == null
               ? (uninstalled
                     ? '已卸载：模块文件已删除，到「内置站点模块」装回或从文件导入'
                     : (entry.enabled ? '已启用' : '已关闭，不出现在站点列表与全局搜索'))
               : '检测失败：$checkError',
-          style: const TextStyle(color: moyiMutedOnDark),
+          style: TextStyle(color: moyiMutedOnDark),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1075,7 +1075,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     final playable = entry.kind == SourceKind.customMaccms;
     return _rowCard(
       ListTile(
-        title: Text(entry.name, style: const TextStyle(color: moyiBodyOnDark)),
+        title: Text(entry.name, style: TextStyle(color: moyiBodyOnDark)),
         subtitle: Text(
           [
             '${entry.kind.label} · ${entry.contentType.label}',
@@ -1086,7 +1086,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
               '下载文件：${entry.extra['downloadPath']}',
             if (checkError != null) '检测失败：$checkError',
           ].join('\n'),
-          style: const TextStyle(color: moyiMutedOnDark),
+          style: TextStyle(color: moyiMutedOnDark),
         ),
         isThreeLine: true,
         trailing: Row(
@@ -1123,7 +1123,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                 child: const Text('打开'),
               ),
             PopupMenuButton<ContentType>(
-              icon: const Icon(Icons.category_outlined, color: moyiMutedOnDark),
+              icon: Icon(Icons.category_outlined, color: moyiMutedOnDark),
               tooltip: '改类型',
               onSelected: (type) async {
                 await SourceRegistry.instance.setCustomContentType(
@@ -1158,7 +1158,7 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
               },
             ),
             IconButton(
-              icon: const Icon(Icons.delete_outline, color: moyiMutedOnDark),
+              icon: Icon(Icons.delete_outline, color: moyiMutedOnDark),
               onPressed: () async {
                 await SourceRegistry.instance.removeCustom(entry.id);
                 await _refresh();

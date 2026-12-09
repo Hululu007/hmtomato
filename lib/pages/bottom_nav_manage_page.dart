@@ -55,9 +55,9 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
   Future<void> _hide(String id) async {
     final ok = await _prefs.hide(id);
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('至少保留一个页签')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('至少保留一个页签')));
     }
   }
 
@@ -96,13 +96,10 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
               children: [
                 Text(
                   def.label,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Colors.white,
-                  ),
+                  style: const TextStyle(fontSize: 15, color: Colors.white),
                 ),
                 if (isActressLocked)
-                  const Text(
+                  Text(
                     '未解锁 · 到元婴期开放',
                     style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                   ),
@@ -110,8 +107,7 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
             ),
           ),
           TextButton(
-            onPressed: () =>
-                hidden ? _prefs.restore(def.id) : _hide(def.id),
+            onPressed: () => hidden ? _prefs.restore(def.id) : _hide(def.id),
             child: Text(hidden ? '恢复' : '隐藏'),
           ),
         ],
@@ -124,7 +120,7 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
       padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: moyiMutedOnDark,
@@ -160,7 +156,7 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
           SettingsGroupCard(
             children: [
               if (hiddenIds.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Text(
                     '暂无隐藏的页签',
@@ -176,10 +172,7 @@ class _BottomNavManagePageState extends State<BottomNavManagePage> {
             ],
           ),
           const SizedBox(height: 24),
-          OutlinedButton(
-            onPressed: _confirmReset,
-            child: const Text('恢复默认布局'),
-          ),
+          OutlinedButton(onPressed: _confirmReset, child: const Text('恢复默认布局')),
         ],
       ),
     );

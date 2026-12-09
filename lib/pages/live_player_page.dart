@@ -449,10 +449,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
             for (var index = 0; index < channel.urls.length; index++)
               ListTile(
                 dense: true,
-                leading: const Icon(
-                  Icons.route_rounded,
-                  color: moyiMutedOnDark,
-                ),
+                leading: Icon(Icons.route_rounded, color: moyiMutedOnDark),
                 title: Text(
                   '线路 ${index + 1}',
                   style: const TextStyle(color: Colors.white),
@@ -615,9 +612,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
                               _loadChannel(_index, keepRoute: true),
                             ),
                       secondaryAction: TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: moyiCyan,
-                        ),
+                        style: TextButton.styleFrom(foregroundColor: moyiCyan),
                         onPressed: _openChannelSheet,
                         child: const Text('换个频道'),
                       ),

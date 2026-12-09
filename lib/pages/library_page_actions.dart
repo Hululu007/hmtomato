@@ -101,7 +101,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
       child: Row(
         children: [
-          const SizedBox(
+          SizedBox(
             width: 12,
             height: 12,
             child: CircularProgressIndicator(
@@ -115,7 +115,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
               '正在打开《${_openingTitle ?? ''}》…',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
+              style: TextStyle(color: moyiMutedOnDark, fontSize: 11),
             ),
           ),
         ],

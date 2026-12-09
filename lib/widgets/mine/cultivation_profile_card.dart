@@ -31,7 +31,7 @@ export 'cultivation_profile_card_data.dart';
 /// 上升灵光）；男：拔剑万剑归宗（金色剑光 + 九剑齐出 + 剑气横扫）。
 /// 静态图姿势不变，动效演的是放招的光效与剑阵，不是换姿势。
 class CultivationProfileCard extends StatelessWidget {
-  const CultivationProfileCard({
+  CultivationProfileCard({
     super.key,
     required this.totalTitles,
     required this.onOpenTitles,
@@ -43,10 +43,10 @@ class CultivationProfileCard extends StatelessWidget {
   /// 打开称号排行榜。
   final VoidCallback onOpenTitles;
 
-  static const _gold = moyiGold;
+  static Color get _gold => moyiGold;
   static const _goldBright = Color(0xFFFFD54F);
-  static const _muted = moyiMutedOnDark;
-  static const _subText = moyiBodyOnDark;
+  static Color get _muted => moyiMutedOnDark;
+  static Color get _subText => moyiBodyOnDark;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +106,7 @@ class CultivationProfileCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Positioned(
+                  Positioned(
                     top: 6,
                     left: 0,
                     right: 0,
@@ -142,13 +142,13 @@ class CultivationProfileCard extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: const Text(
+            child: Text(
               '道友档案',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.2,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: moyiInkNow,
               ),
             ),
           ),
@@ -165,11 +165,7 @@ class CultivationProfileCard extends StatelessWidget {
               groupName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10,
-                height: 1.2,
-                color: _gold,
-              ),
+              style: TextStyle(fontSize: 10, height: 1.2, color: _gold),
             ),
           ),
         ),
@@ -196,11 +192,11 @@ class CultivationProfileCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   realm.displayName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 17,
                     height: 1.2,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: moyiInkNow,
                   ),
                 ),
               ),
@@ -223,7 +219,7 @@ class CultivationProfileCard extends StatelessWidget {
                         realm.levelLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           height: 1.2,
                           fontWeight: FontWeight.w700,
@@ -245,7 +241,7 @@ class CultivationProfileCard extends StatelessWidget {
                               snapshot.username.isEmpty
                                   ? '道友'
                                   : snapshot.username,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 height: 1.2,
                                 color: _subText,
@@ -254,11 +250,7 @@ class CultivationProfileCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 3),
-                          const Icon(
-                            Icons.edit_outlined,
-                            size: 12,
-                            color: _muted,
-                          ),
+                          Icon(Icons.edit_outlined, size: 12, color: _muted),
                         ],
                       ),
                     ),
@@ -321,7 +313,7 @@ class CultivationProfileCard extends StatelessWidget {
     return Text.rich(
       TextSpan(
         children: [
-          const TextSpan(
+          TextSpan(
             text: '观影时长 ',
             style: TextStyle(fontSize: 12, height: 1.2, color: _gold),
           ),
@@ -334,7 +326,7 @@ class CultivationProfileCard extends StatelessWidget {
               color: _goldBright,
             ),
           ),
-          const TextSpan(
+          TextSpan(
             text: ' 观影 ',
             style: TextStyle(fontSize: 12, height: 1.2, color: _gold),
           ),
@@ -363,7 +355,7 @@ class CultivationProfileCard extends StatelessWidget {
         : '$head · ${realm.badgeLine1}修士';
     return Text(
       text,
-      style: const TextStyle(fontSize: 12, height: 1.2, color: _gold),
+      style: TextStyle(fontSize: 12, height: 1.2, color: _gold),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -371,10 +363,7 @@ class CultivationProfileCard extends StatelessWidget {
 
   Widget _progressRow(RealmInfo realm, CultivationSnapshot snapshot) {
     if (realm.nextRealmName == null) {
-      return const Text(
-        '已达顶峰 · 道祖',
-        style: TextStyle(fontSize: 12, color: _gold),
-      );
+      return Text('已达顶峰 · 道祖', style: TextStyle(fontSize: 12, color: _gold));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,8 +373,8 @@ class CultivationProfileCard extends StatelessWidget {
           child: LinearProgressIndicator(
             value: realm.progress,
             minHeight: 4,
-            backgroundColor: Colors.white.withValues(alpha: 0.14),
-            valueColor: const AlwaysStoppedAnimation<Color>(_gold),
+            backgroundColor: moyiInkNow.withValues(alpha: 0.14),
+            valueColor: AlwaysStoppedAnimation<Color>(_gold),
           ),
         ),
         const SizedBox(height: 2),
@@ -404,11 +393,7 @@ class CultivationProfileCard extends StatelessWidget {
             Flexible(
               child: Text(
                 '距离还差 ${realm.xpToNext} 修为',
-                style: const TextStyle(
-                  fontSize: 10,
-                  height: 1.2,
-                  color: _subText,
-                ),
+                style: TextStyle(fontSize: 10, height: 1.2, color: _subText),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -464,11 +449,11 @@ class CultivationProfileCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+        border: Border.all(color: moyiInkNow.withValues(alpha: 0.18)),
       ),
       child: Text(
         tag,
-        style: const TextStyle(fontSize: 9, height: 1.2, color: _subText),
+        style: TextStyle(fontSize: 9, height: 1.2, color: _subText),
       ),
     );
   }

@@ -24,7 +24,7 @@ class FilmStillsGalleryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       key: const ValueKey('film-stills-gallery-page'),
-      backgroundColor: const Color(0xFF0E0724),
+      backgroundColor: moyiSheetFillNow,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,

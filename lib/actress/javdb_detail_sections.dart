@@ -662,16 +662,13 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
       return _retryRow('评论加载失败，点按重试', () => _loadReviews());
     }
     if (_reviewsLoading && _reviews.isEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 20),
         child: Center(child: CircularProgressIndicator(color: Neon.cyan)),
       );
     }
     if (_reviewsLoaded && _reviews.isEmpty) {
-      return const Text(
-        '暂无评论',
-        style: TextStyle(color: Neon.textDim, fontSize: 13),
-      );
+      return Text('暂无评论', style: TextStyle(color: Neon.textDim, fontSize: 13));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -687,7 +684,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
                   : () => unawaited(_loadReviews(more: true)),
               child: Text(
                 _reviewsLoading ? '加载中…' : '加载更多',
-                style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                style: TextStyle(color: Neon.cyan, fontSize: 13),
               ),
             ),
           ),
@@ -712,7 +709,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
               Expanded(
                 child: Text(
                   review.username,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Neon.text,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -721,7 +718,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
               ),
               Text(
                 meta.join('  '),
-                style: const TextStyle(color: Neon.textFaint, fontSize: 11.5),
+                style: TextStyle(color: Neon.textFaint, fontSize: 11.5),
               ),
             ],
           ),
@@ -738,7 +735,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
     if (links.isEmpty) {
       return Text(
         content,
-        style: const TextStyle(color: Neon.textDim, fontSize: 13, height: 1.5),
+        style: TextStyle(color: Neon.textDim, fontSize: 13, height: 1.5),
       );
     }
     final spans = <InlineSpan>[];
@@ -760,7 +757,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
             },
             child: Text(
               link,
-              style: const TextStyle(
+              style: TextStyle(
                 color: Neon.cyan,
                 fontSize: 13,
                 height: 1.5,
@@ -775,7 +772,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
     if (rest.isNotEmpty) spans.add(TextSpan(text: rest));
     return Text.rich(
       TextSpan(
-        style: const TextStyle(color: Neon.textDim, fontSize: 13, height: 1.5),
+        style: TextStyle(color: Neon.textDim, fontSize: 13, height: 1.5),
         children: spans,
       ),
     );
@@ -791,13 +788,13 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
       });
     }
     if (_listsLoading) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 20),
         child: Center(child: CircularProgressIndicator(color: Neon.cyan)),
       );
     }
     if (_listsLoaded && _lists.isEmpty) {
-      return const Text(
+      return Text(
         '暂无相关清单',
         style: TextStyle(color: Neon.textDim, fontSize: 13),
       );
@@ -819,7 +816,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
           children: [
             Text(
               list.name,
-              style: const TextStyle(
+              style: TextStyle(
                 color: Neon.text,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -828,7 +825,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
             const SizedBox(height: 2),
             Text(
               '共 ${list.moviesCount} 部 · 浏览 ${list.viewsCount} · 收藏 ${list.collectionsCount}',
-              style: const TextStyle(color: Neon.textFaint, fontSize: 12),
+              style: TextStyle(color: Neon.textFaint, fontSize: 12),
             ),
           ],
         ),
@@ -850,7 +847,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
           children: [
             Text(
               list.name,
-              style: const TextStyle(
+              style: TextStyle(
                 color: Neon.text,
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -860,7 +857,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
               const SizedBox(height: 8),
               Text(
                 list.description,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Neon.textDim,
                   fontSize: 13,
                   height: 1.5,
@@ -870,13 +867,13 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
             const SizedBox(height: 10),
             Text(
               '共 ${list.moviesCount} 部 · 浏览 ${list.viewsCount} · 收藏 ${list.collectionsCount}',
-              style: const TextStyle(color: Neon.textDim, fontSize: 12.5),
+              style: TextStyle(color: Neon.textDim, fontSize: 12.5),
             ),
             if (shareLink.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
                 shareLink,
-                style: const TextStyle(color: Neon.cyan, fontSize: 12.5),
+                style: TextStyle(color: Neon.cyan, fontSize: 12.5),
               ),
               const SizedBox(height: 10),
               TextButton(
@@ -886,7 +883,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
                   if (!mounted) return;
                   _snack('链接已复制');
                 },
-                child: const Text(
+                child: Text(
                   '复制分享链接',
                   style: TextStyle(color: Neon.cyan, fontSize: 13),
                 ),
@@ -931,13 +928,13 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
         trailing = TextButton(
           key: ValueKey('javdb-probe-${provider.id}'),
           onPressed: () => unawaited(_probe(row)),
-          child: const Text(
+          child: Text(
             '点击查询',
             style: TextStyle(color: Neon.cyan, fontSize: 12.5),
           ),
         );
       case CrossSiteProbeStatus.probing:
-        trailing = const Row(
+        trailing = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
@@ -955,18 +952,18 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
       case CrossSiteProbeStatus.found:
         trailing = const SizedBox.shrink();
       case CrossSiteProbeStatus.empty:
-        trailing = const Text(
+        trailing = Text(
           '✗ 未找到',
           style: TextStyle(color: Neon.textFaint, fontSize: 12.5),
         );
       case CrossSiteProbeStatus.failed:
-        trailing = const Text(
+        trailing = Text(
           '✗ 查询失败',
           style: TextStyle(color: Neon.textFaint, fontSize: 12.5),
         );
         onRowTap = () => unawaited(_probe(row));
       case CrossSiteProbeStatus.unavailable:
-        trailing = const Text(
+        trailing = Text(
           '未接入',
           style: TextStyle(color: Neon.textFaint, fontSize: 12.5),
         );
@@ -984,7 +981,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
                 Expanded(
                   child: Text(
                     provider.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Neon.text,
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -1011,7 +1008,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               version.label,
-              style: const TextStyle(color: Neon.textDim, fontSize: 12),
+              style: TextStyle(color: Neon.textDim, fontSize: 12),
             ),
           ),
           const SizedBox(height: 6),
@@ -1065,7 +1062,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
                 ),
                 if (reserved) ...[
                   const SizedBox(width: 5),
-                  const Text(
+                  Text(
                     '已预约',
                     style: TextStyle(
                       color: Neon.text,
@@ -1088,10 +1085,7 @@ class _JavdbDetailSectionsState extends State<JavdbDetailSections> {
       onTap: () => unawaited(onRetry()),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Text(
-          text,
-          style: const TextStyle(color: Neon.textDim, fontSize: 13),
-        ),
+        child: Text(text, style: TextStyle(color: Neon.textDim, fontSize: 13)),
       ),
     );
   }

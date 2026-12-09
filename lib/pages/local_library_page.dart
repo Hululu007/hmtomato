@@ -63,7 +63,7 @@ class _LocalLibraryPageState extends State<LocalLibraryPage> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _sites.isEmpty
-            ? const Center(
+            ? Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
@@ -82,16 +82,13 @@ class _LocalLibraryPageState extends State<LocalLibraryPage> {
                   return ListTile(
                     title: Text(
                       site.siteName,
-                      style: const TextStyle(color: moyiBodyOnDark),
+                      style: TextStyle(color: moyiBodyOnDark),
                     ),
                     subtitle: Text(
                       '${site.videoCount} 条',
-                      style: const TextStyle(color: moyiMutedOnDark),
+                      style: TextStyle(color: moyiMutedOnDark),
                     ),
-                    trailing: const Icon(
-                      Icons.chevron_right,
-                      color: moyiMutedOnDark,
-                    ),
+                    trailing: Icon(Icons.chevron_right, color: moyiMutedOnDark),
                     onTap: () {
                       // 只传站号不传客户端：浏览页走注册表解析本地库站，
                       // 注册表那条路会给本地库客户端注入现取解析器，

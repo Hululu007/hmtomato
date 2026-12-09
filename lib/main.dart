@@ -798,7 +798,7 @@ class _RootShellState extends State<RootShell>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
+            Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
             const SizedBox(height: 16),
             const Text(
               '演员库需要筑基期',
@@ -812,7 +812,7 @@ class _RootShellState extends State<RootShell>
             Text(
               '还差 ${snapshot.xpToActressLibrary} 修为（约 ${snapshot.episodesToActressLibrary} 集短剧）解锁，修为到了自动显示演员库。',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: moyiBodyOnDark),
+              style: TextStyle(color: moyiBodyOnDark),
             ),
             const SizedBox(height: 16),
             MoyiGradientButton(
@@ -1255,7 +1255,8 @@ class _RootShellState extends State<RootShell>
       // 第 27 轮背景全换补漏：全页已是魔蚁深紫蓝渐变底，底部导航 dock 与
       // 顶栏也必须走深底（墨水屏除外：白底黑字另有分支）。原来只在深色外观
       // 或短剧视频流时用深色 dock，浅色外观下是白底圆角条，与深底整页脱节。
-      final glassDark = !eink || isDark || dramaOnVideo;
+      final glassDark =
+          activeBackgroundPalette()?.dark ?? (!eink || isDark || dramaOnVideo);
       // OLED 纯黑只在深色外观下生效，浅色 / 墨水屏时该值为 false。
       final oled = oledActive();
       // 底栏编辑态：游戏页签选中时整条底栏隐藏（见下方
@@ -1311,16 +1312,21 @@ class _RootShellState extends State<RootShell>
       // 更冷的近黑紫，配玫红细线，与仙侠的紫金气质一眼区分开。
       // 仙侠沿用魔蚁深紫；霓虹近黑紫；Koreplay 用中性近黑灰。
       final skin = skinNotifier.value;
-      final chromeFill = switch (skin) {
-        AppSkin.neon => const Color(0xFF141021),
-        AppSkin.koreplay => const Color(0xFF17181D),
-        AppSkin.xianxia => moyiSheetFillNow,
-      };
-      final navFill = switch (skin) {
-        AppSkin.neon => const Color(0xFF110C1D),
-        AppSkin.koreplay => const Color(0xFF131418),
-        AppSkin.xianxia => moyiSheetFillNow,
-      };
+      // 九档主题色板优先于皮肤 chrome 色（全变口径）。
+      final chromeFill =
+          activeBackgroundPalette()?.dialog ??
+          switch (skin) {
+            AppSkin.neon => const Color(0xFF141021),
+            AppSkin.koreplay => const Color(0xFF17181D),
+            AppSkin.xianxia => moyiSheetFillNow,
+          };
+      final navFill =
+          activeBackgroundPalette()?.dialog ??
+          switch (skin) {
+            AppSkin.neon => const Color(0xFF110C1D),
+            AppSkin.koreplay => const Color(0xFF131418),
+            AppSkin.xianxia => moyiSheetFillNow,
+          };
 
       // 编辑态工具条：坐在 dock 上方的一条深色圆角条。
       final navEditBar = Container(
@@ -1328,17 +1334,17 @@ class _RootShellState extends State<RootShell>
           color: chromeFill,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.16),
+            color: moyiInkNow.withValues(alpha: 0.16),
             width: 0.8,
           ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 '拖动排序 · 点 － 隐藏',
-                style: TextStyle(fontSize: 12.5, color: Colors.white),
+                style: TextStyle(fontSize: 12.5, color: moyiInkNow),
               ),
             ),
             // 「管理」按钮是「我的」页签被隐藏后的后路：移动端设置页入口
@@ -1397,7 +1403,7 @@ class _RootShellState extends State<RootShell>
           borderRadius: navRadius,
           border: navFloating
               ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.22),
+                  color: moyiInkNow.withValues(alpha: 0.22),
                   width: 0.8,
                 )
               : Border(
@@ -1418,7 +1424,9 @@ class _RootShellState extends State<RootShell>
       // 留一条突兀的黑带；短剧只有视频流（推荐）背后是视频，仍用黑。
       // 第 27 轮背景全换补漏：各页已是魔蚁深紫蓝底，系统导航栏底色跟顶栏 /
       // 底部 dock 统一用实色深紫 moyiSheetFillNow，不再是浅色画布色；墨水屏除外。
-      final lightSystemIcons = eink ? (dramaOnVideo || isDark) : true;
+      final lightSystemIcons = eink
+          ? (dramaOnVideo || isDark)
+          : (activeBackgroundPalette()?.dark ?? true);
       shell = Scaffold(
         // 壳层画布：透明顶栏（影视 / 我的页 AppBar）透出的是这里。浅色外观下
         // 主题画布是白色，顶栏“影视 / 游戏 / 分类”一行与状态栏下方就是那块

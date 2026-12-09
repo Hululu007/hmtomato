@@ -72,26 +72,24 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
   }
 
   /// 深底输入框：深紫半透明底 + 白字 + 提示字白 55% + 可见描边。
-  InputDecoration _moyiField({
-    required String labelText,
-    String? hintText,
-  }) => InputDecoration(
-    labelText: labelText,
-    hintText: hintText,
-    labelStyle: const TextStyle(color: moyiMutedOnDark),
-    hintStyle: const TextStyle(color: moyiMutedOnDark),
-    filled: true,
-    fillColor: moyiDarkCardFill,
-    border: const OutlineInputBorder(
-      borderSide: BorderSide(color: moyiDarkCardBorder),
-    ),
-    enabledBorder: const OutlineInputBorder(
-      borderSide: BorderSide(color: moyiDarkCardBorder),
-    ),
-    focusedBorder: const OutlineInputBorder(
-      borderSide: BorderSide(color: moyiGold, width: 1.5),
-    ),
-  );
+  InputDecoration _moyiField({required String labelText, String? hintText}) =>
+      InputDecoration(
+        labelText: labelText,
+        hintText: hintText,
+        labelStyle: TextStyle(color: moyiMutedOnDark),
+        hintStyle: TextStyle(color: moyiMutedOnDark),
+        filled: true,
+        fillColor: moyiDarkCardFill,
+        border: OutlineInputBorder(
+          borderSide: BorderSide(color: moyiDarkCardBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: moyiDarkCardBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: moyiGold, width: 1.5),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +141,7 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
               const SizedBox(height: 12),
               Text(
                 '域名已匹配模板：${_templateLabel(_matchedTemplate!)}',
-                style: const TextStyle(color: moyiBodyOnDark),
+                style: TextStyle(color: moyiBodyOnDark),
               ),
             ],
             if (result != null) ...[
@@ -153,7 +151,7 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: moyiDarkCardBorder),
+                  side: BorderSide(color: moyiDarkCardBorder),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -185,16 +183,16 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
                         const SizedBox(height: 8),
                         Text(
                           '站名：${result.siteName}',
-                          style: const TextStyle(color: moyiBodyOnDark),
+                          style: TextStyle(color: moyiBodyOnDark),
                         ),
                         Text(
                           '匹配模板：${_templateLabel(result.templateId)}',
-                          style: const TextStyle(color: moyiBodyOnDark),
+                          style: TextStyle(color: moyiBodyOnDark),
                         ),
                         if (result.api.isNotEmpty)
                           Text(
                             '接口：${result.api}',
-                            style: const TextStyle(color: moyiBodyOnDark),
+                            style: TextStyle(color: moyiBodyOnDark),
                           ),
                         const SizedBox(height: 12),
                         FilledButton.icon(
@@ -213,7 +211,7 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
                         const SizedBox(height: 8),
                         Text(
                           result.message,
-                          style: const TextStyle(color: moyiBodyOnDark),
+                          style: TextStyle(color: moyiBodyOnDark),
                         ),
                       ],
                     ],
@@ -222,7 +220,7 @@ class _OneKeyPyPageState extends State<OneKeyPyPage> {
               ),
             ],
             const SizedBox(height: 16),
-            const Text(
+            Text(
               '说明：先按域名匹配已知站模板，匹配不上再按苹果 CMS → TVBox 接口 → MacCMS → WordPress → Next.js 的顺序探测，都没中走通用网页嗅探。生成完自动导进站源管理，不用手动导文件。',
               style: TextStyle(color: moyiBodyOnDark),
             ),

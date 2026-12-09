@@ -246,16 +246,13 @@ class AdultNovelsEntrySliver extends StatelessWidget {
           color: moyiDarkCardFill,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: moyiDarkCardBorder),
+            side: BorderSide(color: moyiDarkCardBorder),
           ),
           child: ListTile(
-            leading: const Icon(Icons.nightlight_round, color: moyiGold),
+            leading: Icon(Icons.nightlight_round, color: moyiGold),
             title: Text(_title, style: const TextStyle(color: Colors.white)),
-            subtitle: Text(
-              _subtitle,
-              style: const TextStyle(color: moyiMutedOnDark),
-            ),
-            trailing: const Icon(Icons.chevron_right, color: moyiMutedOnDark),
+            subtitle: Text(_subtitle, style: TextStyle(color: moyiMutedOnDark)),
+            trailing: Icon(Icons.chevron_right, color: moyiMutedOnDark),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute<void>(

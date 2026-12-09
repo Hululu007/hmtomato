@@ -42,7 +42,7 @@ class UnifiedImportListPage extends StatelessWidget {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return const Padding(
+              return Padding(
                 padding: EdgeInsets.only(bottom: 12),
                 child: Text(
                   '下面是 MYTV/db 里的文件，点哪份就导哪份。'
@@ -60,28 +60,23 @@ class UnifiedImportListPage extends StatelessWidget {
                   color: Neon.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: Neon.violet.withValues(alpha: .3),
-                    ),
+                    side: BorderSide(color: Neon.violet.withValues(alpha: .3)),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: ListTile(
                     key: const ValueKey('unified-import-pick-other'),
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.file_upload_rounded,
                       color: Neon.textDim,
                       size: 20,
                     ),
-                    title: const Text(
+                    title: Text(
                       '选择其他文件',
                       style: TextStyle(color: Neon.text, fontSize: 13.5),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       '文件不在 MYTV/db 里时从这里选（流式读取，大文件也可以）',
-                      style: TextStyle(
-                        color: Neon.textFaint,
-                        fontSize: 11.5,
-                      ),
+                      style: TextStyle(color: Neon.textFaint, fontSize: 11.5),
                     ),
                     onTap: () => Navigator.of(context).pop(pickOtherFile),
                   ),
@@ -89,7 +84,7 @@ class UnifiedImportListPage extends StatelessWidget {
               );
             }
             if (files.isEmpty) {
-              return const Padding(
+              return Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Text(
                   'MYTV/db 里暂时没有可导入的文件（.db、.sql 或 .sql.gz）。'
@@ -110,32 +105,24 @@ class UnifiedImportListPage extends StatelessWidget {
                 color: Neon.surface,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: Neon.violet.withValues(alpha: .45),
-                  ),
+                  side: BorderSide(color: Neon.violet.withValues(alpha: .45)),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.storage_rounded,
                     color: Neon.textDim,
                     size: 20,
                   ),
                   title: Text(
                     file.name,
-                    style: const TextStyle(
-                      color: Neon.text,
-                      fontSize: 13.5,
-                    ),
+                    style: TextStyle(color: Neon.text, fontSize: 13.5),
                   ),
                   subtitle: Text(
                     formatUnifiedImportSize(file.sizeBytes),
-                    style: const TextStyle(
-                      color: Neon.textFaint,
-                      fontSize: 11.5,
-                    ),
+                    style: TextStyle(color: Neon.textFaint, fontSize: 11.5),
                   ),
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.chevron_right,
                     color: Neon.textDim,
                     size: 20,

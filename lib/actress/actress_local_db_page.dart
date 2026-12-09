@@ -111,15 +111,17 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     var mainPath = '';
     int? mainSize;
     try {
-      mainPath = await (widget.effectivePath?.call() ??
-          ActressDbSource.instance.effectiveDbPath());
+      mainPath =
+          await (widget.effectivePath?.call() ??
+              ActressDbSource.instance.effectiveDbPath());
     } catch (_) {
       mainPath = '';
     }
     if (mainPath.isNotEmpty) {
       try {
-        mainSize = await (widget.mainLibrarySize?.call(mainPath) ??
-            _defaultSize(mainPath));
+        mainSize =
+            await (widget.mainLibrarySize?.call(mainPath) ??
+                _defaultSize(mainPath));
       } catch (_) {
         mainSize = null;
       }
@@ -204,10 +206,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     // 与数据库管理页同口径）：会话归检测中心，跑完结
     // 果落盘，管理页条目上看得见。
     try {
-      DeadlinkCheckCenter.instance.start(
-        picked,
-        repository: widget.repository,
-      );
+      DeadlinkCheckCenter.instance.start(picked, repository: widget.repository);
     } catch (_) {
       // 自动检测起不来不挡挂载。
     }
@@ -221,8 +220,9 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
   /// 这份库还在用老域名就照它自动换一次。失败静默。
   Future<void> _autoReapplyLinks(String dbPath) async {
     try {
-      final outcome = await const ActressDbLinkRewriter()
-          .autoReapplyIfNeeded(dbPath: dbPath);
+      final outcome = await const ActressDbLinkRewriter().autoReapplyIfNeeded(
+        dbPath: dbPath,
+      );
       if (!mounted) return;
       if (outcome != null) {
         _toast(
@@ -251,15 +251,16 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final page = widget.openManagePage?.call() ??
+      final page =
+          widget.openManagePage?.call() ??
           ActressDbManagePage(
             repository: widget.repository,
             store: widget.store,
             mountStore: _mountStore,
           );
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => page),
-      );
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => page));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -383,20 +384,14 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
                   child: Text(
                     '女优主库：${path.basename(_mainPath)}'
                     '${_sizeText(_mainSize).isEmpty ? '' : '（${_sizeText(_mainSize)}）'}',
-                    style: const TextStyle(
-                      color: Neon.textDim,
-                      fontSize: 11,
-                    ),
+                    style: TextStyle(color: Neon.textDim, fontSize: 11),
                   ),
                 ),
             ],
           ),
         ),
         if (_entries.isNotEmpty)
-          const PopupMenuItem<String>(
-            value: 'unmount',
-            child: Text('取消挂载当前库'),
-          ),
+          const PopupMenuItem<String>(value: 'unmount', child: Text('取消挂载当前库')),
         for (final entry in _entries)
           if (entry.path != _activeEntry?.path)
             PopupMenuItem<String>(
@@ -422,8 +417,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
               child: ChoiceChip(
                 label: Text(entry.name),
                 selected: entry.path == active.path,
-                onSelected: (_) =>
-                    setState(() => _selectedPath = entry.path),
+                onSelected: (_) => setState(() => _selectedPath = entry.path),
                 labelStyle: const TextStyle(fontSize: 12),
               ),
             ),
@@ -442,9 +436,9 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.storage_rounded, color: Neon.textDim, size: 40),
+            Icon(Icons.storage_rounded, color: Neon.textDim, size: 40),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               '还没有挂载库',
               style: TextStyle(
                 color: Neon.text,
@@ -453,7 +447,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               '挂一份 .db 进来，这里就直接按分类铺标题和封面，能播；'
               '不搬数据，只登记路径直读。',
               textAlign: TextAlign.center,

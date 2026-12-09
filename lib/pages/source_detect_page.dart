@@ -49,9 +49,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
     try {
       await SourceRegistry.instance.load();
     } catch (_) {}
-    final list = <SourceEntry>[
-      ...SourceRegistry.instance.custom,
-    ];
+    final list = <SourceEntry>[...SourceRegistry.instance.custom];
     list.sort((a, b) => a.name.compareTo(b.name));
     if (!mounted) return;
     setState(() {
@@ -65,9 +63,8 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
   int _countOf(DetectState state) =>
       _results.values.where((r) => r.state == state).length;
 
-  int get _highRisk => _results.values
-      .where((r) => r.risk?.band == DetectLevel.high)
-      .length;
+  int get _highRisk =>
+      _results.values.where((r) => r.risk?.band == DetectLevel.high).length;
 
   Future<void> _start() async {
     if (_running || _entries.isEmpty) return;
@@ -211,7 +208,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
               children: [
                 _header(),
                 _filters(),
-                const Divider(height: 1, color: moyiDarkCardBorder),
+                Divider(height: 1, color: moyiDarkCardBorder),
                 Expanded(child: _list()),
                 _footer(),
               ],
@@ -229,9 +226,21 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
           Row(
             children: [
               _stat('共', '$total', moyiBodyOnDark),
-              _stat('可用', '${_countOf(DetectState.ok)}', const Color(0xFF4CAF7D)),
-              _stat('部分', '${_countOf(DetectState.part)}', const Color(0xFFD8A33A)),
-              _stat('失效', '${_countOf(DetectState.dead)}', const Color(0xFFD9534F)),
+              _stat(
+                '可用',
+                '${_countOf(DetectState.ok)}',
+                const Color(0xFF4CAF7D),
+              ),
+              _stat(
+                '部分',
+                '${_countOf(DetectState.part)}',
+                const Color(0xFFD8A33A),
+              ),
+              _stat(
+                '失效',
+                '${_countOf(DetectState.dead)}',
+                const Color(0xFFD9534F),
+              ),
               _stat('高危', '$_highRisk', const Color(0xFFE0556A)),
             ],
           ),
@@ -255,7 +264,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                 value: _entries.isEmpty ? null : _cursor / _entries.length,
                 minHeight: 4,
                 backgroundColor: moyiDarkCardBorder,
-                valueColor: const AlwaysStoppedAnimation<Color>(moyiGold),
+                valueColor: AlwaysStoppedAnimation<Color>(moyiGold),
               ),
             ),
           ],
@@ -294,9 +303,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
         decoration: BoxDecoration(
           color: active ? moyiGold.withValues(alpha: 0.16) : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: active ? moyiGold : moyiDarkCardBorder,
-          ),
+          border: Border.all(color: active ? moyiGold : moyiDarkCardBorder),
         ),
         child: Text(
           label,
@@ -316,12 +323,13 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
       children: [
         Text(
           value,
-          style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: color,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        Text(
-          label,
-          style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
-        ),
+        Text(label, style: TextStyle(color: moyiMutedOnDark, fontSize: 11)),
       ],
     ),
   );
@@ -335,8 +343,8 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
             children: [
               Expanded(
                 child: TextField(
-                  style: const TextStyle(color: moyiBodyOnDark, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: moyiBodyOnDark, fontSize: 13),
+                  decoration: InputDecoration(
                     isDense: true,
                     hintText: '搜站名 / 类型 / 关键词',
                     hintStyle: TextStyle(color: moyiMutedOnDark, fontSize: 13),
@@ -394,17 +402,11 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
   Widget _stateDropdown() => DropdownButtonHideUnderline(
     child: DropdownButton<DetectState?>(
       value: _stateFilter,
-      hint: const Text(
-        '状态',
-        style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
-      ),
+      hint: Text('状态', style: TextStyle(color: moyiMutedOnDark, fontSize: 12)),
       dropdownColor: const Color(0xFF1B1A20),
-      style: const TextStyle(color: moyiBodyOnDark, fontSize: 12),
+      style: TextStyle(color: moyiBodyOnDark, fontSize: 12),
       items: [
-        const DropdownMenuItem<DetectState?>(
-          value: null,
-          child: Text('全部状态'),
-        ),
+        const DropdownMenuItem<DetectState?>(value: null, child: Text('全部状态')),
         for (final state in DetectState.values)
           DropdownMenuItem<DetectState?>(
             value: state,
@@ -418,12 +420,9 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
   Widget _levelDropdown() => DropdownButtonHideUnderline(
     child: DropdownButton<String?>(
       value: _levelFilter,
-      hint: const Text(
-        '等级',
-        style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
-      ),
+      hint: Text('等级', style: TextStyle(color: moyiMutedOnDark, fontSize: 12)),
       dropdownColor: const Color(0xFF1B1A20),
-      style: const TextStyle(color: moyiBodyOnDark, fontSize: 12),
+      style: TextStyle(color: moyiBodyOnDark, fontSize: 12),
       items: [
         const DropdownMenuItem<String?>(value: null, child: Text('全部等级')),
         for (final level in [
@@ -447,11 +446,9 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Text(
-            _entries.isEmpty
-                ? '站源管理里还没有可检测的源。先导入站点，再回来测。'
-                : '没有符合筛选的源',
+            _entries.isEmpty ? '站源管理里还没有可检测的源。先导入站点，再回来测。' : '没有符合筛选的源',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+            style: TextStyle(color: moyiMutedOnDark, fontSize: 13),
           ),
         ),
       );
@@ -490,7 +487,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                             entry.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: moyiBodyOnDark,
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -500,7 +497,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                         const SizedBox(width: 6),
                         Text(
                           entry.kind.label,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: moyiMutedOnDark,
                             fontSize: 10,
                           ),
@@ -512,10 +509,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                       result?.detail ?? '未检测',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: moyiMutedOnDark,
-                        fontSize: 11,
-                      ),
+                      style: TextStyle(color: moyiMutedOnDark, fontSize: 11),
                     ),
                   ],
                 ),
@@ -527,10 +521,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                   if (result != null)
                     Text(
                       '${result.ms}ms',
-                      style: const TextStyle(
-                        color: moyiMutedOnDark,
-                        fontSize: 10,
-                      ),
+                      style: TextStyle(color: moyiMutedOnDark, fontSize: 10),
                     ),
                   if (result?.risk != null) ...[
                     const SizedBox(height: 2),
@@ -560,7 +551,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
 
   Widget _stateBadge(DetectOutcome? result, bool current) {
     if (current) {
-      return const SizedBox(
+      return SizedBox(
         width: 40,
         child: Center(
           child: SizedBox(
@@ -602,7 +593,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
   void _showDetail(DetectOutcome result) {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF14131A),
+      backgroundColor: moyiSheetFillNow,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
@@ -617,7 +608,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
           children: [
             Text(
               result.name,
-              style: const TextStyle(
+              style: TextStyle(
                 color: moyiBodyOnDark,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -627,10 +618,10 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
             Text(
               '${result.kindLabel} · ${result.state.label} · '
               '${result.passed}/${result.total} 通过 · ${result.ms}ms',
-              style: const TextStyle(color: moyiMutedOnDark, fontSize: 12),
+              style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
             ),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               '检测步骤',
               style: TextStyle(
                 color: moyiBodyOnDark,
@@ -659,7 +650,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                       child: Text(
                         '${step.label}：${step.detail}'
                         '${step.counted ? '' : '（不计数）'} · ${step.ms}ms',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: moyiMutedOnDark,
                           fontSize: 12,
                           height: 1.4,
@@ -673,7 +664,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Text(
+                  Text(
                     '风险扫描',
                     style: TextStyle(
                       color: moyiBodyOnDark,
@@ -694,7 +685,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
               ),
               const SizedBox(height: 6),
               if (result.risk!.findings.isEmpty)
-                const Text(
+                Text(
                   '没有命中任何规则',
                   style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
                 )
@@ -725,7 +716,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                               child: Text(
                                 '${finding.name} · 第 ${finding.line} 行 · '
                                 '+${finding.score}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: moyiBodyOnDark,
                                   fontSize: 11,
                                 ),
@@ -737,7 +728,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                           const SizedBox(height: 4),
                           Text(
                             finding.snippet,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: moyiMutedOnDark,
                               fontSize: 10,
                               fontFamily: 'monospace',
@@ -768,7 +759,7 @@ class _SourceDetectPageState extends State<SourceDetectPage> {
                     : (_visible.length == _entries.length
                           ? '共 ${_entries.length} 个源'
                           : '筛选出 ${_visible.length} 个'),
-                style: const TextStyle(color: moyiMutedOnDark, fontSize: 11),
+                style: TextStyle(color: moyiMutedOnDark, fontSize: 11),
               ),
             ),
             const SizedBox(width: 10),

@@ -443,16 +443,14 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     if (SiteDetectResults.instance.running.value) return;
     final targets = detectTargetsFor(_entries.map((entry) => entry.id));
     if (targets.isEmpty) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('这里没有可检测的站')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('这里没有可检测的站')));
       return;
     }
     // 2026-12-08 用户令第二版：用户点了不知道这是检测、也不知道在后台跑，
     // 这里先明确一句（不弹确认框、不挡操作）。
-    _snackHere(
-      '后台检测 ${targets.length} 个站（结构·可达·取样），不影响你操作，跑完出报告',
-    );
+    _snackHere('后台检测 ${targets.length} 个站（结构·可达·取样），不影响你操作，跑完出报告');
     unawaited(_runDetectBatch(targets));
   }
 
@@ -484,11 +482,8 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
               iconSize: 18,
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(
-                width: 30,
-                height: 30,
-              ),
-              icon: const Icon(Icons.troubleshoot, color: moyiCyan),
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              icon: Icon(Icons.troubleshoot, color: moyiCyan),
               onPressed: _runDetectAll,
             ),
           );
@@ -500,7 +495,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 12,
                   height: 12,
                   child: CircularProgressIndicator(
@@ -512,7 +507,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 Text(
                   '检测中 ${progress.done}/${progress.total}',
                   key: const ValueKey('site-grid-detect-progress'),
-                  style: const TextStyle(fontSize: 12, color: moyiCyan),
+                  style: TextStyle(fontSize: 12, color: moyiCyan),
                 ),
               ],
             ),
@@ -793,10 +788,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     // 护栏二：这是 App 自己复制的口令，落摘要防全局剪贴板
     // 监听回前台时把自己的口令又弹回来问导入。
     await markHaikuoSelfCopiedText(code);
-    final outcome = await SharePlusLite.share(
-      title: '海阔规则分享',
-      text: code,
-    );
+    final outcome = await SharePlusLite.share(title: '海阔规则分享', text: code);
     if (!mounted) return;
     // 12.63：云端短码传不上去时会回落成几百字的 ￥ 长口令（还能导，只是长）。
     // 这时候要如实告诉用户是网络没传上去，别让他以为短码功能又没了。
@@ -1053,13 +1045,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
 
   void _snackHere(String text) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+      SnackBar(content: Text(text), duration: Duration(seconds: 2)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    const selectedColor = moyiCyan;
+    final selectedColor = moyiCyan;
     final searching = _query.isNotEmpty;
     // 搜索只过滤活动区内的站，不跨区拉别的区的站进来。
     final zoneEntries = _zoneEntries(_zoneIndex);
@@ -1112,10 +1104,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                     Text(
                       '共 ${_entries.length} 站',
                       key: const ValueKey('site-grid-count'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: moyiMutedOnDark,
-                      ),
+                      style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                     ),
                   ],
                   const Spacer(),
@@ -1130,7 +1119,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                     IconButton(
                       key: const ValueKey('site-grid-batch'),
                       tooltip: '批量管理',
-                      icon: const Icon(Icons.checklist, color: moyiCyan),
+                      icon: Icon(Icons.checklist, color: moyiCyan),
                       onPressed: _enterBatchMode,
                     ),
                   // 右上角导入入口（2026-11-29 用户令，照魔蚁
@@ -1142,10 +1131,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                     IconButton(
                       key: const ValueKey('site-grid-import'),
                       tooltip: '导入站点',
-                      icon: const Icon(
-                        Icons.library_add_outlined,
-                        color: moyiCyan,
-                      ),
+                      icon: Icon(Icons.library_add_outlined, color: moyiCyan),
                       onPressed: () {
                         final handler = widget.onImport!;
                         Navigator.of(context).pop();
@@ -1163,12 +1149,12 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                 style: const TextStyle(color: Colors.white, fontSize: 14),
                 decoration: InputDecoration(
                   hintText: '搜索站点名称',
-                  hintStyle: const TextStyle(color: moyiMutedOnDark),
-                  prefixIcon: const Icon(Icons.search, color: moyiMutedOnDark),
+                  hintStyle: TextStyle(color: moyiMutedOnDark),
+                  prefixIcon: Icon(Icons.search, color: moyiMutedOnDark),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.clear, color: moyiMutedOnDark),
+                          icon: Icon(Icons.clear, color: moyiMutedOnDark),
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
@@ -1188,13 +1174,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
               ),
               if (_batchMode) ...[
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   '点站点勾选，底部可一键删除／卸载；内置站卸载后可在「站源管理」装回',
                   style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                 ),
               ] else if (widget.onDeleteSite != null) ...[
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   '长按站点可删除或隐藏，右上角可批量管理',
                   style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                 ),
@@ -1215,7 +1201,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                     }
                   },
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
+                    duration: Duration(milliseconds: 280),
                     // 翻页滑动：新区从行进方向那侧滑进来、旧区向反方向
                     // 滑出去（AnimatedSwitcher 对出场子项反向跑同一
                     // builder）。前翻（_flipDirection=1）新区从右侧滑入，
@@ -1264,13 +1250,13 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           Text(
             '已选 $count 个',
             key: const ValueKey('site-grid-batch-count'),
-            style: const TextStyle(fontSize: 13, color: moyiBodyOnDark),
+            style: TextStyle(fontSize: 13, color: moyiBodyOnDark),
           ),
           const Spacer(),
           TextButton(
             key: const ValueKey('site-grid-batch-cancel'),
             onPressed: _batchBusy ? null : _exitBatchMode,
-            child: const Text('取消', style: TextStyle(color: moyiMutedOnDark)),
+            child: Text('取消', style: TextStyle(color: moyiMutedOnDark)),
           ),
           if (widget.onExportHikerBatch != null) ...[
             const SizedBox(width: 6),
@@ -1279,7 +1265,10 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
               onPressed: count == 0 || _batchBusy ? null : _runBatchExport,
               style: OutlinedButton.styleFrom(
                 foregroundColor: moyiCyan,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
               ),
               icon: const Icon(Icons.file_download_outlined, size: 18),
               label: const Text('导出'),
@@ -1382,7 +1371,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
           child: Text(
             emptyText,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, color: moyiMutedOnDark),
+            style: TextStyle(fontSize: 14, color: moyiMutedOnDark),
           ),
         ),
       );
@@ -1411,7 +1400,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
       return Center(
         child: Text(
           searching ? '没有匹配的站点' : '还没有插件站，去「我的 → 插件管理」安装',
-          style: const TextStyle(fontSize: 14, color: moyiMutedOnDark),
+          style: TextStyle(fontSize: 14, color: moyiMutedOnDark),
         ),
       );
     }
@@ -1523,9 +1512,7 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
     final tile = InkWell(
       key: ValueKey('site-grid-row-${entry.id}'),
       onTap: _batchMode
-          ? (selectable && !_batchBusy
-                ? () => _toggleBatchEntry(entry)
-                : null)
+          ? (selectable && !_batchBusy ? () => _toggleBatchEntry(entry) : null)
           : () => Navigator.pop(context, entry.id),
       onLongPress: _batchMode
           ? null
@@ -1589,7 +1576,10 @@ class _SiteGridDialogState extends State<SiteGridDialog> {
                         decoration: BoxDecoration(
                           color: _healthTierColor(tier),
                           shape: BoxShape.circle,
-                          border: Border.all(color: moyiSheetFillNow, width: 1.5),
+                          border: Border.all(
+                            color: moyiSheetFillNow,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                     ),

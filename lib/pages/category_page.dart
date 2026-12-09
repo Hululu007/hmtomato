@@ -864,15 +864,12 @@ class _CategoryPageState extends State<CategoryPage> {
     } else {
       // 构造客户端也要有上限：旧实现这段裸等，注册表加载卡住时
       // 作品永远取不出来、转圈没有尽头。
-      final client = await _moyiClientFor(siteId).timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => null,
-      );
+      final client = await _moyiClientFor(
+        siteId,
+      ).timeout(const Duration(seconds: 10), onTimeout: () => null);
       if (client == null) return const [];
       try {
-        cats = await client.categories().timeout(
-          const Duration(seconds: 30),
-        );
+        cats = await client.categories().timeout(const Duration(seconds: 30));
       } catch (_) {
         return const [];
       }
@@ -1121,86 +1118,86 @@ class _CategoryPageState extends State<CategoryPage> {
               neon: neon,
             ),
           ),
-            if (_loading)
-              Padding(
-                padding: const EdgeInsets.only(top: 120),
-                // 霓虹深底上转圈用霓虹青（与影视频道分支同值），墨水屏
-                // 仍走官方金，避免深金在深底上发暗。
-                child: CircularProgressIndicator(
-                  color: neon ? moyiCyan : HomePalette.accent,
-                ),
-              )
-            else if (_error != null)
-              Expanded(
-                child: Center(
-                  child: HomeStateView(
-                    key: const Key('category_retry'),
-                    icon: LucideIcons.cloud_off,
-                    title: _error!,
-                    actionLabel: '重试',
-                    actionIcon: LucideIcons.refresh_cw,
-                    onAction: () => _load(tab: _tabValue),
-                  ),
-                ),
-              )
-            else if (front != null || _isVideoTab)
-              Expanded(
-                // 列数按实际内容区宽度算：手机仍是官方三列，桌面按 170dp
-                // 一颗的目标宽度加列，免得 chip 被拉成细长横条。
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final columns = _chipColumnsFor(
-                            constraints.maxWidth - categoryDimRailWidth - 32,
-                          );
-                          _columns = columns;
-                          return Row(
-                            children: [
-                              Container(
-                                // 霓虹下左栏与内容区的分隔线：白 14% 竖线
-                                // （与顶栏分隔线同一档）。
-                                decoration: neon
-                                    ? BoxDecoration(
-                                        border: Border(
-                                          right: BorderSide(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    : null,
-                                child: CategoryDimRail(
-                                  titles: [
-                                    for (final section in _sections)
-                                      section.title,
-                                  ],
-                                  selectedIndex: _selected,
-                                  onSelect: _scrollToSection,
-                                  neon: neon,
-                                ),
-                              ),
-                              Expanded(
-                                child: _SectionList(
-                                  state: this,
-                                  columns: columns,
-                                  onTileTap: _onTileTap,
-                                  neon: neon,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+          if (_loading)
+            Padding(
+              padding: const EdgeInsets.only(top: 120),
+              // 霓虹深底上转圈用霓虹青（与影视频道分支同值），墨水屏
+              // 仍走官方金，避免深金在深底上发暗。
+              child: CircularProgressIndicator(
+                color: neon ? moyiCyan : HomePalette.accent,
+              ),
+            )
+          else if (_error != null)
+            Expanded(
+              child: Center(
+                child: HomeStateView(
+                  key: const Key('category_retry'),
+                  icon: LucideIcons.cloud_off,
+                  title: _error!,
+                  actionLabel: '重试',
+                  actionIcon: LucideIcons.refresh_cw,
+                  onAction: () => _load(tab: _tabValue),
                 ),
               ),
-          ],
-        ),
-      );
+            )
+          else if (front != null || _isVideoTab)
+            Expanded(
+              // 列数按实际内容区宽度算：手机仍是官方三列，桌面按 170dp
+              // 一颗的目标宽度加列，免得 chip 被拉成细长横条。
+              child: Column(
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final columns = _chipColumnsFor(
+                          constraints.maxWidth - categoryDimRailWidth - 32,
+                        );
+                        _columns = columns;
+                        return Row(
+                          children: [
+                            Container(
+                              // 霓虹下左栏与内容区的分隔线：白 14% 竖线
+                              // （与顶栏分隔线同一档）。
+                              decoration: neon
+                                  ? BoxDecoration(
+                                      border: Border(
+                                        right: BorderSide(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              child: CategoryDimRail(
+                                titles: [
+                                  for (final section in _sections)
+                                    section.title,
+                                ],
+                                selectedIndex: _selected,
+                                onSelect: _scrollToSection,
+                                neon: neon,
+                              ),
+                            ),
+                            Expanded(
+                              child: _SectionList(
+                                state: this,
+                                columns: columns,
+                                onTileTap: _onTileTap,
+                                neon: neon,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
     return Scaffold(
       backgroundColor: neon ? Colors.transparent : palette.canvas,
       body: neon ? MoyiPageBackground(child: body) : body,
@@ -1222,18 +1219,13 @@ class _CategoryPageState extends State<CategoryPage> {
           ? Center(
               child: Text(
                 _moyiSort == 'finished' ? '该分类下暂无完结作品' : '没有符合筛选的作品',
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFFB9B2D6),
-                ),
+                style: TextStyle(fontSize: 14, color: moyiMutedNow),
               ),
             )
           : MoyiChannelWorksGrid(works: visible, onTap: _onMoyiWorkTap);
     } else if ((_loading && _unifiedData == null && _singleData == null) ||
         _moyiWorksLoading) {
-      gridBody = const Center(
-        child: CircularProgressIndicator(color: moyiCyan),
-      );
+      gridBody = Center(child: CircularProgressIndicator(color: moyiCyan));
     } else if (_error != null && _unifiedData == null && _singleData == null) {
       gridBody = Center(
         child: HomeStateView(
@@ -1256,10 +1248,10 @@ class _CategoryPageState extends State<CategoryPage> {
         ),
       );
     } else {
-      gridBody = const Center(
+      gridBody = Center(
         child: Text(
           '该分类下暂无作品',
-          style: TextStyle(fontSize: 14, color: Color(0xFFB9B2D6)),
+          style: TextStyle(fontSize: 14, color: moyiMutedNow),
         ),
       );
     }
@@ -1276,10 +1268,7 @@ class _CategoryPageState extends State<CategoryPage> {
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                 child: Text(
                   '有 $_moyiFailedSources 个站没响应，已先显示其余站的内容',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFFB9B2D6),
-                  ),
+                  style: TextStyle(fontSize: 11, color: moyiMutedNow),
                 ),
               ),
               Expanded(child: gridBody),
@@ -1287,7 +1276,7 @@ class _CategoryPageState extends State<CategoryPage> {
           )
         : gridBody;
     return Container(
-      decoration: const BoxDecoration(gradient: moyiPageGradient),
+      decoration: BoxDecoration(gradient: moyiPageGradient),
       child: SafeArea(
         bottom: false,
         child: Column(
@@ -1432,11 +1421,7 @@ class _MoyiHeader extends StatelessWidget {
           circle(
             key: const ValueKey('moyi_rank'),
             onTap: onRank,
-            child: const Icon(
-              LucideIcons.trophy,
-              size: 20,
-              color: Colors.white,
-            ),
+            child: Icon(LucideIcons.trophy, size: 20, color: Colors.white),
           ),
         ],
       ),
@@ -1463,7 +1448,7 @@ class _MoyiFilterRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const selectedGradient = moyiSelectedGradient;
+    final selectedGradient = moyiSelectedGradient;
     Widget pill({
       required String label,
       required bool selected,
@@ -1477,7 +1462,7 @@ class _MoyiFilterRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 13),
+          padding: EdgeInsets.symmetric(horizontal: 13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             gradient: selected ? selectedGradient : null,
@@ -1493,7 +1478,7 @@ class _MoyiFilterRow extends StatelessWidget {
                 Icon(
                   icon,
                   size: 15,
-                  color: selected ? Colors.black87 : const Color(0xFFD8D2EE),
+                  color: selected ? moyiOnAccentNow : moyiInkNow,
                 ),
                 const SizedBox(width: 4),
               ],
@@ -1502,7 +1487,7 @@ class _MoyiFilterRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                  color: selected ? Colors.black87 : const Color(0xFFD8D2EE),
+                  color: selected ? moyiOnAccentNow : moyiInkNow,
                 ),
               ),
             ],
@@ -1529,7 +1514,7 @@ class _MoyiFilterRow extends StatelessWidget {
               child: Container(
                 width: 40,
                 height: 40,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: moyiPrimaryGradient,
                 ),
@@ -1561,11 +1546,7 @@ class _MoyiFilterRow extends StatelessWidget {
                         ),
                         const Spacer(),
                         if (type == entry.$1)
-                          const Icon(
-                            LucideIcons.check,
-                            size: 16,
-                            color: moyiCyan,
-                          ),
+                          Icon(LucideIcons.check, size: 16, color: moyiCyan),
                       ],
                     ),
                   ),
@@ -1583,18 +1564,14 @@ class _MoyiFilterRow extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      LucideIcons.chevron_down,
-                      size: 15,
-                      color: Color(0xFFD8D2EE),
-                    ),
+                    Icon(LucideIcons.chevron_down, size: 15, color: moyiInkNow),
                     const SizedBox(width: 4),
                     Text(
                       typeLabel(type),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
-                        color: Color(0xFFD8D2EE),
+                        color: moyiInkNow,
                       ),
                     ),
                   ],
@@ -1682,9 +1659,7 @@ class _MoyiLeftRail extends StatelessWidget {
                     Icon(
                       icon,
                       size: 15,
-                      color: isSelected
-                          ? Colors.black87
-                          : const Color(0xFFB9B2D6),
+                      color: isSelected ? Colors.black87 : moyiMutedNow,
                     ),
                     const SizedBox(width: 5),
                     Expanded(
@@ -1697,9 +1672,7 @@ class _MoyiLeftRail extends StatelessWidget {
                           fontWeight: isSelected
                               ? FontWeight.w800
                               : FontWeight.w500,
-                          color: isSelected
-                              ? Colors.black87
-                              : const Color(0xFFB9B2D6),
+                          color: isSelected ? Colors.black87 : moyiMutedNow,
                         ),
                       ),
                     ),
@@ -1758,7 +1731,7 @@ class _VideoModeRow extends StatelessWidget {
         labelStyle: TextStyle(
           fontSize: 13,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? Colors.black87 : const Color(0xFFD8D2EE),
+          color: selected ? moyiOnAccentNow : moyiInkNow,
         ),
         backgroundColor: Colors.white.withValues(alpha: 0.08),
         side: BorderSide(
@@ -1837,7 +1810,7 @@ class _UnifiedSearchRow extends StatelessWidget {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(20),
-                  borderSide: const BorderSide(color: moyiCyan),
+                  borderSide: BorderSide(color: moyiCyan),
                 ),
               ),
               onChanged: onChanged,
@@ -2177,7 +2150,11 @@ class _ChipRow extends StatelessWidget {
 /// 霓虹模式下与本页影视频道 pill 同一套深底配色：白 8% 底 + 白 14%
 /// 描边、淡紫白字，尺寸与浅色态一致（26dp 高、13sp 字）。
 class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({required this.tile, required this.onTap, this.neon = false});
+  const _CategoryChip({
+    required this.tile,
+    required this.onTap,
+    this.neon = false,
+  });
 
   final CategoryTile tile;
   final VoidCallback onTap;
@@ -2189,7 +2166,7 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
     // 霓虹深底上的 chip 字色与影视频道 pill 的未选字同值（淡紫白）。
-    const neonText = Color(0xFFD8D2EE);
+    final neonText = moyiInkNow;
     return Padding(
       padding: const EdgeInsets.only(top: 5, bottom: 3),
       child: HomePressable(

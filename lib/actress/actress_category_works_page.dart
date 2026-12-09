@@ -71,10 +71,7 @@ typedef CategoryMountedLoader =
       String actressName,
     );
 typedef CategoryOnlineLoader =
-    Future<List<CategoryWorkItem>> Function(
-      MissavCategory category,
-      int page,
-    );
+    Future<List<CategoryWorkItem>> Function(MissavCategory category, int page);
 
 class ActressCategoryWorksPage extends StatefulWidget {
   const ActressCategoryWorksPage({
@@ -108,8 +105,7 @@ class ActressCategoryWorksPage extends StatefulWidget {
       _ActressCategoryWorksPageState();
 }
 
-class _ActressCategoryWorksPageState
-    extends State<ActressCategoryWorksPage> {
+class _ActressCategoryWorksPageState extends State<ActressCategoryWorksPage> {
   var _items = <CategoryWorkItem>[];
   final _seenCodes = <String>{};
   var _loading = true;
@@ -150,13 +146,17 @@ class _ActressCategoryWorksPageState
     final actress = widget.actressName.trim();
     try {
       // 本地先行。
-      final local = await (widget.localLoader ??
-          _defaultLocalLoader)(category, actress);
+      final local = await (widget.localLoader ?? _defaultLocalLoader)(
+        category,
+        actress,
+      );
       if (!mounted) return;
       setState(() => _absorb(local));
       // 挂载其次（2026-11-30 挂载汇总令：关联也算挂载份）。
-      final mountedRows = await (widget.mountedLoader ??
-          _defaultMountedLoader)(category, actress);
+      final mountedRows = await (widget.mountedLoader ?? _defaultMountedLoader)(
+        category,
+        actress,
+      );
       if (!mounted) return;
       setState(() => _absorb(mountedRows));
       // 在线补齐（同分类两页，第一段口径见 _defaultOnlineLoader）。
@@ -174,9 +174,7 @@ class _ActressCategoryWorksPageState
                 if (actress.isEmpty ||
                     row.title.contains(actress) ||
                     (row.code.isNotEmpty &&
-                        avCodeMatchKeys(
-                          row.code,
-                        ).any(_seenCodes.contains)))
+                        avCodeMatchKeys(row.code).any(_seenCodes.contains)))
                   row,
             ]);
           });
@@ -363,7 +361,7 @@ class _ActressCategoryWorksPageState
               child: Text(
                 _loading && _items.isEmpty ? '' : '共 ${_items.length} 部',
                 key: const ValueKey('category-works-total'),
-                style: const TextStyle(color: AvStyle.dim, fontSize: 13),
+                style: TextStyle(color: AvStyle.dim, fontSize: 13),
               ),
             ),
           ),
@@ -386,13 +384,13 @@ class _ActressCategoryWorksPageState
             Text(
               error,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AvStyle.warm),
+              style: TextStyle(color: AvStyle.warm),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AvStyle.accent,
-                side: const BorderSide(color: AvStyle.border),
+                side: BorderSide(color: AvStyle.border),
               ),
               onPressed: () => unawaited(_load()),
               child: const Text('重试'),
@@ -408,13 +406,13 @@ class _ActressCategoryWorksPageState
           children: [
             Text(
               '「${widget.category.name}」暂时没有取到作品',
-              style: const TextStyle(color: AvStyle.dim),
+              style: TextStyle(color: AvStyle.dim),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AvStyle.accent,
-                side: const BorderSide(color: AvStyle.border),
+                side: BorderSide(color: AvStyle.border),
               ),
               onPressed: () => unawaited(_load()),
               child: const Text('重试'),
@@ -427,7 +425,7 @@ class _ActressCategoryWorksPageState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_onlineFailed)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Text(
               '在线部分暂时没取到，下面是本地与挂载库的作品',
@@ -478,12 +476,12 @@ class _CategoryWorkCard extends StatelessWidget {
               child: SizedBox(
                 width: double.infinity,
                 child: item.cover.isEmpty
-                    ? const ColoredBox(color: AvStyle.fieldFill)
+                    ? ColoredBox(color: AvStyle.fieldFill)
                     : Image.network(
                         item.cover,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
-                            const ColoredBox(color: AvStyle.fieldFill),
+                            ColoredBox(color: AvStyle.fieldFill),
                       ),
               ),
             ),
@@ -493,11 +491,7 @@ class _CategoryWorkCard extends StatelessWidget {
             item.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12,
-              height: 1.25,
-              color: AvStyle.text,
-            ),
+            style: TextStyle(fontSize: 12, height: 1.25, color: AvStyle.text),
           ),
           Text(
             [
@@ -506,7 +500,7 @@ class _CategoryWorkCard extends StatelessWidget {
             ].join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: AvStyle.dim),
+            style: TextStyle(fontSize: 11, color: AvStyle.dim),
           ),
         ],
       ),
