@@ -82,8 +82,10 @@ class MagnetWebHit {
 /// 一个已实证磁力站的取数路：给取数函数与番号，回这个站
 /// 给这部的全部磁力（链接形态与详情页 JavDB 磁力同形）。
 /// 查不到回空；真失败抛错（服务层记日志后按落空处理）。
-typedef MagnetWebSourceRun =
-    Future<List<MagnetLink>> Function(MagnetWebFetch fetch, String code);
+typedef MagnetWebSourceRun = Future<List<MagnetLink>> Function(
+  MagnetWebFetch fetch,
+  String code,
+);
 
 class MagnetWebSource {
   const MagnetWebSource({
@@ -100,6 +102,7 @@ class MagnetWebSource {
 /// 磁力站名单（顺序即合并优先序）：javpk、1wk 两站，
 /// 均为实证站（见文件头）。
 final magnetWebSources = <MagnetWebSource>[
+  MagnetWebSource(id: 'ltxlib', label: 'LTXlib', run: ltxlibMagnetsForCode),
   MagnetWebSource(id: 'javpk', label: 'JavPK', run: javpkMagnetsForCode),
   MagnetWebSource(
     id: 'onewk',
@@ -370,9 +373,8 @@ String? javpkArticlePathOf(String searchHtml, String code) {
     final text = javdbHtmlUnescape(
       match.group(2)!.replaceAll(RegExp(r'<[^>]+>'), ''),
     ).trim();
-    final bracket = RegExp(
-      r'^\[\s*([A-Za-z0-9][A-Za-z0-9-]*)\s*\]',
-    ).firstMatch(text);
+    final bracket = RegExp(r'^\[\s*([A-Za-z0-9][A-Za-z0-9-]*)\s*\]')
+        .firstMatch(text);
     if (bracket == null) continue;
     if (avCodeKeysOverlap(bracket.group(1)!, code)) return match.group(1)!;
   }
@@ -393,9 +395,8 @@ final _javpkDatePattern = RegExp(
 /// + infohash 完整才收）。名字里的 [大小][日期] 拆进
 /// sizeLabel/date，行尾格的标记（字幕/高清等）进 tags。
 List<MagnetLink> javpkMagnetsOf(String articleHtml) {
-  final table = RegExp(
-    r'<table id="Magnet-cont"[^>]*>([\s\S]*?)</table>',
-  ).firstMatch(articleHtml);
+  final table = RegExp(r'<table id="Magnet-cont"[^>]*>([\s\S]*?)</table>')
+      .firstMatch(articleHtml);
   if (table == null) return const [];
   final links = <MagnetLink>[];
   final seen = <String>{};
@@ -403,9 +404,8 @@ List<MagnetLink> javpkMagnetsOf(String articleHtml) {
     r'<tr>([\s\S]*?)</tr>',
   ).allMatches(table.group(1)!)) {
     final body = row.group(1)!;
-    final anchor = RegExp(
-      r'<a id="([A-Za-z0-9+/=]{40,})"[^>]*>([\s\S]*?)</a>',
-    ).firstMatch(body);
+    final anchor = RegExp(r'<a id="([A-Za-z0-9+/=]{40,})"[^>]*>([\s\S]*?)</a>')
+        .firstMatch(body);
     if (anchor == null) continue;
     final magnet = _javpkDecodeMagnet(anchor.group(1)!);
     if (magnet == null) continue;
@@ -490,4 +490,83 @@ Future<List<MagnetLink>> javpkMagnetsForCode(
   if (path == null) return const [];
   final articleHtml = await fetch('$javpkBaseUrl$path');
   return javpkMagnetsOf(articleHtml);
+}
+
+// ---------------------------------------------------------------------------
+// LTXlib（ltxlib.dpdns.org）取数路：用户 2026-12-09 指定内置
+// 磁力源。详情直达 /movie/{番号}（如 /movie/IPX-811），搜索
+// /?q={番号}。站为 SPA、沙箱出口拉不到原文实证，解析走通用
+// 提取：页面/内嵌 JSON 里的 magnet 明文、&amp;/\u0026 转义、
+// base64 藏磁力三种形态全收，逐条验 infohash；dn 作名字。
+// ---------------------------------------------------------------------------
+
+const ltxlibBaseUrl = 'https://ltxlib.dpdns.org';
+
+String _ltxUnescape(String s) => s
+    .replaceAll('&amp;', '&')
+    .replaceAll(r'\u0026', '&')
+    .replaceAll(r'\/', '/');
+
+/// 从任意文本提取磁力（纯函数）：明文 + base64 块。
+List<MagnetLink> ltxlibMagnetsOf(String body, {String code = ''}) {
+  final text = _ltxUnescape(body);
+  final links = <MagnetLink>[];
+  final seen = <String>{};
+  void add(String magnet) {
+    final m = _ltxUnescape(magnet).trim();
+    final hash = pan115InfoHashOf(m);
+    if (hash.isEmpty || !seen.add(hash)) return;
+    var name = '';
+    final dn = RegExp(r'[?&]dn=([^&"\\ ]+)').firstMatch(m);
+    if (dn != null) {
+      try {
+        name = Uri.decodeQueryComponent(dn.group(1)!);
+      } catch (_) {
+        name = dn.group(1)!;
+      }
+    }
+    if (name.isEmpty) name = code.isEmpty ? 'LTXlib 磁力' : code;
+    links.add(MagnetLink(name: name, url: m));
+  }
+
+  for (final match in RegExp(
+    r'magnet:\?xt=urn:btih:[^\s"<>\\]+',
+    caseSensitive: false,
+  ).allMatches(text)) {
+    add(match.group(0)!);
+  }
+  // base64 藏磁力（javpk 同款形态兜底）
+  for (final match in RegExp(r'[A-Za-z0-9+/=]{60,}').allMatches(text)) {
+    final decoded = _javpkDecodeMagnet(match.group(0)!);
+    if (decoded != null) add(decoded);
+  }
+  return links;
+}
+
+/// LTXlib 按番号取磁力：直达详情页提取；落空再走搜索页
+/// 认 /movie/ 链接进详情。任一步落空回空，不抛错拖链。
+Future<List<MagnetLink>> ltxlibMagnetsForCode(
+  MagnetWebFetch fetch,
+  String code,
+) async {
+  final query = code.trim().toUpperCase();
+  if (query.isEmpty) return const [];
+  final detail = await fetch(
+    '$ltxlibBaseUrl/movie/${Uri.encodeComponent(query)}',
+  );
+  final direct = ltxlibMagnetsOf(detail, code: query);
+  if (direct.isNotEmpty) return direct;
+  final search = await fetch(
+    '$ltxlibBaseUrl/?q=${Uri.encodeQueryComponent(query)}',
+  );
+  final fromSearch = ltxlibMagnetsOf(search, code: query);
+  if (fromSearch.isNotEmpty) return fromSearch;
+  for (final match in RegExp(
+    r'/movie/([A-Za-z0-9][A-Za-z0-9-]*)',
+  ).allMatches(_ltxUnescape(search))) {
+    if (!avCodeKeysOverlap(match.group(1)!, query)) continue;
+    final page = await fetch('$ltxlibBaseUrl/movie/${match.group(1)}');
+    return ltxlibMagnetsOf(page, code: query);
+  }
+  return const [];
 }
