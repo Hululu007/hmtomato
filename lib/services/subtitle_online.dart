@@ -516,6 +516,9 @@ class MountedSubtitle {
     this.enabled = true,
     this.delayMs = 0,
     this.fontScale = 1.0,
+    this.sourceId = '',
+    this.cacheFile = '',
+    this.localPath = '',
   });
 
   final String name;
@@ -526,6 +529,17 @@ class MountedSubtitle {
   final int delayMs;
   final double fontScale;
 
+  /// 选中字幕源标识（快照恢复用）：在线 `online:{站}:{id}`、
+  /// 本地 `local:{文件名}`、缓存直挂沿用落缓存时的标识。
+  final String sourceId;
+
+  /// 在线字幕缓存文件名（online_subtitles 目录下），MPV 页
+  /// 按它拼 file:// 外挂轨；本地导入为空。
+  final String cacheFile;
+
+  /// 本地导入文件路径，MPV 页按它拼 file:// 外挂轨；在线为空。
+  final String localPath;
+
   MountedSubtitle copyWith({bool? enabled, int? delayMs, double? fontScale}) {
     return MountedSubtitle(
       name: name,
@@ -533,6 +547,9 @@ class MountedSubtitle {
       enabled: enabled ?? this.enabled,
       delayMs: delayMs ?? this.delayMs,
       fontScale: fontScale ?? this.fontScale,
+      sourceId: sourceId,
+      cacheFile: cacheFile,
+      localPath: localPath,
     );
   }
 
@@ -560,6 +577,14 @@ class MountedSubtitle {
 /// 全局挂载点：字幕菜单写入，播放器字幕层监听。
 final ValueNotifier<MountedSubtitle?> mountedSubtitle =
     ValueNotifier<MountedSubtitle?>(null);
+
+/// 在线字幕缓存文件名（落缓存与挂载凭据共用同一拼法，与
+/// [_cacheSubtitle] 落盘名一致，MPV 页按它找文件）。
+String cacheFileNameFor(OnlineSubtitle sub, String fileName) =>
+    '${sub.site.name}_${sub.id}_$fileName'.replaceAll(
+      RegExp(r'[^\w.\-]'),
+      '_',
+    );
 
 /// 三站搜索+下载服务。网络失败逐站吞掉、汇总其余站结果；
 /// 全失败抛错给 UI 明说。
@@ -722,7 +747,12 @@ class OnlineSubtitleService {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   /// AVSub 下载（实探通）：字幕页取 revid → download_page →
@@ -780,7 +810,12 @@ class OnlineSubtitleService {
     );
     if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   /// JavSub 下载（未验：沙箱 CF 挡）：详情页找 srt/zip 直链。
@@ -814,7 +849,12 @@ class OnlineSubtitleService {
     );
     if (cues.isEmpty) throw SubtitlePackException('字幕文件解析不出内容');
     unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
-    return MountedSubtitle(name: sub.label, cues: cues);
+    return MountedSubtitle(
+      name: sub.label,
+      cues: cues,
+      sourceId: 'online:${sub.site.name}:${sub.id}',
+      cacheFile: cacheFileNameFor(sub, picked.name),
+    );
   }
 
   Future<String> _resolveDownloadUrl(OnlineSubtitle sub) async {
@@ -850,10 +890,7 @@ class OnlineSubtitleService {
       final dir = await getApplicationSupportDirectory();
       final cacheDir = Directory('${dir.path}/online_subtitles');
       await cacheDir.create(recursive: true);
-      final safe = '${sub.site.name}_${sub.id}_$fileName'.replaceAll(
-        RegExp(r'[^\w.\-]'),
-        '_',
-      );
+      final safe = cacheFileNameFor(sub, fileName);
       await File('${cacheDir.path}/$safe').writeAsBytes(bytes);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('online_subtitle_last', safe);
@@ -883,7 +920,12 @@ class OnlineSubtitleService {
     if (cues.isEmpty) {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
-    return MountedSubtitle(name: name, cues: cues);
+    return MountedSubtitle(
+      name: name,
+      cues: cues,
+      sourceId: 'local:$name',
+      localPath: path,
+    );
   }
 }
 
@@ -1072,7 +1114,11 @@ class AutoSubtitle {
       final bytes = await file.readAsBytes();
       final cues = parseSubtitleCues(fileName, decodeSubtitleBytes(bytes));
       if (cues.isEmpty) return false;
-      mountedSubtitle.value = MountedSubtitle(name: keyword, cues: cues);
+      mountedSubtitle.value = MountedSubtitle(
+        name: keyword,
+        cues: cues,
+        cacheFile: fileName,
+      );
       _mountedKeyword = keyword;
       return true;
     } catch (_) {
