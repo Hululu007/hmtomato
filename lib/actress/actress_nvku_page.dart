@@ -1193,6 +1193,8 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       _drillId = null;
       _drillName = '';
     });
+    // 切分类网格回顶（固定区不动）。
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     unawaited(_loadWorks(reset: true));
   }
 
@@ -1770,31 +1772,43 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
 
   Widget _homeTab() {
     final cats = _allCategories();
-    return RefreshIndicator(
-      color: AvStyle.accent,
-      backgroundColor: AvStyle.bg,
-      onRefresh: () => _boot(refresh: true),
-      child: ListView(
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-        children: [
-          // 快捷入口行已提升到页面级常驻（见 build），这里不再重复。
-          // 首页影片胶卷带（2026-12-09 用户令）：分类胶囊正上方，
-          // 照影视区形态——竖版作品卡+标题+角标+圆点，从右到左
-          // 滚动、可见卡静音预览播放，点卡进详情页内播。数据取
-          // 首页作品池（导入库合并流）每小时轮换一批；搜索/下钻
-          // 态不摆，未导入/无作品整条隐藏只给下方空态。
-          if (_query.isEmpty && _drillId == null) _homeFilmStrip(),
-          // 首页只有分类胶囊 + 作品（「标签」维度已于
-          // 2026-11-29 整维撤除，入口与筛选面都不留）。
-          // 2026-11-22 用户令「分类不是卡片」：分类改成一条横向胶囊
-          // 标签，置顶放在作品前面（原来是排在作品下面的两列卡片
-          // 网格，既占地方又不像分类）。
-          if (cats.isNotEmpty && _query.isEmpty)
-            _categoryChips(
-              cats,
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
-            ),
+    // 分类以上固定（2026-12-09 用户令，与影视区同口径）：胶卷带
+    // +分类胶囊行固定在网格之外，滑动时只有下方作品网格滚动。
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+          child: Column(
+            children: [
+              // 快捷入口行已提升到页面级常驻（见 build），这里不再重复。
+              // 首页影片胶卷带（2026-12-09 用户令）：分类胶囊正上方，
+              // 照影视区形态——竖版作品卡+标题+角标+圆点，从右到左
+              // 滚动、可见卡静音预览播放，点卡进详情页内播。数据取
+              // 首页作品池（导入库合并流）每小时轮换一批；搜索/下钻
+              // 态不摆，未导入/无作品整条隐藏只给下方空态。
+              if (_query.isEmpty && _drillId == null) _homeFilmStrip(),
+              // 首页只有分类胶囊 + 作品（「标签」维度已于
+              // 2026-11-29 整维撤除，入口与筛选面都不留）。
+              // 2026-11-22 用户令「分类不是卡片」：分类改成一条横向胶囊
+              // 标签，置顶放在作品前面（原来是排在作品下面的两列卡片
+              // 网格，既占地方又不像分类）。
+              if (cats.isNotEmpty && _query.isEmpty)
+                _categoryChips(
+                  cats,
+                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            color: AvStyle.accent,
+            backgroundColor: AvStyle.bg,
+            onRefresh: () => _boot(refresh: true),
+            child: ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+              children: [
           // 索引下钻态：返回行（回分类合并流）＋当前条目名。
           if (_drillId != null && _query.isEmpty)
             Padding(
@@ -1849,15 +1863,18 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
             )
           else
             _workGrid(_works, height: null),
-          if (_loadingMore)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: CircularProgressIndicator(color: AvStyle.accent),
-              ),
+                if (_loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: CircularProgressIndicator(color: AvStyle.accent),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -27,7 +27,6 @@ import '../services/source_registry.dart';
 import '../services/home_continue_preferences.dart';
 import '../services/home_page_affinity.dart';
 import '../services/library_store.dart';
-import '../services/midnight_gate.dart';
 import '../services/reading_zone_sites.dart';
 import '../services/video_category_tags.dart';
 import '../services/zone_source_gate.dart';
@@ -1159,21 +1158,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 oled: palette.oled,
                               ),
                             ),
-                            // 短剧区胶卷带（2026-12-09 用户令「都要自动
-                            // 播放预览」）：与影视区同组件同口径，分类
-                            // 条正上方，当前短剧站排名卡自动静音预览。
-                            if (state.tabIndex >= 0 &&
-                                state.tabIndex < homeCategories.length &&
-                                homeCategories[state.tabIndex].label == '短剧')
-                              SliverToBoxAdapter(
-                                child: FilmSiteStrip(
-                                  key: ValueKey(
-                                    'drama-site-strip-$_dramaSiteId',
-                                  ),
-                                  siteId: _dramaSiteId,
-                                  categoryId: _dramaCategoryId,
-                                ),
-                              ),
+                            // 短剧胶卷带只留短剧区（DramaPage）一条
+                            // （12.72 集成去重）：首页短剧页签不再重复摆。
                             if (state.tabIndex >= 0 &&
                                 state.tabIndex < homeCategories.length &&
                                 homeCategories[state.tabIndex].label == '短剧')
