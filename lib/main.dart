@@ -101,29 +101,50 @@ Future<void> main() async {
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // 网络容灾（DoH）先装再跑鉴权门：鉴权帖拉取走 package:http，
+    // 此前 HttpOverrides 在鉴权之后才装，t.me 在 DNS 污染网络下裸直连
+    // 必挂、部分用户整页「鉴权异常」。只调装配顺序，不改鉴权源与判定。
+    try {
+      await NetResiliencePreferences.instance.load();
+      HttpOverrides.global = ResilientHttpOverrides();
+    } catch (_) {
+      // 容灾装配失败不挡鉴权门，拉取退回系统 DNS。
+    }
     // 启动第一步：鉴权门（包名自检 → 签名自检 → 频道鉴权帖状态 → 解密核心）。
     // 换包名/换签名/核心解不开 = 篡改，直接退出进程，不显示任何界面；
     // 拉闸、鉴权源拉不到、断网无缓存 = 整页提示，不进主界面。
+    Future<void> bootAfterAuth() async {
+      try {
+        await _prepareRuntime();
+      } catch (error, stack) {
+        AppLog.e('main', '启动装配失败，继续挂载界面', error: error, stack: stack);
+      }
+      unawaited(ImportJobService.instance.ensureStartupChecked());
+      runApp(const ProviderScope(child: FqApp()));
+    }
+
     final auth = await AuthGate.instance.enforce();
     if (auth.verdict == AuthVerdict.tampered) {
       // killProcess 的返回类型是 Future<Never>：进程在这里就没了。
       await AuthGate.instance.killProcess();
     }
     if (!auth.allowed) {
-      runApp(AuthBlockApp(message: auth.message ?? '鉴权异常'));
+      runApp(AuthBlockApp(
+        message: auth.message ?? '鉴权异常',
+        onRetry: () async {
+          final again = await AuthGate.instance.enforce();
+          if (again.verdict == AuthVerdict.tampered) {
+            await AuthGate.instance.killProcess();
+          }
+          if (!again.allowed) return again.message ?? '鉴权异常';
+          await bootAfterAuth();
+          return null;
+        },
+      ));
       return;
     }
     // 装配失败不许挡住界面：记一条错误后照常 runApp，各页面自行退化。
-    try {
-      await _prepareRuntime();
-    } catch (error, stack) {
-      AppLog.e('main', '启动装配失败，继续挂载界面', error: error, stack: stack);
-    }
-    // 后台导入未完成识别（2026-11-28 批）：残留「导入进行中」
-    // 标记＝上次导入被系统中断，服务据此清 staging 并置中断态，
-    // 管理页会给中文提示。fail-soft，不挡启动。
-    unawaited(ImportJobService.instance.ensureStartupChecked());
-    runApp(const ProviderScope(child: FqApp()));
+    await bootAfterAuth();
   }, (error, stack) => AppLog.e('zone', '未捕获异步异常', error: error, stack: stack));
 }
 

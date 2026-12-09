@@ -254,5 +254,23 @@ void main() {
       tampered[tampered.length - 1] ^= 0x01;
       expect(AuthGate.decryptCore(tampered, cloudSig, cloudSig), isNull);
     });
+
+    test('缓存往返保留全部发布钥（第二把钥断网不误判）', () {
+      final feed = AuthFeed(
+        status: AuthStatus.ok,
+        signature: cloudSig,
+        signatures: {cloudSig, localSig},
+        raw: 'raw',
+        fetchedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      );
+      final back = AuthFeed.fromCacheJson(feed.toCacheJson());
+      expect(back, isNotNull);
+      expect(back!.signatures, containsAll(<String>[cloudSig, localSig]));
+      // 旧格式缓存（无 signatures 字段）仍可读，只含第一把。
+      final legacy = AuthFeed.fromCacheJson(
+        '{"status":"ok","signature":"$cloudSig","raw":"r","at":1700000000000}',
+      );
+      expect(legacy!.signatures, {cloudSig});
+    });
   });
 }

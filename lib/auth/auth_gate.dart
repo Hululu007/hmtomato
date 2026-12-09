@@ -36,6 +36,10 @@ const String kAuthMark = '🔐';
 /// 拉取超时（指南：8 秒；正常网络下鉴权门最多多花 3 秒）。
 const Duration kAuthFetchTimeout = Duration(seconds: 8);
 
+/// 拉取尝试次数：t.me 在部分网络下 DNS 污染/瞬断是常态，单次失败就拦
+/// 会误伤正常用户；重试只重复拉同一地址，不改鉴权源与判定。
+const int kAuthFetchAttempts = 3;
+
 /// 断网/拉取失败时缓存的宽限期。
 const Duration kAuthCacheTtl = Duration(hours: 24);
 
@@ -113,6 +117,9 @@ class AuthFeed {
   String toCacheJson() => jsonEncode({
         'status': status == AuthStatus.revoked ? 'revoked' : 'ok',
         'signature': signature,
+        // 全部发布钥都要存：只存第一把时，命中第二把钥的包断网走缓存
+        // 会被误判签名不符闪退。存的是帖子原文声明，不改验签规则。
+        'signatures': signatures.toList(),
         'raw': raw,
         'at': fetchedAt.millisecondsSinceEpoch,
       });
@@ -126,9 +133,15 @@ class AuthFeed {
       final at = DateTime.fromMillisecondsSinceEpoch(
         (map['at'] as num?)?.toInt() ?? 0,
       );
+      final sigs = (map['signatures'] as List?)
+          ?.map((e) => '$e'.toLowerCase())
+          .where((e) => RegExp(r'^[0-9a-f]{64}$').hasMatch(e))
+          .take(kAuthMaxSignatures)
+          .toSet();
       return AuthFeed(
         status: map['status'] == 'revoked' ? AuthStatus.revoked : AuthStatus.ok,
         signature: sig,
+        signatures: (sigs == null || sigs.isEmpty) ? null : sigs,
         raw: '${map['raw'] ?? ''}',
         fetchedAt: at,
       );
@@ -316,21 +329,29 @@ class AuthGate {
   }
 
   Future<AuthFeed?> _fetchFeed() async {
-    try {
-      final res = await http.get(
-        Uri.parse(kAuthFeedUrl),
-        headers: const {
-          'User-Agent':
-              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) '
-                  'Chrome/128.0.0.0 Mobile Safari/537.36',
-          'Accept-Language': 'zh-CN,zh;q=0.9',
-        },
-      ).timeout(kAuthFetchTimeout);
-      if (res.statusCode != 200) return null;
-      return AuthFeed.parse(res.body);
-    } catch (_) {
-      return null;
+    for (var attempt = 0; attempt < kAuthFetchAttempts; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 800 * attempt));
+      }
+      try {
+        final res = await http.get(
+          Uri.parse(kAuthFeedUrl),
+          headers: const {
+            'User-Agent':
+                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) '
+                    'Chrome/128.0.0.0 Mobile Safari/537.36',
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+          },
+        ).timeout(kAuthFetchTimeout);
+        if (res.statusCode != 200) continue;
+        final feed = AuthFeed.parse(res.body);
+        if (feed != null) return feed;
+      } catch (_) {
+        // 单次失败（DNS 污染/超时/瞬断）重试；全部失败才走缓存/拦截。
+        continue;
+      }
     }
+    return null;
   }
 
   static const String _cacheKey = 'auth_feed_cache_v1';
