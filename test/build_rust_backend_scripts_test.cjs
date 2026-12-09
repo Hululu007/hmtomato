@@ -216,26 +216,12 @@ test('the APK workflow fetches tags before the version-monotonicity gate', () =>
   );
 });
 
-test('the APK workflow shares the Dart gate with a parallel job', () => {
-  // flutter test is the single largest step of the run. It needs only the
-  // Flutter SDK, so serialising it behind the NDK/Gradle/Rust setup wasted
-  // wall-clock time. It must stay a FULL run, not a reduced suite.
+test('the APK workflow has no Dart gate (user removed 2026-12-09)', () => {
   const workflow = fs.readFileSync(
     path.join(appDir, '.github', 'workflows', 'android-apk.yml'),
     'utf8',
   );
-  assert.ok(
-    /^\s{2}dart-gate:/m.test(workflow),
-    'the Dart gate must be its own job so it can run in parallel with apk',
-  );
-  assert.ok(
-    /flutter test --no-pub --concurrency=4 --reporter compact/.test(workflow),
-    'the Dart gate must run the full suite on all four cores',
-  );
-  assert.ok(
-    !/flutter analyze --no-pub\n\s+flutter test/.test(workflow),
-    'analyze and test must not run inside the apk job again',
-  );
+  assert.ok(!workflow.includes('dart-gate:'), 'no dart-gate job');
 });
 
 test('the APK workflow cache paths do not use parse-time env expansion', () => {
@@ -330,18 +316,6 @@ test('native-crypto runs the host atempo and resample regressions', () => {
   );
 });
 
-test('the size budget gate runs in the Dart gate', () => {
-  // 行数预算只读源码，必须留在 dart-gate，否则这个门禁会被跳过或拖慢。
-  const apk = fs.readFileSync(
-    path.join(appDir, '.github', 'workflows', 'android-apk.yml'),
-    'utf8',
-  );
-  const dartGate = apk.slice(apk.lastIndexOf('dart-gate:'));
-  assert.ok(
-    dartGate.includes('bash scripts/check_line_budget.sh'),
-    'the dart-gate job must run scripts/check_line_budget.sh',
-  );
-});
 
 test('the shell build script keeps the cargo profile arguments in scope for --host-lib', () => {
   // 函数里的 local 变量在函数返回后就不存在了，而 --host-lib 分支在脚本
