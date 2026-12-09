@@ -1527,7 +1527,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (_filmSiteId == null) return 0;
     final categories = _filmCategories;
     if (categories != null && categories.isEmpty) return 0;
-    return 36;
+    return 48;
   }
 
   Widget _filmCategoryChild() {
@@ -1538,7 +1538,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
     final categories = _filmCategories;
     if (categories == null) {
-      return const SizedBox(height: 36);
+      return const SizedBox(height: 48);
     }
     if (categories.isEmpty) return const SizedBox.shrink();
     const inlineMax = 9;
@@ -1556,10 +1556,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       }
     }
     return SizedBox(
-        height: 36,
+        height: 48,
         child: ListView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
           children: [
             for (final category in inline) _filmCategoryChip(category),
             if (overflow)

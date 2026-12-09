@@ -179,6 +179,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       final strip = tester.getRect(find.byType(FilmStripPreview));
+      expect(kFilmStripPreviewHeight, 196);
       expect(strip.height, kFilmStripPreviewHeight);
       final capsule = tester.getRect(find.text('分类胶囊行'));
       expect(capsule.top, greaterThanOrEqualTo(strip.bottom));
