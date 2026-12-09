@@ -10,7 +10,10 @@ class ShelfRecord {
   final MediaItem item;
   final DateTime addedAt;
 
-  const ShelfRecord({required this.item, required this.addedAt});
+  /// 历史自动入架条目（非手动收藏）：删除记墓碑防同步复活。
+  final bool auto;
+
+  const ShelfRecord({required this.item, required this.addedAt, this.auto = false});
 }
 
 /// The device-local 加入书架 collection.
@@ -30,6 +33,7 @@ class ShelfStore {
 
   static const boxName = 'shelf';
   static const _keyPrefix = 'shelf_v1:';
+  static const _autoHiddenKey = 'shelf_auto_hidden_v1';
 
   Box<dynamic>? _box;
   final ValueNotifier<int> _revision = ValueNotifier<int>(0);
@@ -108,7 +112,11 @@ class ShelfStore {
       final item = _itemFrom(raw);
       if (item == null) continue;
       records.add(
-        ShelfRecord(item: item, addedAt: _addedAt(raw) ?? DateTime(1970)),
+        ShelfRecord(
+          item: item,
+          addedAt: _addedAt(raw) ?? DateTime(1970),
+          auto: raw['auto'] == true,
+        ),
       );
     }
     records.sort((a, b) => b.addedAt.compareTo(a.addedAt));
@@ -143,8 +151,65 @@ class ShelfStore {
     if (box == null) return;
     final known = keys.toSet();
     if (known.isEmpty) return;
+    // 自动入架条目删除记墓碑（键→删除时的 addedAt）：历史同步不复活，
+    // 再次观看时间变新才重新入架。
+    final hidden = _autoHidden(box);
+    var hiddenChanged = false;
+    for (final key in known) {
+      final raw = box.get(key);
+      if (raw is Map && raw['auto'] == true) {
+        hidden[key] = (raw['addedAt'] as num?)?.toInt() ?? 0;
+        hiddenChanged = true;
+      }
+    }
+    if (hiddenChanged) await box.put(_autoHiddenKey, hidden);
     await box.deleteAll(known.where(box.containsKey));
     _revision.value++;
+  }
+
+  Map<String, int> _autoHidden(Box<dynamic> box) {
+    final raw = box.get(_autoHiddenKey);
+    if (raw is! Map) return {};
+    return {
+      for (final e in raw.entries)
+        e.key.toString(): (e.value as num?)?.toInt() ?? 0,
+    };
+  }
+
+  /// 历史自动入架批量 upsert：新条目入架，已有自动条目更新时间/卡面，
+  /// 手动收藏条目不降级不动 addedAt；墓碑内且历史时间不更新的跳过。
+  /// 返回实际变更数。
+  Future<int> upsertAutoHistory(List<(MediaItem, int)> items) async {
+    final box = _openBox;
+    if (box == null || items.isEmpty) return 0;
+    final hidden = _autoHidden(box);
+    var changed = 0;
+    for (final (item, timeMs) in items) {
+      final key = keyOf(item);
+      final old = box.get(key);
+      if (old is Map && old['auto'] != true) continue; // 手动收藏不碰
+      final tomb = hidden[key];
+      if (old is! Map && tomb != null && timeMs <= tomb) continue;
+      final at = timeMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(timeMs)
+          : DateTime.now();
+      if (old is Map &&
+          ((old['addedAt'] as num?)?.toInt() ?? 0) >= at.millisecondsSinceEpoch &&
+          (old['title']?.toString() ?? '') == item.title &&
+          (old['cover']?.toString() ?? '') == item.cover) {
+        continue;
+      }
+      final record = _recordOf(item, at)..['auto'] = true;
+      if (old is Map) {
+        for (final f in ['title', 'cover', 'author', 'badge', 'ep']) {
+          if (record[f] == '' && old[f] is String) record[f] = old[f];
+        }
+      }
+      await box.put(key, record);
+      changed++;
+    }
+    if (changed > 0) _revision.value++;
+    return changed;
   }
 
   /// 撤销「移出书架」：把记录按**原 addedAt** 写回（`_recordOf` 含 addedAt
@@ -156,11 +221,19 @@ class ShelfStore {
     final box = _openBox;
     if (box == null) return;
     var wrote = false;
+    final hidden = _autoHidden(box);
     for (final record in records) {
-      await box.put(keyOf(record.item), _recordOf(record.item, record.addedAt));
+      hidden.remove(keyOf(record.item));
+      await box.put(
+        keyOf(record.item),
+        _recordOf(record.item, record.addedAt)..['auto'] = record.auto,
+      );
       wrote = true;
     }
-    if (wrote) _revision.value++;
+    if (wrote) {
+      await box.put(_autoHiddenKey, hidden);
+      _revision.value++;
+    }
   }
 
   Future<void> clear() async {
