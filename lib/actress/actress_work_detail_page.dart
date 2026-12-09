@@ -47,6 +47,8 @@ import 'actress_line_cache.dart';
 import 'actress_line_reservation.dart';
 import 'javdb_detail_sections.dart';
 import 'actress_still_capture.dart';
+import 'actress_tag_code.dart';
+import 'actress_tag_works_page.dart';
 import 'actress_library_db.dart' show ActressLibraryDbFallback;
 import 'actress_magnet_import.dart';
 import 'actress_magnet_state.dart';
@@ -61,6 +63,7 @@ import 'whos_fallback.dart' show whosSourceId;
 import '../widgets/series_detail/moyi_detail_theme.dart'
     show MoyiGradientButton;
 import '../widgets/watch_together_entry.dart' show openWatchTogether;
+
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 
 // whosSourceId 只用于本地库番号元数据（code_meta_section 的
@@ -76,8 +79,10 @@ class ActressPlayTarget {
 }
 
 /// 起播前地址加工（生产走本地代理带头，测试可注入直通）。
-typedef ActressPlayUrlPrep =
-    Future<String> Function(String url, Map<String, String> headers);
+typedef ActressPlayUrlPrep = Future<String> Function(
+  String url,
+  Map<String, String> headers,
+);
 
 enum _LineStatus { searching, ready, failed, empty }
 
@@ -582,6 +587,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
         _tags = [
           for (final row in (item['tags'] as List? ?? const [])) row.toString(),
         ];
+        _recordTags();
         _cast = [
           for (final row in (item['actressInfo'] as List? ?? const []))
             if (row is Map)
@@ -952,6 +958,30 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
     return ActressPlayTarget(urls.first);
   }
 
+  /// 标签关联番号落覆盖层（2026-12-09 令）：补全拿到标签
+  /// 就记，点标签可筛同标签番号；失败静默不挡详情。
+  void _recordTags() {
+    if (_code.trim().isEmpty || _tags.isEmpty) return;
+    unawaited(ActressTagCodeStore.shared.recordTagsForCode(_code, _tags));
+  }
+
+  void _openTag(String tag) {
+    final handler = widget.onTag;
+    if (handler != null) {
+      handler(tag);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ActressTagWorksPage(
+          tag: tag,
+          fallback: widget.fallback,
+          repository: widget.repository,
+        ),
+      ),
+    );
+  }
+
   /// 在线详情信息回填：只补空位，不覆盖已有（本地库优先）。
   void _fillFromOnlineInfo(OnlineDetailInfo info) {
     if (!mounted) return;
@@ -966,6 +996,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       for (final tag in info.tags) {
         if (!_tags.contains(tag) && _tags.length < 20) _tags.add(tag);
       }
+      _recordTags();
       for (final still in info.stills) {
         if (!_stills.contains(still) && _stills.length < 24) {
           _stills.add(still);
@@ -1150,6 +1181,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       for (final tag in extra.tags) {
         if (!_tags.contains(tag) && _tags.length < 20) _tags.add(tag);
       }
+      _recordTags();
       // 搜索信封自带的预览图也是剧照真数据（详情没给时兜底）。
       for (final still in [...extra.stills, ...movie.previewImages]) {
         if (!_stills.contains(still) && _stills.length < 24) {
@@ -1971,9 +2003,8 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
     // 从头播——全屏存下的进度也接不上。
     Duration? resume;
     try {
-      final saved = await PlayerHistory(
-        LibraryStore.instance,
-      ).load(_historyBookId);
+      final saved = await PlayerHistory(LibraryStore.instance)
+          .load(_historyBookId);
       resume = PlaybackResume.resumePositionFromEntry(saved);
     } catch (_) {
       // 历史读不到不挡起播：从头播。
@@ -2310,9 +2341,8 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                   if (!sheetContext.mounted) return;
                   Navigator.of(sheetContext).pop();
                   if (!mounted) return;
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('番号已复制')));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('番号已复制')));
                 },
               ),
             ListTile(
@@ -2323,9 +2353,8 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                 if (!sheetContext.mounted) return;
                 Navigator.of(sheetContext).pop();
                 if (!mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('标题已复制')));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('标题已复制')));
               },
             ),
             const SizedBox(height: 8),
@@ -2626,7 +2655,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                 ActressNeonPill(
                   label: tag,
                   selected: false,
-                  onTap: () => widget.onTag?.call(tag),
+                  onTap: () => _openTag(tag),
                 ),
             ],
           ),
@@ -2954,9 +2983,8 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _toggleShelf() async {
