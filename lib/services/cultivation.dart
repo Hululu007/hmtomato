@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'midnight_gate.dart';
+
 /// 修仙修炼体系（凡人修仙传境界划分）。
 ///
 /// 境界分组：下境界·人界（炼气、筑基、结丹、元婴、化神）、
@@ -748,6 +750,8 @@ int adultTierForIndex(int index, int total) {
 /// 为 true，测试期间）：合法档位（0～3 档）不管修为多少都算已解锁；
 /// 非法档位（< 0 或 >= 4）仍返回 false，不放行。
 bool adultTierUnlocked(int tier, int xp) {
+  // 18 成人开关关闭：成人站一律隐藏（设置页总开关，默认关）。
+  if (!MidnightGate.activated.value) return false;
   if (tier < 0 || tier >= adultTierThresholds.length) return false;
   if (cultivationAdultTierGateDisabledForTesting) return true;
   return xp >= adultTierThresholds[tier];

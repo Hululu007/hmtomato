@@ -21,6 +21,7 @@ import '../services/episode_still_preferences.dart';
 import '../services/film_strip_preview_preferences.dart';
 import '../services/library_store.dart';
 import '../services/live_settings.dart';
+import '../services/midnight_gate.dart';
 import '../services/site_health.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
@@ -74,6 +75,7 @@ class SettingsPage extends StatelessWidget {
           _backgroundAnimationItem(),
           _episodeStillsItem(),
           _filmStripPreviewItem(),
+          _adultContentItem(),
           if (!isWindowsDesktop)
             SettingsItem(
               icon: LucideIcons.layout_grid,
@@ -755,6 +757,25 @@ class SettingsPage extends StatelessWidget {
         !FilmStripPreviewPreferences.instance.enabled.value,
       ),
     ),
+  );
+
+
+  /// 18 成人内容开关：默认关闭，关=成人站点/短剧成人档/演员库/
+  /// 搜索推荐成人条目全部隐藏；开=恢复显示。切换即时生效。
+  SettingsItem _adultContentItem() => SettingsItem(
+    icon: LucideIcons.shield_alert,
+    title: '18 成人内容',
+    subtitle: '关闭时隐藏成人站点、短剧成人档与演员库',
+    trailingBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: MidnightGate.activated,
+      builder: (context, value, _) => SettingsSwitch(
+        value: value,
+        semanticLabel: '18 成人内容',
+        onChanged: (v) => unawaited(MidnightGate.setEnabled(v)),
+      ),
+    ),
+    onTap: (context, setState) =>
+        unawaited(MidnightGate.setEnabled(!MidnightGate.activated.value)),
   );
 
   /// OLED 纯黑：画布纯黑省电，卡片 / 弹层保持近黑，靠描边撑住层次。

@@ -10,6 +10,7 @@ import '../actress/actress_adapter_store.dart';
 import '../actress/actress_list_page.dart';
 import '../services/api_client.dart';
 import '../services/cultivation.dart';
+import '../services/midnight_gate.dart';
 import '../services/drama_sites.dart';
 import '../services/drama_site_content.dart';
 import '../services/local_file_import.dart';
@@ -181,6 +182,8 @@ List<({String id, String name})> visibleVideoZoneSites(
   List<SourceEntry> customEntries,
   int xp,
 ) {
+  // 18 开关关：没有任何站点（影视区整区隐藏）。
+  if (!MidnightGate.activated.value) return const [];
   final all = unifiedVideoZoneSites(customEntries);
   final builtinIds = builtinVideoZoneIds(customEntries);
   final pluginIds = <String>{

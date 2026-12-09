@@ -9,6 +9,7 @@ import 'drama_playback.dart';
 import 'drama_site_content.dart';
 import 'drama_site_play.dart';
 import 'episode_source_cache.dart';
+import 'midnight_gate.dart';
 import 'nonvideo_play.dart';
 import 'source_registry.dart';
 
@@ -89,12 +90,14 @@ class AdultMixEntry {
 /// 的才是成人站，不在表里的视频站不进混入池。
 List<({String id, String name})> adultMixPool(
   List<({String id, String name, String kind})> sites,
-) => [
-  for (final site in sites)
+) => !MidnightGate.activated.value
+    ? const []
+    : [
+        for (final site in sites)
     if (site.kind == 'video' &&
         adultTierForSiteId(site.id, adultVideoSiteOrder) != null)
-      (id: site.id, name: site.name),
-];
+          (id: site.id, name: site.name),
+      ];
 
 /// 把混入条目插进短剧列表：每 [stride] 条短剧后插 1 条。
 ///

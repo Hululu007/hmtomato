@@ -247,7 +247,9 @@ Future<List<MediaItem>> loadShuffleFilmItems({
   bool isAdult(SourceEntry entry) =>
       entry.extra['isAdult'] == true || MidnightGate.isAdultName(entry.name);
 
-  final adult = candidates.where(isAdult).toList()..shuffle(rng);
+  final adult = MidnightGate.activated.value
+        ? (candidates.where(isAdult).toList()..shuffle(rng))
+        : <SourceEntry>[];
   final normal = candidates.where((entry) => !isAdult(entry)).toList()
     ..shuffle(rng);
 

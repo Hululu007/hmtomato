@@ -6,6 +6,7 @@ import 'api_client.dart';
 import 'cultivation.dart';
 import 'drama_site_content.dart';
 import 'drama_sites.dart';
+import 'midnight_gate.dart';
 import 'source_registry.dart';
 
 /// 短剧区「成人」档的跨站混合推荐。
@@ -82,6 +83,7 @@ bool isAdultDramaSite(DramaSite site) => site.name.trimLeft().startsWith('🔞')
 /// 完全不出现」同款）；不在表里的站原样保留（短剧区不分档的既有
 /// 惯例）。当前总开关临时关门禁时 [adultTierUnlocked] 恒真，自然全过。
 List<DramaSite> adultDramaPool({required int xp, List<DramaSite>? sites}) {
+  if (!MidnightGate.activated.value) return const [];
   final source =
       sites ??
       SourceRegistry.instance.visibleShortDramaSites(

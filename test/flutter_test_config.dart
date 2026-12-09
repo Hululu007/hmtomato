@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/builtin_site_modules.dart';
+import 'package:fqapp/services/midnight_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 全局测试引导（Flutter 约定的 `test/flutter_test_config.dart`）。
@@ -19,6 +20,9 @@ Future<void> testExecutable(Future<void> Function() testMain) async {
   // MissingPluginException(getAll)（CI 37 条），path_provider 同理。
   // 全局装空 mock + 临时目录通道，文件内 setMockInitialValues 仍可覆盖。
   SharedPreferences.setMockInitialValues(<String, Object>{});
+  // 18 成人开关默认关（真机口径）；既有成人分档/站表用例按开启态测，
+  // 开关本身的默认关/过滤由 adult_toggle_test 显式覆盖。
+  MidnightGate.activated.value = true;
   final tmp = Directory.systemTemp.path;
   const channel = MethodChannel('plugins.flutter.io/path_provider');
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -8,6 +8,7 @@ import 'services/native_player.dart';
 import 'services/desktop_platform.dart';
 import 'services/drama_detail_cache.dart';
 import 'services/drama_site_content.dart';
+import 'services/midnight_gate.dart';
 import 'services/drama_sites.dart';
 import 'services/web_page_fetch.dart';
 import 'services/net_resilience.dart';
@@ -331,6 +332,7 @@ Future<void> _initializeLocalData() async {
   unawaited(() async {
     // 走读路径共用的就绪口：与切站弹窗/直播/管理页的补装共
     // 飞同一程（见 SiteLibraryService.ensureLoadedForRead）。
+    await MidnightGate.load();
     await SiteLibraryService.instance.ensureLoadedForRead();
     await SourceRegistry.instance.syncSqlSites();
   }());
@@ -800,6 +802,15 @@ class _RootShellState extends State<RootShell>
   /// 上锁页；首页影视区门（unlockedVideo，元婴）是另一把锁、
   /// 本批不动。门禁只看修为快照，不动修仙体系。
   Widget _actressLibraryTab() {
+    if (!MidnightGate.activated.value) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text('18 成人内容未开启\n到设置里打开后显示演员库',
+              textAlign: TextAlign.center),
+        ),
+      );
+    }
     if (!CultivationService.instance.snapshot.unlockedActressLibrary) {
       return _actressLockedBody();
     }
@@ -898,6 +909,7 @@ class _RootShellState extends State<RootShell>
       _onCultivationChanged,
     );
     _bottomNavPrefs.addListener(_onBottomNavChanged);
+    MidnightGate.activated.addListener(_onAdultToggleChanged);
     unawaited(_bottomNavPrefs.load());
     _startBackend();
     // 挂机游戏服务早启动：进游戏页之前定时器就跑起来，
@@ -915,6 +927,13 @@ class _RootShellState extends State<RootShell>
 
   void _onBottomNavChanged() {
     if (mounted) setState(() {});
+  }
+
+  /// 18 开关切换即时生效：关时若停在演员库页回首页，底栏入口随之显隐。
+  void _onAdultToggleChanged() {
+    if (!mounted) return;
+    if (!MidnightGate.activated.value && _index == 3) _index = 1;
+    setState(() {});
   }
 
   /// 编辑态点角标隐藏页签：被守卫拦下（只剩最后一个可见页签）
@@ -1309,7 +1328,10 @@ class _RootShellState extends State<RootShell>
       final navBar = EditableBottomNavBar(
         showLabels: true,
         tabs: bottomNavTabDefs(
-          _bottomNavPrefs.visibleIds,
+          // 18 开关关：演员库底栏入口隐藏。
+          MidnightGate.activated.value
+              ? _bottomNavPrefs.visibleIds
+              : _bottomNavPrefs.visibleIds.where((id) => id != 'actress'),
           actressUnlocked: actressUnlocked,
         ),
         // 当前页页签已被隐藏时 _pageTabIds[_index] 不在可见列表里，
