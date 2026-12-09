@@ -163,7 +163,6 @@ Future<FilmDetailFill> fillFilmDetailByCode({
   OnewkFetch? stillsWebFetch,
   Future<Map<String, dynamic>> Function(Map<String, dynamic> request)? dbHandle,
   JavlibraryFetch? javlibraryFetch,
-  Future<Map<String, dynamic>> Function(Map<String, dynamic> request)? dbHandle,
   CodeMeta? codeMeta,
 }) async {
   final trimmedCode = code.trim();
