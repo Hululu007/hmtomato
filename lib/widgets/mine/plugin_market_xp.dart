@@ -200,14 +200,14 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
 
   List<String> get _categories {
     // 「内核」是固定分类：换引擎本体也走这个市场。
-    final names = <String>{'全部插件', if (!kShellOnly) '内核'};
-    // 只按「站点插件」出分类：模块/直播/app/env 这类本版没有消费端，
-    // 列出来只会误导（2026-12-15 用户令：只认站点插件）。
+    // 固定区：内核(空壳隐藏)/idj/enc（2026-12-09 用户令删 app/env、
+    // 新增 idj 与 enc 插件区，条目按类型归位见 entry.zone）。
+    final names = <String>{'全部插件', if (!kShellOnly) '内核', 'idj', 'enc'};
     for (final entry in _entries.where((e) => e.installable)) {
-      if (entry.category.isEmpty) continue;
-      names.add(entry.category);
+      if (entry.zone.isEmpty) continue;
+      names.add(entry.zone);
     }
-    const order = ['全部插件', '内核', '影视', '短剧', '听书', '小说', '漫画', 'idj'];
+    const order = ['全部插件', '内核', '影视', '短剧', '听书', '小说', '漫画', 'idj', 'enc'];
     final list = <String>[];
     for (final name in order) {
       if (names.contains(name)) list.add(name);
@@ -226,7 +226,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       _entries.where((entry) {
         // 市场只列能真正装进本版的站点插件，别的分类不混进来。
         if (!entry.installable) return false;
-        if (_category != '全部插件' && entry.category != _category) return false;
+        if (_category != '全部插件' && entry.zone != _category) return false;
         if (keyword.isEmpty) return true;
         return entry.name.toLowerCase().contains(keyword) ||
             entry.pluginId.toLowerCase().contains(keyword);
