@@ -10,7 +10,7 @@
 ///
 /// 定版原则：剧照区只放本片真实剧照，拿不到就隐藏整区，
 /// 绝不拿别的作品封面凑数。来源优先级（成人/番号作品）：
-/// 站点自身真实剧照 → JavDB 按番号剧照 → 1wk 按番号剧照。
+/// 站点自身真实剧照 → JavDB → 1wk → ltxlib → JavBus（均按番号）。
 /// 站点剧照一旦检出混入他作封面，整表不可信、整表丢弃，
 /// 直接落到下一路，不逐张挑拣（挑剩下的也无法证明是本片）。
 library;
@@ -92,7 +92,10 @@ List<String> filterScreenshotIds(List<String> stills, {String cover = ''}) {
       ..sort((a, b) => b.value.compareTo(a.value));
     if (sorted.length > 1 && sorted[0].value == sorted[1].value) {
       // 分不清哪组是本片：带 id 的图全丢，只留非此形态的。
-      return [for (final url in stills) if (idOf(url) == null) url];
+      return [
+        for (final url in stills)
+          if (idOf(url) == null) url,
+      ];
     }
     keepId = sorted.first.key;
   }
@@ -107,6 +110,8 @@ List<String> filterScreenshotIds(List<String> stills, {String cover = ''}) {
 /// - [siteStills] 站点自带：先查污染，污染整表丢弃；
 /// - [javdbStills] JavDB 按番号（番号精确命中才有，见补全链）；
 /// - [onewkStills] 1wk 按番号；
+/// - [ltxlibStills] ltxlib 按番号（备用兜底）；
+/// - [javbusStills] JavBus 按番号（备用兜底）；
 /// - [searchFillStills] 同站同名条目回填（非 JAV 路，排最后）。
 ///
 /// 每一路都剔封面同图、去重、上限 [cap]。全空回空表，
@@ -115,6 +120,8 @@ List<String> resolveDetailStills({
   List<String> siteStills = const [],
   List<String> javdbStills = const [],
   List<String> onewkStills = const [],
+  List<String> ltxlibStills = const [],
+  List<String> javbusStills = const [],
   List<String> searchFillStills = const [],
   String cover = '',
   Iterable<String> otherCovers = const [],
@@ -125,6 +132,8 @@ List<String> resolveDetailStills({
       filterScreenshotIds(siteStills, cover: cover),
     javdbStills,
     onewkStills,
+    ltxlibStills,
+    javbusStills,
     if (!siteStillsPolluted(searchFillStills, otherCovers: otherCovers))
       filterScreenshotIds(searchFillStills, cover: cover),
   ];

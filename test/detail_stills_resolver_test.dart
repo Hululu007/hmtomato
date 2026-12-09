@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fqapp/actress/actress_javdb_api.dart';
 import 'package:fqapp/actress/actress_onewk_web.dart';
+import 'package:fqapp/actress/actress_stills_web_sources.dart';
 import 'package:fqapp/services/detail_stills_resolver.dart';
 import 'package:fqapp/services/film_detail_fill.dart';
 
@@ -147,4 +148,48 @@ void main() {
       ]);
     });
   });
+  group('剧照备用兜底 ltxlib/JavBus', () {
+    test('裁决顺序 1wk 空落 ltxlib，ltxlib 空落 JavBus', () {
+      expect(
+        resolveDetailStills(
+          ltxlibStills: ['https://l.example/1.jpg'],
+          javbusStills: ['https://b.example/1.jpg'],
+        ),
+        ['https://l.example/1.jpg'],
+      );
+      expect(
+        resolveDetailStills(javbusStills: ['https://b.example/1.jpg']),
+        ['https://b.example/1.jpg'],
+      );
+    });
+
+    test('ltxlib 解析截断推荐区、剔封面与站务图、单张回空', () {
+      const html = '<img src="https://l.example/cover.jpg">'
+          '<img src="https://l.example/logo.png">'
+          '<img src="https://l.example/s1.jpg">'
+          '<img data-src="https://l.example/s2.jpg">'
+          '相关推荐<img src="https://l.example/other.jpg">';
+      expect(
+        ltxlibStillsOf(html, cover: 'https://l.example/cover.jpg'),
+        ['https://l.example/s1.jpg', 'https://l.example/s2.jpg'],
+      );
+      expect(
+        ltxlibStillsOf('<img src="https://l.example/only.jpg">'),
+        isEmpty,
+      );
+    });
+
+    test('JavBus 样图区大图优先', () {
+      const html = '<div id="sample-waterfall">'
+          '<a class="sample-box" href="https://b.example/big1.jpg">'
+          '<img src="https://b.example/thumb1.jpg"></a>'
+          '<a class="sample-box" href="https://b.example/big2.jpg">'
+          '<img src="https://b.example/thumb2.jpg"></a></div>';
+      expect(javbusStillsOf(html), [
+        'https://b.example/big1.jpg',
+        'https://b.example/big2.jpg',
+      ]);
+    });
+  });
+
 }

@@ -661,7 +661,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   }
 
   /// 生效剧照（2026-12-09 定版）：只放本片真实剧照，
-  /// 优先级 站点自带 → JavDB 按番号 → 1wk 按番号 →
+  /// 优先级 站点自带 → JavDB → 1wk → ltxlib → JavBus（按番号）→
   /// 同站同名回填；站点剧照混入他作封面（推荐/相关/作品
   /// 区封面同图）整表丢弃，不拿别作封面凑数。全空隐藏
   /// 剧照区；非成人无番号时落 TMDB 背景图（口径不变）。
@@ -676,6 +676,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       siteStills: _filmDetail?.stills ?? const [],
       javdbStills: _fill?.stills ?? const [],
       onewkStills: _fill?.onewkStills ?? const [],
+      ltxlibStills: _fill?.ltxlibStills ?? const [],
+      javbusStills: _fill?.javbusStills ?? const [],
       searchFillStills: _searchFill?.stills ?? const [],
       cover: _effectiveCover(),
       otherCovers: [
