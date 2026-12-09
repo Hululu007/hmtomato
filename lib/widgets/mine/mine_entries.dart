@@ -5,7 +5,9 @@ import '../../actress/actress_db_manage_page.dart';
 import '../../pages/cached_books_page.dart';
 import '../../pages/fav_dashboard_page.dart';
 import '../../pages/cached_dramas_page.dart';
+import '../../pages/follow_page.dart';
 import '../../pages/library_backup_page.dart';
+import '../../services/follow_store.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 import '../home/home_sheet.dart';
@@ -50,8 +52,30 @@ class MineEntries extends StatelessWidget {
             label: '数据库导入',
             onTap: () => _push(context, const ActressDbManagePage()),
           ),
+          const _FollowEntryRow(),
         ],
       ),
+    );
+  }
+}
+
+/// 追番关注入口：行尾带未读角标（新增条目数），0 不占位。
+class _FollowEntryRow extends StatelessWidget {
+  const _FollowEntryRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: FollowStore.instance.listenable,
+      builder: (context, _, _) {
+        final unread = FollowStore.instance.unreadTotal;
+        return MineEntryRow(
+          icon: LucideIcons.bell,
+          label: '追番关注',
+          trailing: unread > 0 ? '$unread 条更新' : null,
+          onTap: () => _push(context, const FollowPage()),
+        );
+      },
     );
   }
 }
