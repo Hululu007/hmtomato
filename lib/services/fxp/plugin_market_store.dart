@@ -155,6 +155,84 @@ class MarketPluginEntry {
   }
 }
 
+/// 「新」标签的近期窗口：updatedAt 在最近这么多天内算新上架/新更新
+/// （游戏商城口径，2026-12-09 用户令）。
+const int kMarketNewWindowDays = 14;
+
+/// 解析条目 updatedAt（`2026-12-09` 或完整 ISO 时间）；解析不了返回
+/// null，排序时沉底、不打「新」标签，不拿坏日期冒充新。
+DateTime? marketUpdatedAtOf(MarketPluginEntry entry) {
+  final raw = entry.updatedAt.trim();
+  if (raw.isEmpty) return null;
+  return DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+}
+
+/// 版本号比较：按点分段逐段比数字（`1.0.34` > `1.0.9`），段内
+/// 非数字后缀忽略；比不出的段按 0。返回正数表示 [a] 更新。
+int compareMarketVersions(String a, String b) {
+  List<int> parts(String v) => v
+      .trim()
+      .replaceFirst(RegExp(r'^[vV]'), '')
+      .split('.')
+      .map((s) => int.tryParse(RegExp(r'^\d+').firstMatch(s)?.group(0) ?? '') ?? 0)
+      .toList();
+  final pa = parts(a);
+  final pb = parts(b);
+  for (var i = 0; i < pa.length || i < pb.length; i++) {
+    final x = i < pa.length ? pa[i] : 0;
+    final y = i < pb.length ? pb[i] : 0;
+    if (x != y) return x.compareTo(y);
+  }
+  return 0;
+}
+
+/// 已装且市场有更新版（可更新）。[installedVersion] 为空（未装）
+/// 或与市场版相同/更新都不算。
+bool marketHasUpdate(MarketPluginEntry entry, String? installedVersion) {
+  final installed = (installedVersion ?? '').trim();
+  if (installed.isEmpty || entry.version.trim().isEmpty) return false;
+  return compareMarketVersions(entry.version, installed) > 0;
+}
+
+/// 是否打绿色「新」标签：已装可更新，或 updatedAt 在近期窗口内
+/// （含今天；未来日期按新算，索引时钟偏差不惩罚条目）。
+bool marketIsNew(
+  MarketPluginEntry entry, {
+  String? installedVersion,
+  DateTime? now,
+}) {
+  if (marketHasUpdate(entry, installedVersion)) return true;
+  final updated = marketUpdatedAtOf(entry);
+  if (updated == null) return false;
+  final today = now ?? DateTime.now();
+  final cutoff = DateTime(today.year, today.month, today.day)
+      .subtract(const Duration(days: kMarketNewWindowDays));
+  return !updated.isBefore(cutoff);
+}
+
+/// 市场列表排序（置顶口径）：已装可更新的置顶，其余按 updatedAt
+/// 最近更新在前；无日期沉底，同日按名称稳定排。分类筛选/搜索
+/// 之后再排，分类内同口径。索引没有置顶字段，靠客户端排。
+List<MarketPluginEntry> sortMarketEntries(
+  Iterable<MarketPluginEntry> entries, {
+  Map<String, String> installed = const {},
+}) {
+  final list = entries.toList();
+  list.sort((a, b) {
+    final ua = marketHasUpdate(a, installed[a.pluginId]);
+    final ub = marketHasUpdate(b, installed[b.pluginId]);
+    if (ua != ub) return ua ? -1 : 1;
+    final da = marketUpdatedAtOf(a);
+    final db = marketUpdatedAtOf(b);
+    if (da == null && db == null) return a.name.compareTo(b.name);
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final byDate = db.compareTo(da);
+    return byDate != 0 ? byDate : a.name.compareTo(b.name);
+  });
+  return list;
+}
+
 /// 安装结果（界面据此给中文文案，不露技术原文）。
 class MarketInstallOutcome {
   const MarketInstallOutcome({
