@@ -153,6 +153,7 @@ class PlayerMenuPreferences {
   static const _subtitleColorKey = 'player_subtitle_color';
   static const _subtitlePositionTopKey = 'player_subtitle_position_top';
   static const _subtitleStrokeKey = 'player_subtitle_stroke';
+  static const _subtitleVisibleKey = 'player_subtitle_visible';
   static const _seekStepKey = 'player_seek_step_seconds';
 
   /// 长按倍速可选倍率（SPEC M9 参考默认 3.0x）。
@@ -181,6 +182,12 @@ class PlayerMenuPreferences {
       ValueNotifier<PlayOrderMode>(PlayOrderMode.autoNext);
   static final ValueNotifier<SubtitleStyleSettings> subtitleStyle =
       ValueNotifier<SubtitleStyleSettings>(const SubtitleStyleSettings());
+
+  /// 播放器内字幕显示总开关（默认开）：关=三核都不自动挂字幕、
+  /// 字幕层也不渲染；开=按语言偏好默认选中一条。已关过的用户
+  /// 读盘为关，不强行改回开。
+  static final ValueNotifier<bool> subtitleVisible =
+      ValueNotifier<bool>(true);
 
   static bool _loaded = false;
 
@@ -229,6 +236,7 @@ class PlayerMenuPreferences {
         positionTop: prefs.getBool(_subtitlePositionTopKey) ?? false,
         stroke: prefs.getBool(_subtitleStrokeKey) ?? true,
       );
+      subtitleVisible.value = prefs.getBool(_subtitleVisibleKey) ?? true;
     } catch (_) {
       // 读盘失败保持默认值。
     }
@@ -244,6 +252,7 @@ class PlayerMenuPreferences {
     seekStep.value = defaultSeekStep;
     playOrder.value = PlayOrderMode.autoNext;
     subtitleStyle.value = const SubtitleStyleSettings();
+    subtitleVisible.value = true;
   }
 
   static Future<void> setOsd(PlayerOsdSettings value) async {
@@ -304,6 +313,16 @@ class PlayerMenuPreferences {
       await prefs.setInt(_subtitleColorKey, value.colorIndex);
       await prefs.setBool(_subtitlePositionTopKey, value.positionTop);
       await prefs.setBool(_subtitleStrokeKey, value.stroke);
+    } catch (_) {}
+  }
+
+  /// 改字幕显示总开关（即时生效 + 落盘）。关掉后三核起播不自动
+  /// 挂字幕、字幕层不渲染；再打开恢复默认选中。
+  static Future<void> setSubtitleVisible(bool value) async {
+    subtitleVisible.value = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_subtitleVisibleKey, value);
     } catch (_) {}
   }
 }

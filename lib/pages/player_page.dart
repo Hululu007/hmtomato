@@ -606,22 +606,36 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 外挂字幕默认挂载（同步批 A8）：轨道是宿主异步就绪的，轮询
   /// 几次等外挂轨出现，按语言偏好挑一条选中；已选中或超时都
   /// 静默收工，任何失败不挡播放（魔蚁同口径）。
+  /// 字幕显示总开关关着时不自动挂任何字幕（已关过的用户不强改）。
+  /// 无外挂可挂时补内嵌轨默认选中：宿主默认不选内嵌轨，不补的
+  /// 话「字幕默认开」对内嵌字幕视频是空话。
   Future<void> _applyDefaultSubtitle(
     NativePlayer player,
     int generation,
     List<ExternalSubtitle> subs,
   ) async {
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     final preferred = pickDefaultExternalSubtitle(subs);
-    if (preferred == null) return;
     for (var attempt = 0; attempt < 6; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!_current(generation, player)) return;
       try {
         final tracks = await player.getTracks();
-        for (final track in tracks.subtitles) {
-          if (track.externalUrl != preferred.url) continue;
-          if (!track.selected) {
-            await player.selectSubtitleTrack(track.id);
+        if (preferred != null) {
+          for (final track in tracks.subtitles) {
+            if (track.externalUrl != preferred.url) continue;
+            if (!track.selected) {
+              await player.selectSubtitleTrack(track.id);
+            }
+            return;
+          }
+          // 外挂轨可能还没就绪，等下一轮；最后一轮才回落内嵌轨。
+          if (attempt < 5) continue;
+        }
+        final embedded = pickDefaultEmbeddedSubtitleTrack(tracks.subtitles);
+        if (embedded != null) {
+          if (!embedded.selected) {
+            await player.selectSubtitleTrack(embedded.id);
           }
           return;
         }
@@ -2189,10 +2203,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _onFirstFrame(player, generation);
       _armFirstFrameWatchdog(player, generation);
       // 外挂字幕默认挂载（A8）：按语言偏好挑一条，轨道就绪后选中；
+      // 无外挂时补内嵌轨默认选中；字幕显示开关关着时不挂。
       // 全程 best-effort，失败不挡播放。
-      if (source.subs.isNotEmpty) {
-        unawaited(_applyDefaultSubtitle(player, generation, source.subs));
-      }
+      unawaited(_applyDefaultSubtitle(player, generation, source.subs));
       setState(() {});
       var rate = 1.0;
       try {

@@ -20,6 +20,7 @@ import '../services/playback_resume.dart';
 import '../services/player_history.dart';
 import '../services/player_display_preferences.dart';
 import '../services/player_kernel.dart';
+import '../services/player_menu_preferences.dart';
 import '../services/player_panel_preferences.dart';
 import '../services/player_preferences.dart';
 import '../services/follow_stats.dart';
@@ -196,6 +197,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
     _history = PlayerHistory(widget.historyStore ?? LibraryStore.instance);
     WidgetsBinding.instance.addObserver(this);
     mountedSubtitle.addListener(_onMountedSubtitleChanged);
+    PlayerMenuPreferences.subtitleVisible.addListener(
+      _onSubtitleVisibleChanged,
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _onProgressTick();
@@ -348,6 +352,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
     _disposed = true;
     _loadGeneration++;
     mountedSubtitle.removeListener(_onMountedSubtitleChanged);
+    PlayerMenuPreferences.subtitleVisible.removeListener(
+      _onSubtitleVisibleChanged,
+    );
     unawaited(_persistProgress());
     _progressTimer?.cancel();
     _danmakuProgressTimer?.cancel();
@@ -635,12 +642,87 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
   }
 
   void _applyDefaultSubtitleOnce() {
-    if (_defaultSubApplied || _onlineSubApplied || _externalSubs.isEmpty) {
+    if (_defaultSubApplied || _onlineSubApplied) {
       return;
     }
-    _defaultSubApplied = true;
+    // 字幕显示总开关关着时不自动挂任何字幕（已关过的用户不强改）。
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     final picked = pickDefaultExternalSubtitle(_externalSubs);
-    if (picked != null) unawaited(_selectExternalSubtitle(picked));
+    if (picked != null) {
+      _defaultSubApplied = true;
+      unawaited(_selectExternalSubtitle(picked));
+      return;
+    }
+    // 无外挂可挂时补内嵌轨默认选中：宿主默认不一定选内嵌轨。
+    // 轨道未就绪（空表）时不标记已应用，等下一次时长回调再试。
+    final player = _player;
+    if (player == null) return;
+    final embedded = player.state.tracks.subtitle
+        .where((track) => track.id != 'no' && track.id != 'auto')
+        .toList();
+    if (embedded.isEmpty) return;
+    _defaultSubApplied = true;
+    mk.SubtitleTrack? chosen;
+    for (final track in embedded) {
+      final lang = (track.language ?? '').toLowerCase();
+      final title = (track.title ?? '').toLowerCase();
+      if (defaultSubtitleLangPrefs.any(
+        (pref) => lang.startsWith(pref) || title.startsWith(pref),
+      )) {
+        chosen = track;
+        break;
+      }
+    }
+    chosen ??= embedded.firstWhere(
+      (track) =>
+          (track.title ?? '').contains('中文') ||
+          (track.title ?? '').contains('简体') ||
+          (track.title ?? '').contains('繁体'),
+      orElse: () => embedded.first,
+    );
+    unawaited(_selectEmbeddedSubtitle(chosen));
+  }
+
+  /// 字幕显示总开关 live 联动：关=立即停掉当前字幕轨；开=重走
+  /// 在线挂载→默认外挂/内嵌轨的默认选中（开关在设置页改时本页也跟上）。
+  void _onSubtitleVisibleChanged() {
+    if (_disposed) return;
+    if (!PlayerMenuPreferences.subtitleVisible.value) {
+      final player = _player;
+      if (player != null) {
+        unawaited(() async {
+          try {
+            await player.setSubtitleTrack(mk.SubtitleTrack.no());
+          } catch (_) {}
+          if (!_disposed) setState(() => _subtitleLabel = '关闭');
+        }());
+      }
+      return;
+    }
+    _onlineSubApplied = false;
+    _defaultSubApplied = false;
+    unawaited(_applyMountedSubtitle());
+    _applyDefaultSubtitleOnce();
+  }
+
+  Future<void> _selectEmbeddedSubtitle(mk.SubtitleTrack track) async {
+    final player = _player;
+    if (player == null) return;
+    try {
+      await player.setSubtitleTrack(track);
+      if (!_disposed) {
+        setState(
+          () => _subtitleLabel =
+              (track.title?.isNotEmpty ?? false)
+                  ? track.title!
+                  : (track.language?.isNotEmpty ?? false)
+                      ? track.language!
+                      : '内嵌字幕',
+        );
+      }
+    } catch (_) {
+      // 字幕挂不上不挡播放。
+    }
   }
 
   /// 在线挂载字幕面接（G1）：监听 `mountedSubtitle`，有值时把
@@ -655,6 +737,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
 
   Future<void> _applyMountedSubtitle() async {
     if (_disposed) return;
+    // 字幕显示总开关关着时不挂在线字幕（开关再打开时由
+    // _onSubtitleVisibleChanged 重走本调用）。
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     final generation = _loadGeneration;
     final mounted = mountedSubtitle.value;
     if (mounted == null || !mounted.enabled || mounted.cues.isEmpty) {
@@ -677,6 +762,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
   }
 
   void _restoreDefaultSubtitle() {
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     _onlineSubApplied = false;
     _defaultSubApplied = false;
     final picked = pickDefaultExternalSubtitle(_externalSubs);
@@ -868,6 +954,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
               title: const Text('关闭字幕'),
               onTap: () async {
                 Navigator.of(context).pop();
+                // 选单里关字幕=把显示总开关也关掉：以后起播不自动挂，
+                // 再想开进选单点一条字幕或去设置页开。
+                unawaited(PlayerMenuPreferences.setSubtitleVisible(false));
                 await player.setSubtitleTrack(mk.SubtitleTrack.no());
                 if (!_disposed) setState(() => _subtitleLabel = '关闭');
               },
@@ -882,6 +971,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
                 title: Text('外挂字幕 · ${sub.label}'),
                 onTap: () async {
                   Navigator.of(context).pop();
+                  unawaited(PlayerMenuPreferences.setSubtitleVisible(true));
                   await _selectExternalSubtitle(sub);
                 },
               ),
@@ -897,6 +987,7 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
                 ),
                 onTap: () async {
                   Navigator.of(context).pop();
+                  unawaited(PlayerMenuPreferences.setSubtitleVisible(true));
                   try {
                     await player.setSubtitleTrack(track);
                     if (!_disposed) {

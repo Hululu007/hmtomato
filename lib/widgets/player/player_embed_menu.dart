@@ -1745,26 +1745,45 @@ class _SubtitleStyleSheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<SubtitleStyleSettings>(
-      valueListenable: PlayerMenuPreferences.subtitleStyle,
-      builder: (context, style, _) {
-        void update(SubtitleStyleSettings next) =>
-            PlayerMenuPreferences.setSubtitleStyle(next);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                '字幕设置',
-                style: TextStyle(
-                  color: _menuText,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
+    return ValueListenableBuilder<bool>(
+      valueListenable: PlayerMenuPreferences.subtitleVisible,
+      builder: (context, visible, _) {
+        return ValueListenableBuilder<SubtitleStyleSettings>(
+          valueListenable: PlayerMenuPreferences.subtitleStyle,
+          builder: (context, style, _) {
+            void update(SubtitleStyleSettings next) =>
+                PlayerMenuPreferences.setSubtitleStyle(next);
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '字幕设置',
+                    style: TextStyle(
+                      color: _menuText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '显示字幕',
+                          style: TextStyle(color: _menuText),
+                        ),
+                      ),
+                      Switch(
+                        value: visible,
+                        activeTrackColor: _menuAccent,
+                        onChanged: (value) => PlayerMenuPreferences
+                            .setSubtitleVisible(value),
+                      ),
+                    ],
+                  ),
               Row(
                 children: [
                   const Text('字号', style: TextStyle(color: _menuText)),
@@ -1836,6 +1855,8 @@ class _SubtitleStyleSheetBody extends StatelessWidget {
               ),
             ],
           ),
+        );
+          },
         );
       },
     );

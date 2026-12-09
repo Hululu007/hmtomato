@@ -3268,22 +3268,33 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                           if (merged.isEmpty) {
                             return const SizedBox.shrink();
                           }
-                          return ValueListenableBuilder<
-                            SubtitleStyleSettings
-                          >(
+                          return ValueListenableBuilder<bool>(
                             valueListenable:
-                                PlayerMenuPreferences.subtitleStyle,
-                            builder: (context, style, _) =>
-                                _SubtitleCuesOverlay(
-                                  cues: merged,
-                                  style: external.isEmpty || mounted == null
-                                      ? style
-                                      : style.copyWith(
-                                          fontScale:
-                                              style.fontScale *
-                                              mounted.fontScale,
-                                        ),
-                                ),
+                                PlayerMenuPreferences.subtitleVisible,
+                            builder: (context, visible, _) {
+                              // 字幕显示总开关关着时字幕层不渲染（内嵌 cues 与
+                              // 在线外挂 cue 一起压住；宿主轨道不动，再打开
+                              // 立刻恢复，不用重选轨）。
+                              if (!visible) return const SizedBox.shrink();
+                              return ValueListenableBuilder<
+                                SubtitleStyleSettings
+                              >(
+                                valueListenable:
+                                    PlayerMenuPreferences.subtitleStyle,
+                                builder: (context, style, _) =>
+                                    _SubtitleCuesOverlay(
+                                      cues: merged,
+                                      style:
+                                          external.isEmpty || mounted == null
+                                              ? style
+                                              : style.copyWith(
+                                                  fontScale:
+                                                      style.fontScale *
+                                                      mounted.fontScale,
+                                                ),
+                                    ),
+                              );
+                            },
                           );
                         },
                       );

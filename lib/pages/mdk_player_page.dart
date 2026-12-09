@@ -21,6 +21,7 @@ import '../services/mounted_subtitle_kernel.dart';
 import '../services/playback_resume.dart';
 import '../services/player_history.dart';
 import '../services/player_kernel.dart';
+import '../services/player_menu_preferences.dart';
 import '../services/player_preferences.dart';
 import '../services/player_tracks.dart';
 import '../services/subtitle_online.dart';
@@ -174,6 +175,9 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     _history = PlayerHistory(widget.historyStore ?? LibraryStore.instance);
     WidgetsBinding.instance.addObserver(this);
     mountedSubtitle.addListener(_onMountedSubtitleChanged);
+    PlayerMenuPreferences.subtitleVisible.addListener(
+      _onSubtitleVisibleChanged,
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _onProgressTick();
@@ -214,6 +218,9 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
     _disposed = true;
     _loadGeneration++;
     mountedSubtitle.removeListener(_onMountedSubtitleChanged);
+    PlayerMenuPreferences.subtitleVisible.removeListener(
+      _onSubtitleVisibleChanged,
+    );
     unawaited(_persistProgress());
     _progressTimer?.cancel();
     _hideTimer?.cancel();
@@ -555,11 +562,33 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
         _externalSubs.isEmpty) {
       return;
     }
+    // 字幕显示总开关关着时不自动挂任何字幕（已关过的用户不强改）。
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     _defaultSubApplied = true;
     final picked = pickDefaultExternalSubtitle(_externalSubs);
     if (picked != null && mdkOverlaySubtitleSupported(picked)) {
       unawaited(_selectOverlaySubtitle(picked, silent: true));
     }
+  }
+
+  /// 字幕显示总开关 live 联动：关=立即清掉叠加字幕；开=重走
+  /// 在线挂载→默认外挂轨的默认选中（开关在设置页改时本页也跟上）。
+  void _onSubtitleVisibleChanged() {
+    if (_disposed) return;
+    if (!PlayerMenuPreferences.subtitleVisible.value) {
+      if (mounted) {
+        setState(() {
+          _overlayCues = const [];
+          _overlayText = '';
+          _subtitleLabel = '关闭';
+        });
+      }
+      return;
+    }
+    _onlineSubApplied = false;
+    _defaultSubApplied = false;
+    _applyMountedSubtitleToOverlay();
+    _applyDefaultSubtitleOnce();
   }
 
   /// 在线挂载字幕面接（G2）：监听 `mountedSubtitle`，有值时把
@@ -575,6 +604,9 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
 
   void _applyMountedSubtitleToOverlay() {
     if (_disposed) return;
+    // 字幕显示总开关关着时不叠加在线字幕（开关再打开时由
+    // _onSubtitleVisibleChanged 重走本调用）。
+    if (!PlayerMenuPreferences.subtitleVisible.value) return;
     final mounted = mountedSubtitle.value;
     final cues = mountedSubtitleOverlayCues(mounted);
     if (cues.isEmpty) {
@@ -783,6 +815,9 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
               title: const Text('关闭字幕'),
               onTap: () {
                 Navigator.of(context).pop();
+                // 选单里关字幕=把显示总开关也关掉：以后起播不自动挂，
+                // 再想开进选单点一条字幕或去设置页开。
+                unawaited(PlayerMenuPreferences.setSubtitleVisible(false));
                 setState(() {
                   _overlayCues = const [];
                   _overlayText = '';
@@ -809,6 +844,7 @@ class _MdkPlayerPageState extends State<MdkPlayerPage>
                     );
                     return;
                   }
+                  unawaited(PlayerMenuPreferences.setSubtitleVisible(true));
                   await _selectOverlaySubtitle(sub);
                 },
               ),

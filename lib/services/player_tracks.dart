@@ -151,6 +151,31 @@ ExternalSubtitle? pickDefaultExternalSubtitle(List<ExternalSubtitle> subs) {
   return subs.first;
 }
 
+/// 内嵌字幕轨默认选中（字幕显示默认开批）：宿主默认不选内嵌轨，
+/// 这里按同一语言偏好挑一条——中文前缀优先，再次名含中文/简体/
+/// 繁体，最后第一条；无内嵌轨回 null。外挂轨（ext:）跳过。
+PlayerTrackInfo? pickDefaultEmbeddedSubtitleTrack(
+  List<PlayerTrackInfo> tracks,
+) {
+  final embedded = tracks.where((t) => !t.isExternal).toList();
+  if (embedded.isEmpty) return null;
+  for (final track in embedded) {
+    final lang = track.language.toLowerCase();
+    final label = track.label.toLowerCase();
+    for (final pref in defaultSubtitleLangPrefs) {
+      if (lang.startsWith(pref) || label.startsWith(pref)) return track;
+    }
+  }
+  for (final track in embedded) {
+    if (track.label.contains('中文') ||
+        track.label.contains('简体') ||
+        track.label.contains('繁体')) {
+      return track;
+    }
+  }
+  return embedded.first;
+}
+
 /// 宿主枚举出的一条轨道（音轨或字幕轨）。
 class PlayerTrackInfo {
   const PlayerTrackInfo({

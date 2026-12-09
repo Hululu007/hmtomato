@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/native_player.dart';
+import '../../services/player_menu_preferences.dart';
 import '../../services/player_tracks.dart';
 import '../../services/subtitle_online.dart';
 import '../home/home_sheet.dart';
@@ -92,9 +93,13 @@ class _TrackPickerBodyState extends State<_TrackPickerBody> {
   }
 
   Future<void> _pickSubtitle(TrackMenuEntry entry) async {
+    final turningOff = entry.kind == TrackMenuKind.subtitleOff;
     await widget.player.selectSubtitleTrack(
       entry.kind == TrackMenuKind.subtitleOff ? null : entry.id,
     );
+    // 选轨即改字幕显示总开关：关字幕=以后起播不自动挂，选一条=
+    // 恢复默认开；只跟本次点选走，已关过的用户不强改。
+    unawaited(PlayerMenuPreferences.setSubtitleVisible(!turningOff));
     await _reload();
   }
 

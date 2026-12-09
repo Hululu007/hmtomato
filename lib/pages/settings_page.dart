@@ -23,6 +23,7 @@ import '../services/film_strip_preview_preferences.dart';
 import '../services/library_store.dart';
 import '../services/live_settings.dart';
 import '../services/midnight_gate.dart';
+import '../services/player_menu_preferences.dart';
 import '../services/subtitle_online.dart';
 import '../services/site_health.dart';
 import '../widgets/settings/settings_widgets.dart';
@@ -80,6 +81,7 @@ class SettingsPage extends StatelessWidget {
           _episodeStillsItem(),
           _filmStripPreviewItem(),
           _autoSubtitleItem(),
+          _subtitleVisibleItem(),
           _adultContentItem(),
           _contentFilterItem(),
           if (!isWindowsDesktop)
@@ -846,6 +848,28 @@ class SettingsPage extends StatelessWidget {
     ),
     onTap: (context, setState) =>
         unawaited(AutoSubtitle.setEnabled(!AutoSubtitle.enabled.value)),
+  );
+
+  /// 字幕显示总开关（默认开）：播放器内字幕设置同款，关=三核都
+  /// 不自动挂字幕、字幕层不渲染；已关过的用户读盘为关不强改。
+  SettingsItem _subtitleVisibleItem() => SettingsItem(
+    icon: LucideIcons.captions,
+    title: '字幕显示',
+    subtitle: '播放器默认显示字幕，关掉后不自动挂字幕',
+    trailingBuilder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: PlayerMenuPreferences.subtitleVisible,
+      builder: (context, value, _) => SettingsSwitch(
+        value: value,
+        semanticLabel: '字幕显示',
+        onChanged: (v) =>
+            unawaited(PlayerMenuPreferences.setSubtitleVisible(v)),
+      ),
+    ),
+    onTap: (context, setState) => unawaited(
+      PlayerMenuPreferences.setSubtitleVisible(
+        !PlayerMenuPreferences.subtitleVisible.value,
+      ),
+    ),
   );
 
   /// 18 成人内容开关：默认关闭，关=成人站点/短剧成人档/演员库/
