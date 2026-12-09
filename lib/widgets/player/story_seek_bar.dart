@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'seek_scrub_mapping.dart';
+
 /// A relative drag keeps pressing the track from jumping to that position.
 /// Semantics provides the same action to keyboard/accessibility users.
 class StorySeekBar extends StatefulWidget {
@@ -46,12 +48,19 @@ class StorySeekBar extends StatefulWidget {
 
 class _StorySeekBarState extends State<StorySeekBar> {
   double _downX = 0;
+  double _downY = 0;
   double _origin = 0;
   double _value = 0;
   bool _dragging = false;
 
-  void _change(double x, double width) {
-    _value = (_origin + (x - _downX) / width).clamp(0.0, 1.0);
+  void _change(Offset local, double width) {
+    // 相对拖动 + 离条越远增益越小（精细定位），见 seek_scrub_mapping。
+    _value = seekBarDragValue(
+      origin: _origin,
+      dx: local.dx - _downX,
+      width: width,
+      dy: local.dy - _downY,
+    );
     widget.onChanged(_value);
   }
 
@@ -75,6 +84,7 @@ class _StorySeekBarState extends State<StorySeekBar> {
       builder: (context, constraints) => Listener(
         onPointerDown: (event) {
           _downX = event.localPosition.dx;
+          _downY = event.localPosition.dy;
           _origin = widget.value;
           _value = _origin;
         },
@@ -84,12 +94,12 @@ class _StorySeekBarState extends State<StorySeekBar> {
               ? (details) {
                   _dragging = true;
                   widget.onStart(_origin);
-                  _change(details.localPosition.dx, constraints.maxWidth);
+                  _change(details.localPosition, constraints.maxWidth);
                 }
               : null,
           onHorizontalDragUpdate: widget.enabled
               ? (details) =>
-                    _change(details.localPosition.dx, constraints.maxWidth)
+                    _change(details.localPosition, constraints.maxWidth)
               : null,
           onHorizontalDragEnd: widget.enabled
               ? (_) {

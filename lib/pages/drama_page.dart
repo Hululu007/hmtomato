@@ -65,6 +65,7 @@ import 'search_page.dart';
 import 'series_detail_page.dart';
 import 'series_pager_physics.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
+import '../widgets/player/seek_scrub_mapping.dart';
 import '../widgets/xp/xp_window_kit.dart';
 
 /// One entry of the 短剧 tab's channel strip.
@@ -3734,6 +3735,8 @@ class _SeekTrack extends StatefulWidget {
 class _SeekTrackState extends State<_SeekTrack> {
   bool _isDragging = false;
   double _dragProgress = 0.0;
+  Offset _downPos = Offset.zero;
+  double _originProgress = 0.0;
 
   String _formatDuration(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -3748,13 +3751,17 @@ class _SeekTrackState extends State<_SeekTrack> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      void seekTo(double dx) {
-        final fraction = width <= 0 ? 0.0 : (dx / width).clamp(0.0, 1.0);
+      // 拖动相对映射只预览、松手才 seek；点按仍按位置直达。
+      void dragTo(Offset local) {
         setState(() {
           _isDragging = true;
-          _dragProgress = fraction;
+          _dragProgress = seekBarDragValue(
+            origin: _originProgress,
+            dx: local.dx - _downPos.dx,
+            width: width,
+            dy: local.dy - _downPos.dy,
+          );
         });
-        widget.onSeek(fraction);
       }
 
       final effectiveProgress = _isDragging ? _dragProgress : widget.progress;
@@ -3765,15 +3772,22 @@ class _SeekTrackState extends State<_SeekTrack> {
       return GestureDetector(
         key: const Key('drama_seek_bar'),
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (details) => seekTo(details.localPosition.dx),
-        onHorizontalDragUpdate: (details) => seekTo(details.localPosition.dx),
+        onHorizontalDragStart: (details) {
+          _downPos = details.localPosition;
+          _originProgress = widget.progress;
+          dragTo(details.localPosition);
+        },
+        onHorizontalDragUpdate: (details) => dragTo(details.localPosition),
         onHorizontalDragEnd: (_) {
+          if (_isDragging) widget.onSeek(_dragProgress);
           if (mounted) setState(() => _isDragging = false);
         },
         onHorizontalDragCancel: () {
           if (mounted) setState(() => _isDragging = false);
         },
-        onTapDown: (details) => seekTo(details.localPosition.dx),
+        onTapUp: (details) => widget.onSeek(
+          width <= 0 ? 0.0 : (details.localPosition.dx / width).clamp(0.0, 1.0),
+        ),
         child: SizedBox(
           height: 24,
           child: Stack(
@@ -5436,9 +5450,8 @@ class _LocalListState extends State<_LocalList> {
           item,
     ];
     if (targets.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('视频已加入追剧')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('视频已加入追剧')));
       return;
     }
     for (final item in targets) {
@@ -5510,9 +5523,8 @@ class _LocalListState extends State<_LocalList> {
       );
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(removed > 0 ? '删除成功' : '删除失败')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(removed > 0 ? '删除成功' : '删除失败')));
     // 官方删除两条路径都在 500ms 后退编辑（`ThreadUtils.postInForeground(500)`）。
     Timer(const Duration(milliseconds: 500), () {
       if (mounted) _setEditing(false);

@@ -14,6 +14,7 @@ import '../../services/native_player.dart';
 import '../../services/pip_window.dart';
 import '../../services/player_history.dart';
 import '../../services/shell_proxy_url.dart';
+import '../player/seek_scrub_mapping.dart';
 
 /// 影视区详情页顶部的内联播放器：照火蚁TV播放详情页的版式。
 ///
@@ -110,6 +111,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
 
   /// 横滑起点：先证明横向主导才接管，避免竖着划详情页时误触快进。
   Offset? _swipeOrigin;
+  Duration _swipeStart = Duration.zero;
 
   /// 方向档（方向菜单三档）：竖屏档钉死不自动全屏；横屏档/跟随
   /// 系统时设备转横自动进横屏全屏。默认跟随系统。
@@ -539,11 +541,12 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     if (_scrubMs != null) setState(() => _scrubMs = null);
   }
 
-  /// 横滑快进（与主播放页 chrome 同规则：横向位移映射整片时间轴）。
+  /// 横滑快进（与主播放页 chrome 同规则：相对位移，整屏宽最多 ±90 秒）。
   /// 总时长未知（直播式/未就绪）时不接管，与进度条的禁用门一致。
   void _startSwipeSeek(DragStartDetails details) {
     if (_session.duration.value <= Duration.zero) return;
     _swipeOrigin = details.localPosition;
+    _swipeStart = _session.position.value;
     _hideTimer?.cancel();
     if (!_controlsVisible) setState(() => _controlsVisible = true);
   }
@@ -558,11 +561,13 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     }
     final width = context.size?.width ?? 0;
     if (width <= 0) return;
-    final total = _session.duration.value.inMilliseconds.toDouble();
-    setState(
-      () =>
-          _scrubMs = (details.localPosition.dx / width).clamp(0.0, 1.0) * total,
+    final target = swipeSeekTarget(
+      start: _swipeStart,
+      dx: details.localPosition.dx - origin.dx,
+      width: width,
+      duration: _session.duration.value,
     );
+    setState(() => _scrubMs = target.inMilliseconds.toDouble());
   }
 
   void _armHideTimer() {

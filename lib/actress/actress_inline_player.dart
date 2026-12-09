@@ -7,6 +7,7 @@ import '../services/native_player.dart' show NativePlayer;
 import '../services/pip_window.dart';
 import '../services/player_menu_preferences.dart';
 import '../services/player_preferences.dart';
+import '../widgets/player/seek_scrub_mapping.dart';
 
 /// 作品详情页内嵌播放器（2026-11-27 用户令：详情页点海报在
 /// 页内起播、不跳播放器页，与片库详情页的播放形态对齐）：
@@ -115,6 +116,7 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
 
   /// 横滑起点：先证明横向主导才接管，避免竖着划详情页时误触快进。
   Offset? _swipeOrigin;
+  Duration _swipeStart = Duration.zero;
 
   /// 画中画（悬浮窗）所有者 id：接通后非空；回前台、换线路、进
   /// 全屏、控件销毁时收掉（与片库内嵌同一套悬浮窗服务与口径）。
@@ -556,11 +558,12 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     _scheduleHide();
   }
 
-  /// 横滑快进（与主播放页 chrome 同规则：横向位移映射整片时间轴）。
+  /// 横滑快进（与主播放页 chrome 同规则：相对位移，整屏宽最多 ±90 秒）。
   /// 总时长未知（直播式/未就绪）时不接管，与进度条的禁用门一致。
   void _startSwipeSeek(DragStartDetails details) {
     if (_duration <= Duration.zero || _error != null) return;
     _swipeOrigin = details.localPosition;
+    _swipeStart = _position;
     _hideTimer?.cancel();
     if (!_controlsVisible) setState(() => _controlsVisible = true);
   }
@@ -575,11 +578,14 @@ class _ActressInlinePlayerState extends State<ActressInlinePlayer>
     }
     final width = context.size?.width ?? 0;
     if (width <= 0) return;
+    final target = swipeSeekTarget(
+      start: _swipeStart,
+      dx: details.localPosition.dx - origin.dx,
+      width: width,
+      duration: _duration,
+    );
     setState(
-      () => _scrubFraction = (details.localPosition.dx / width).clamp(
-        0.0,
-        1.0,
-      ),
+      () => _scrubFraction = target.inMilliseconds / _duration.inMilliseconds,
     );
   }
 

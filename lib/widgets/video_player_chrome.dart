@@ -44,6 +44,7 @@ import 'player/player_side_panel.dart';
 import 'player/player_split_panel.dart' show SplitPanelAxis;
 import 'player/player_toast.dart';
 import 'player/player_video_layout.dart';
+import 'player/seek_scrub_mapping.dart';
 import 'player/story_seek_bar.dart';
 
 part 'video_player_landscape_seek.dart';
@@ -564,6 +565,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   /// `_dragSeekActive` = 已证明是横向主导的拖动（见 [_updateDragSeek]）。
   Offset? _dragSeekOrigin;
   bool _dragSeekActive = false;
+
+  /// 横滑起手时的播放位置：相对位移映射的原点（见 seek_scrub_mapping）。
+  Duration _dragSeekStart = Duration.zero;
 
   /// 分屏视频盒的上下滑：左半调亮度、右半调音量。档位只走原生窗口/音频
   /// 通道，HUD 用 ValueNotifier 单独刷新，拖动时不重建整个 chrome。
@@ -1154,9 +1158,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     if (!clear) _scheduleHide();
   }
 
-  /// 横滑调进度：与 feed 卡同一条官方规则——把横向拖动位置映射到整集
-  /// 时间轴（feed 的 `_CardGestures` 与播放页引导层 `o.java K6` 同源）。
-  /// 拖动中实时 seek（feed 亦如此），不进入进度条的 `_seeking` 暂停语义。
+  /// 横滑调进度：相对位移映射（起手位置为原点，整屏宽最多 ±90 秒，
+  /// 见 seek_scrub_mapping；旧绝对位置映射按右侧起手一动就到结尾）。
+  /// 拖动中预览+节流换帧、松手落最终目标，不进入 `_seeking` 暂停语义。
   ///
   /// start 只记起点不 seek：竖直翻页不可用时（横屏、面板打开等），单击/
   /// 长按识别器会因移动放弃，竞技场可能把**纯竖直滑动**判给水平识别器
@@ -1176,6 +1180,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     _hideTimer?.cancel();
     _dragSeekOrigin = details.localPosition;
     _dragSeekActive = false;
+    _dragSeekStart = _pendingSeek ?? _position.value;
   }
 
   void _updateDragSeek(DragUpdateDetails details) {
@@ -1188,33 +1193,33 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       setState(() => _dragSeekActive = true);
       widget.onSeekHintConsumed?.call();
     }
-    final fraction = _dragFraction(details.localPosition.dx);
-    _seekValue.value = fraction;
-    final duration = widget.duration;
-    if (duration > Duration.zero) {
-      _showSeekPreview(
-        Duration(milliseconds: (duration.inMilliseconds * fraction).round()),
-      );
-    }
-    unawaited(
-      _control(
-        (player) => player.seek(
-          Duration(
-            milliseconds: (widget.duration.inMilliseconds * fraction).round(),
-          ),
-        ),
-      ),
+    final target = swipeSeekTarget(
+      start: _dragSeekStart,
+      dx: dx,
+      width: _stageWidth,
+      duration: widget.duration,
     );
+    final duration = widget.duration;
+    _seekValue.value = duration.inMilliseconds <= 0
+        ? 0
+        : target.inMilliseconds / duration.inMilliseconds;
+    _showSeekPreview(target, delta: target - _dragSeekStart);
+    // 拖动中只预览画面，节流 200ms seek 换帧，松手才落最终目标。
+    final now = DateTime.now();
+    final last = _lastPreviewSeekAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 200)) {
+      return;
+    }
+    _lastPreviewSeekAt = now;
+    unawaited(_control((player) => player.seek(target)));
   }
 
   void _endDragSeek(DragEndDetails details) {
     _dragSeekOrigin = null;
     if (!_dragSeekActive) return;
     setState(() => _dragSeekActive = false);
-    final fraction = _dragFraction(
-      // DragEnd 没有位置；沿用最后一次 update 的预览值。
-      _seekValue.value == null ? 0 : (_seekValue.value! * _stageWidth),
-    );
+    final fraction = _seekValue.value ?? 0;
     unawaited(() async {
       final target = Duration(
         milliseconds: (widget.duration.inMilliseconds * fraction).round(),
@@ -1226,12 +1231,6 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       if (mounted) _clearSeekPreview();
     }());
     if (widget.showSeekHint) widget.onSeekHintConsumed?.call();
-  }
-
-  double _dragFraction(double dx) {
-    final width = _stageWidth;
-    if (width <= 0) return 0;
-    return (dx / width).clamp(0.0, 1.0);
   }
 
   void _togglePlayback() {
@@ -1849,7 +1848,10 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     );
     try {
       if (landscape) {
-        await _showSidePanel<void>(background: moyiSheetFillNow, builder: build);
+        await _showSidePanel<void>(
+          background: moyiSheetFillNow,
+          builder: build,
+        );
       } else {
         await showModalBottomSheet<void>(
           context: context,
