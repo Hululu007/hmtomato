@@ -88,7 +88,11 @@ DramaSiteCatalogPage parseTvboxCatalog(Map<String, dynamic> json) {
   final items = parseTvboxItems(json);
   final page = _pageInt(json['page']);
   final pageCount = _pageInt(json['pagecount']);
-  final hasMore = pageCount > 0 && page > 0 && page < pageCount;
+  // pagecount 缺失/为 0 = 总页数未知（AV研究院等 py 源回 0）：本页有货
+  // 就允许翻下一页，空页自然停，与 XPTV 口径一致；有真实总页数才按
+  // page<pagecount 收口。
+  final hasMore =
+      items.isNotEmpty && (pageCount <= 0 || page < pageCount);
   return DramaSiteCatalogPage(items: items, hasMore: hasMore);
 }
 
