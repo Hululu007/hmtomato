@@ -61,7 +61,6 @@ import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
 import 'services/connectivity_status.dart';
 import 'services/builtin_core_mode.dart';
-import 'services/shell_upgrade_clean.dart';
 import 'services/builtin_site_modules.dart';
 import 'services/home_feed_cache.dart';
 import 'services/hongguo_identity.dart';
@@ -289,8 +288,6 @@ Future<void> _initializeLocalData() async {
     // 听书音频离线记录箱：与短剧箱分开，同样只在就绪时才查离线命中。
     optional(HiveAudioDownloadStore.instance.warmUp),
   ]);
-  // 空壳版覆盖升级一次性清历史+站点（标记防重复，全新安装只落标记）。
-  await ShellUpgradeClean.runOnce();
   // 听书后台播放开关：异步读取 SharedPreferences，失败退化为默认开启。
   unawaited(AudioPreferences.instance.load());
   // 短剧「边看边往后缓存」的开关与集数：同一条装配链里读，避免播放页
