@@ -365,6 +365,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ? widget.bookId
       : '${widget.sourceScopeId}::${widget.bookId}';
 
+  /// 字幕偏移按站记忆的站点 key：引擎/海阔站用 sourceScopeId，
+  /// 平台剧统一 'platform' 桶。
+  String get _subtitleSiteKey => widget.sourceScopeId ?? 'platform';
+
+  /// 进集/换集恢复该站字幕快照（偏移套已挂字幕；无挂载且同片
+  /// 按缓存/本地凭据重挂选中源），失败静默不打扰播放。
+  void _restoreSubtitleSnapshot() {
+    unawaited(
+      SubtitleSiteMemory.restoreForSite(
+        _subtitleSiteKey,
+        keyword: AutoSubtitle.keywordForTitle(widget.title),
+      ),
+    );
+  }
+
   /// 官方「默认静音」：**不落盘**，只在进程内（`tm3/b.java:17-20`）。
   bool _defaultMute = PlayerPanelPreferences.defaultMute;
 
@@ -427,6 +442,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // 样式）进页读一次；播放顺序变化时同步旧自动连播字段（跨季门禁
     // 与回退链还读它）。
     unawaited(PlayerMenuPreferences.loadAll());
+    // 字幕快照恢复（进集）：详情预取挂上的字幕补套该站偏移。
+    _restoreSubtitleSnapshot();
     PlayerMenuPreferences.playOrder.addListener(_syncAutoAdvanceFromPlayOrder);
     _index = widget.eps.isEmpty
         ? 0
@@ -706,6 +723,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       unawaited(
         AutoSubtitle.autoMountForTitle(
           series.title.isNotEmpty ? series.title : widget.title,
+          siteKey: _subtitleSiteKey,
         ),
       );
       _seriesCover = series.cover;
@@ -2647,6 +2665,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _hotComments = const [];
     });
     _loadDanmaku();
+    // 换集恢复字幕快照：偏移重套、同片选中源重挂。
+    _restoreSubtitleSnapshot();
     unawaited(_loadHotComments());
     // _loadVideo invalidates prior work synchronously; no network or history
     // operation may delay recording the user's newest target.
