@@ -36,6 +36,7 @@ import '../services/swipe_guide_store.dart';
 import '../services/user_facing_error.dart';
 import '../services/media_history_store.dart';
 import '../widgets/drama_pull_refresh_hint.dart';
+import '../widgets/cover_preview.dart';
 import '../widgets/film_strip/drama_film_strip.dart';
 import '../widgets/film_strip/film_strip_preview.dart';
 import '../widgets/home/home_design.dart';
@@ -4870,6 +4871,10 @@ class _BrowseCard extends StatelessWidget {
                         cacheWidth: (constraints.maxWidth * pixelRatio).ceil(),
                         alignment: Alignment.topCenter,
                       ),
+                    ),
+                    CoverPreviewLayer(
+                      previewId: 'drama:${item.source}:${item.id}',
+                      resolve: () => resolveDramaPreviewSource(item),
                     ),
                     DecoratedBox(
                       decoration: BoxDecoration(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/cover_preview.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'actress_magnet_enrich.dart';
 import 'actress_models.dart';
@@ -181,6 +182,8 @@ class AvWorkCard extends StatelessWidget {
     this.duration = '',
     this.busy = false,
     this.topRight,
+    this.previewResolver,
+    this.previewId = '',
   });
 
   final String cover;
@@ -203,6 +206,10 @@ class AvWorkCard extends StatelessWidget {
 
   /// 封面右上角小控件（本地卡的收藏星）。
   final Widget? topRight;
+
+  /// 封面自动预览片头（传了才播，全局并发协调）。
+  final CoverPreviewResolver? previewResolver;
+  final String previewId;
 
   @override
   Widget build(BuildContext context) {
@@ -243,6 +250,11 @@ class AvWorkCard extends StatelessWidget {
                             errorBuilder: (_, _, _) => const SizedBox.shrink(),
                           ),
                   ),
+                  if (previewResolver != null)
+                    CoverPreviewLayer(
+                      previewId: previewId,
+                      resolve: previewResolver!,
+                    ),
                   if (duration.isNotEmpty)
                     Positioned(
                       right: 4,

@@ -302,6 +302,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
       _loopTimers[index] = Timer.periodic(kFilmStripPreviewLoop, (_) {
         unawaited(player.seek(Duration.zero).catchError((_) {}));
       });
+      PreviewPlayerBudget.instance.setFilmStripActive(_players.length);
       if (mounted) setState(() {});
     } catch (_) {
       _failed.add(index);
@@ -314,6 +315,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   void _release(int index) {
     _loopTimers.remove(index)?.cancel();
     final player = _players.remove(index);
+    PreviewPlayerBudget.instance.setFilmStripActive(_players.length);
     if (player != null) unawaited(player.dispose().catchError((_) {}));
     if (mounted) setState(() {});
   }
