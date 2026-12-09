@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/media_item.dart';
 import '../../services/film_strip_preview_preferences.dart';
+import '../../services/app_log.dart';
 import '../../services/native_player.dart';
 import '../../services/preview_player_budget.dart';
 import '../film_strip/film_strip_preview.dart' show FilmStripSource;
@@ -102,11 +102,11 @@ typedef HeroPreviewResolver = Future<FilmStripSource?> Function(MediaItem item);
 typedef HeroPreviewPlayerFactory = HeroPreviewPlayer Function();
 
 /// 魔蚁式大轮播：居中大卡、左右露出相邻卡片边缘、圆点指示器，
-/// 卡片底部是标题 + 分类标签彩色圆点 + 粉色「马上看」按钮。
+/// 卡片底部只留标题 + 分类标签小字（2026-12-09 用户令删「马上看」
+/// 按钮与遮罩面板），整卡点击进当前 hero 的详情页内播（[onOpen]）。
 ///
 /// 结构对照魔蚁 neon 首页：`PageView(viewportFraction: .68)`、
-/// 5 秒自动翻页、未选中卡缩放 .88 + 透明度 .55、底部深色玻璃面板。
-/// 点卡片或点「马上看」都进当前 hero 的详情/播放（[onOpen]）。
+/// 5 秒自动翻页、未选中卡缩放 .88 + 透明度 .55。
 class MoyiHeroCarousel extends StatefulWidget {
   final List<MediaItem> items;
   final void Function(MediaItem item) onOpen;
@@ -144,12 +144,17 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
   int _generation = 0;
   bool _appActive = true;
   bool _disposing = false;
-  int _consecutiveFailures = 0;
 
   /// 已解析取流缓存（源+条目 → 地址）：切张/回卷不重复冷启取流，
   /// 播放当前项时预取下一张，切过去直接播。
   final Map<String, FilmStripSource> _sourceCache = {};
-  final Set<String> _prefetching = {};
+
+  /// 在飞取流共享：预解析与当前张起播撞同一条时共用一程，不对同一
+  /// 冷站并发发两条详情→取流链互相排队拖超时（真机预览不播定根之一）。
+  final Map<String, Future<FilmStripSource?>> _inflight = {};
+
+  /// 本轮取流已失败的条目：预解析不再重试，失败跳张时绕开。
+  final Set<String> _resolveFailed = {};
 
   bool get _previewEnabled =>
       widget.resolvePreview != null &&
@@ -162,7 +167,10 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     FilmStripPreviewPreferences.instance.load().then((_) {
-      if (mounted) _schedulePreview();
+      if (mounted) {
+        _schedulePreview();
+        _preResolveAll();
+      }
     });
     FilmStripPreviewPreferences.instance.enabled.addListener(_onSwitch);
     _armTimer();
@@ -178,8 +186,9 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
       _stopPreview();
       _pages.jumpToPage(0);
       _page = 0;
-      _consecutiveFailures = 0;
+      _resolveFailed.clear();
       _schedulePreview();
+      _preResolveAll();
     } else if (_phase == HeroPreviewPhase.idle &&
         _player == null &&
         !(_settleTimer?.isActive ?? false)) {
@@ -226,12 +235,15 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
 
   /// 5 秒自动翻页：预览取流/播放期间暂停（不 arm）。
   void _armTimer() {
-    _timer?.cancel();
-    if (widget.items.length < 2) return;
     if (_phase == HeroPreviewPhase.resolving ||
         _phase == HeroPreviewPhase.playing) {
+      _timer?.cancel();
       return;
     }
+    // 父级高频重建会反复 didUpdateWidget→_armTimer，每次重置 5 秒
+    // 定时器会让自动翻页永远等不到点；已在跑就不重置。
+    if (_timer?.isActive ?? false) return;
+    if (widget.items.length < 2) return;
     _timer = Timer.periodic(kHeroAutoAdvance, (_) {
       if (!mounted ||
           !_pages.hasClients ||
@@ -242,9 +254,11 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
     });
   }
 
-  void _advance() {
-    final next = heroPreviewNextPage(_page, widget.items.length);
-    if (next == _page) return;
+  void _advance() =>
+      _advanceTo(heroPreviewNextPage(_page, widget.items.length));
+
+  void _advanceTo(int next) {
+    if (next == _page || !_pages.hasClients) return;
     _pages.animateToPage(
       next,
       duration: const Duration(milliseconds: 520),
@@ -252,39 +266,99 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
     );
   }
 
+  /// 失败后跳哪张：环形找已缓存地址的优先，其次未失败的；都没有
+  /// 返回 null（整轮全失败，退回海报翻页，失败集清掉下一轮再试）。
+  int? _nextPlayablePage() {
+    final count = widget.items.length;
+    if (count <= 1) return null;
+    int? firstUnfailed;
+    for (var step = 1; step < count; step++) {
+      final index = (_page + step) % count;
+      final key = _cacheKey(widget.items[index]);
+      if (_sourceCache.containsKey(key)) return index;
+      if (firstUnfailed == null && !_resolveFailed.contains(key)) {
+        firstUnfailed = index;
+      }
+    }
+    return firstUnfailed;
+  }
+
   /// 当前项停稳后才取流预览（滑页动画/手势中不抢跑）。
   void _schedulePreview() {
-    _settleTimer?.cancel();
+    // 已排队就不重置停稳计时：didChangeDependencies/父级重建高频
+    // 触发时反复 cancel+重排会让预览永远起不来。切页/停播路径
+    // 先 _stopPreview 取消旧排队，再调这里排新的。
+    if (_settleTimer?.isActive ?? false) return;
     if (!_previewEnabled || widget.items.isEmpty) return;
     _settleTimer = Timer(kHeroPreviewSettle, () {
       if (mounted && _appActive) unawaited(_startPreview());
     });
   }
 
-  String _cacheKey(MediaItem item) => '${item.source}|${item.seriesId ?? item.id}';
+  String _cacheKey(MediaItem item) =>
+      '${item.source}|${item.seriesId ?? item.id}';
 
-  Future<FilmStripSource?> _resolveCached(MediaItem item) async {
+  Future<FilmStripSource?> _resolveCached(MediaItem item) {
     final key = _cacheKey(item);
     final cached = _sourceCache[key];
-    if (cached != null) return cached;
-    final source =
-        await widget.resolvePreview!(item).timeout(kHeroPreviewResolveTimeout);
-    if (source != null) _sourceCache[key] = source;
-    return source;
+    if (cached != null) return Future.value(cached);
+    final flying = _inflight[key];
+    if (flying != null) return flying;
+    final future = () async {
+      try {
+        final source = await widget.resolvePreview!(item).timeout(
+          kHeroPreviewResolveTimeout,
+        );
+        if (source != null) {
+          _sourceCache[key] = source;
+          _resolveFailed.remove(key);
+        } else {
+          _resolveFailed.add(key);
+          AppLog.d('hero-preview', 'resolve null ${item.source} ${item.title}');
+        }
+        return source;
+      } catch (e) {
+        _resolveFailed.add(key);
+        AppLog.d(
+          'hero-preview',
+          'resolve fail ${item.source} ${item.title}: $e',
+        );
+        rethrow;
+      } finally {
+        _inflight.remove(key);
+      }
+    }();
+    _inflight[key] = future;
+    return future;
   }
 
-  /// 播放当前项时预取下一张取流，切张直接播不等冷启。
-  void _prefetchNext() {
-    if (widget.items.length < 2 || !_previewEnabled) return;
-    final next = widget.items[heroPreviewNextPage(_page, widget.items.length)];
-    final key = _cacheKey(next);
-    if (_sourceCache.containsKey(key) || !_prefetching.add(key)) return;
-    unawaited(
-      _resolveCached(next)
-          .catchError((_) => null)
-          .whenComplete(() => _prefetching.remove(key)),
-    );
+  /// 后台顺序预解析全部轮播条目取流：条目来自随机冷站，当前张
+  /// 冷启详情→第一集→取流常超 15 秒，逐张现取现播必然张张失败
+  /// 只翻海报（真机不播主因）。顺序一程一程预取（不对冷站并发
+  /// 轰炸），切到哪张哪张已有地址直接播；当前张优先由起播路径
+  /// 自己取，预解析跳过在飞/已缓存/已失败。
+  void _preResolveAll() {
+    if (!_previewEnabled || widget.items.length < 2) return;
+    unawaited(() async {
+      for (final item in widget.items) {
+        if (!mounted || _disposing || !_previewEnabled) return;
+        final key = _cacheKey(item);
+        if (_sourceCache.containsKey(key) ||
+            _inflight.containsKey(key) ||
+            _resolveFailed.contains(key)) {
+          continue;
+        }
+        try {
+          await _resolveCached(item);
+        } catch (_) {
+          // 已记失败集，继续下一张。
+        }
+      }
+    }());
   }
+
+  /// 播放当前项时继续后台预解析其余条目，切张直接播不等冷启。
+  void _prefetchNext() => _preResolveAll();
 
   Future<void> _startPreview() async {
     if (!_previewEnabled ||
@@ -311,7 +385,6 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
       await player.setVolume(0);
       await player.play();
       if (!mounted || generation != _generation) return;
-      _consecutiveFailures = 0;
       setState(() => _phase = HeroPreviewPhase.playing);
       _prefetchNext();
       _playTimer?.cancel();
@@ -326,7 +399,8 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
           _advance();
         }
       });
-    } catch (_) {
+    } catch (e) {
+      AppLog.d('hero-preview', 'play fail ${item.source} ${item.title}: $e');
       if (mounted && generation == _generation) _failPreview();
     }
   }
@@ -334,19 +408,20 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
   void _failPreview() {
     _releasePlayer();
     if (mounted) setState(() => _phase = HeroPreviewPhase.failed);
-    _consecutiveFailures++;
     // 失败跳下一张继续试（用户令：失败跳过不卡死）；整轮全失败才
     // 退回 5 秒海报翻页，避免死循环轰炸取流。
-    if (widget.items.length > 1 &&
-        _consecutiveFailures < widget.items.length) {
+    // 下一张优先挑已预解析出地址的，其次没失败过的；全失败才退回
+    // 海报翻页。盲跳下一张冷站只会连环超时。
+    final target = _nextPlayablePage();
+    if (target != null) {
       _playTimer?.cancel();
       _playTimer = Timer(kHeroPreviewFailAdvance, () {
         if (!mounted) return;
         _stopPreview();
-        _advance();
+        _advanceTo(target);
       });
     } else {
-      _consecutiveFailures = 0;
+      _resolveFailed.clear();
       _armTimer();
     }
   }
@@ -402,9 +477,9 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
           children: [
             SizedBox(
               // 横向长方形 16:9（2026-12-09 用户令）：卡宽 = 视口宽×0.68，
-              // 高按 16:9 反推，另加上下内边距 16 与底部信息面板占位，
-              // 面板压在画面下沿（版式不变，只改比例）。
-              height: (width * 0.68 * 9 / 16 + 76).clamp(0.0, 340.0),
+              // 高按 16:9 反推另加上下内边距 16；标题小字压画面下沿，
+              // 无面板无按钮（同日令删「马上看」）。
+              height: (width * 0.68 * 9 / 16 + 16).clamp(0.0, 340.0),
               child: PageView.builder(
                 controller: _pages,
                 itemCount: items.length,
@@ -438,6 +513,7 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
           duration: const Duration(milliseconds: 260),
           child: GestureDetector(
             key: ValueKey('moyi-hero-${item.id}'),
+            behavior: HitTestBehavior.opaque,
             onTap: () => _open(item),
             child: Container(
               decoration: BoxDecoration(
@@ -511,32 +587,26 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            stops: const [0.35, 0.72, 1],
+                            stops: const [0.55, 0.85, 1],
                             colors: [
                               Colors.transparent,
-                              const Color(0xFF0B0617).withValues(alpha: 0.55),
-                              const Color(0xFF0B0617).withValues(alpha: 0.95),
+                              const Color(0xFF0B0617).withValues(alpha: 0.35),
+                              const Color(0xFF0B0617).withValues(alpha: 0.78),
                             ],
                           ),
                         ),
                       ),
                     ),
+                    // 标题 + 类型小字压画面下沿，无面板无按钮，
+                    // 整卡点击进详情页内播（2026-12-09 用户令）。
                     Positioned(
-                      left: 10,
-                      right: 10,
-                      bottom: 12,
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1A0F2E)
-                              .withValues(alpha: 0.82),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                        ),
+                      left: 14,
+                      right: 14,
+                      bottom: 10,
+                      child: IgnorePointer(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               item.title,
@@ -547,12 +617,14 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
                                 height: 1.1,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white,
+                                shadows: [
+                                  Shadow(color: Colors.black87, blurRadius: 6),
+                                ],
                               ),
                             ),
                             if (tags.isNotEmpty) ...[
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 4),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   for (var i = 0; i < tags.length; i++) ...[
                                     if (i > 0) const SizedBox(width: 7),
@@ -565,39 +637,6 @@ class _MoyiHeroCarouselState extends State<MoyiHeroCarousel>
                                 ],
                               ),
                             ],
-                            const SizedBox(height: 10),
-                            GestureDetector(
-                              key: ValueKey('moyi-hero-watch-${item.id}'),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => _open(item),
-                              child: Container(
-                                height: 34,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  gradient: MoyiStyle.hotGradient,
-                                  borderRadius: BorderRadius.circular(17),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      LucideIcons.play,
-                                      size: 14,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '马上看',
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                       ),

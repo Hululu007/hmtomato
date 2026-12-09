@@ -241,6 +241,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                     ep: item.remark,
                     kind: 'video',
                     seriesId: item.id,
+                    coverHeaders: item.picHeaders,
                     source: 'engine:$_dramaSiteId',
                   ),
             ];
@@ -1208,7 +1209,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 type: ContentType.audio,
                               ),
                             // 魔蚁式大轮播：推荐页分类条下方、内容区上方，
-                            // 点卡片或「马上看」都进当前 hero 的详情/播放。
+                            // 整卡点击进当前 hero 的详情页内播（无按钮）。
                             if (state.tabIndex == 0 && carouselItems.isNotEmpty)
                               SliverToBoxAdapter(
                                 child: MoyiHeroCarousel(
