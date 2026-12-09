@@ -20,6 +20,7 @@ import 'm3u_export_db.dart';
 import 'site_health_tracking_client.dart';
 import 'site_identity.dart';
 import 'import_failure_record.dart';
+import 'builtin_core_mode.dart';
 import 'builtin_site_modules.dart';
 import 'site_library.dart';
 import 'sql_text_stream.dart' show importFailureZh;
@@ -428,6 +429,16 @@ class SourceRegistry {
     await syncSqlSites();
   }
 
+  /// 核心包装/卸后即时生效：模式已由市场链落账，这里重注册
+  /// 定制站＋站点库对账，站表当场按新模式增减，不重启、
+  /// 不动已装市场包与用户数据。
+  Future<void> refreshAfterCoreModeChange() async {
+    await load();
+    _registerCustomSites();
+    await syncSqlSites();
+    _registerCustomSites();
+  }
+
   /// 站点库对账的测试接缝：非 null 时 syncSqlSites 用注入值
   /// 代替 SiteLibraryService 单例（生产恒为 null）。
   List<SiteLibraryStation>? debugSqlStationsOverride;
@@ -514,7 +525,8 @@ class SourceRegistry {
         ...base,
         for (final entry in buildSqlSiteEntries(stations, bundled: true))
           if (!existingIds.contains(entry.id) &&
-              !_isUninstalledBuiltinRow(entry))
+              !_isUninstalledBuiltinRow(entry) &&
+              !_isShellStrippedRow(entry))
             entry,
       ];
     } catch (_) {
@@ -737,6 +749,7 @@ class SourceRegistry {
     registerExtraDramaSites([
       for (final entry in _custom)
         if (!_isUninstalledBuiltinRow(entry) &&
+            !_isShellStrippedRow(entry) &&
             (entry.kind == SourceKind.customMaccms ||
                 entry.kind == SourceKind.pyImport ||
                 entry.kind == SourceKind.jarImport ||
@@ -836,6 +849,13 @@ class SourceRegistry {
   /// 不再另外记一份「关掉」名单，装回来就立刻可用，不会残留旧标记。
   bool isBuiltinEnabled(String siteId) {
     if (BuiltinSiteModules.isKnownModule(siteId)) {
+      // 空壳模式：随包内置站只留番茄/红果，其余不可达
+      // （装市场核心包后全开）；市场装的模块不在随包快照里，
+      // 不受此闸。
+      if (BuiltinSiteModules.isInstalledBundled(siteId) &&
+          !BuiltinCoreMode.allowsBundledModule(siteId)) {
+        return false;
+      }
       return BuiltinSiteModules.contains(siteId);
     }
     // 不在模块体系里的老 id（种子 py / jar 内置条目）：照旧看开关。
@@ -864,6 +884,31 @@ class SourceRegistry {
       return true;
     }
     return false;
+  }
+
+  /// 空壳模式下这条登记行是不是被摘除的内置站平行行
+  /// （sql/seed/jar 形态）：不显示、不可达，装核心包后恢复。
+  /// 用户自导/市场安装行（无 sql/seed/builtin 平行标记）不受闸；
+  /// 听读行照常（听读不动）；影视合集解锁后影视行照常。
+  bool _isShellStrippedRow(SourceEntry entry) {
+    if (BuiltinCoreMode.isCoreInstalled) return false;
+    final isParallelForm =
+        entry.extra['sqlManaged'] == true ||
+        entry.extra['seedId'] != null ||
+        entry.extra['builtin'] == true ||
+        entry.id.startsWith('seed_') ||
+        entry.id.startsWith('jar:');
+    if (!isParallelForm) return false;
+    final bareId = adultSiteIdForUnifiedId(entry.id);
+    if (BuiltinCoreMode.keepSiteIds.contains(bareId)) return false;
+    final seedId = entry.extra['seedId'];
+    if (seedId is String && BuiltinCoreMode.keepSiteIds.contains(seedId)) {
+      return false;
+    }
+    return !BuiltinCoreMode.allowsLibraryContentType(
+      entry.contentType.key,
+      filmUnlocked: _filmSitesUnlocked,
+    );
   }
 
   /// 平行行是不是属于 [siteId] 这个内置站（归一匹配，不写死形态）。
@@ -977,12 +1022,17 @@ class SourceRegistry {
   /// 同步调用方须保证登记表已加载，与 customById 同款约定）。
   SourceEntry? backingEntryForDramaSite(String siteId) {
     final direct = customById(siteId);
-    if (direct != null && direct.enabled) return direct;
+    if (direct != null && direct.enabled && !_isShellStrippedRow(direct)) {
+      return direct;
+    }
     final seed = customById('seed_$siteId');
-    if (seed != null && seed.enabled) return seed;
+    if (seed != null && seed.enabled && !_isShellStrippedRow(seed)) {
+      return seed;
+    }
     for (final entry in _custom) {
       if (entry.kind != SourceKind.jarImport) continue;
       if (!entry.enabled) continue;
+      if (_isShellStrippedRow(entry)) continue;
       final id = entry.id;
       if (!id.startsWith('jar:')) continue;
       final key = id.split(':').last;
@@ -995,6 +1045,11 @@ class SourceRegistry {
   /// “有客户端画网格、没客户端走原站流”的分流用）：Dart/核心客户端、
   /// 直连条目、种子条目、jar 内置条目任一能取到即为真。
   bool hasDramaContentClient(String siteId) {
+    // 空壳模式摘除的内置站不可达（番茄/红果与市场站除外）。
+    if (BuiltinSiteModules.isInstalledBundled(siteId) &&
+        !BuiltinCoreMode.allowsBundledModule(siteId)) {
+      return false;
+    }
     // 激活门禁已随 2026-11-28 取消激活令摘除（2026-11-29 复
     // 盘落实）：工厂客户端有就认，不再按「站点库未导入」拦。
     if (dramaSiteContentClient(siteId) != null) {
@@ -1017,6 +1072,8 @@ class SourceRegistry {
       // 已卸载内置模块的平行行不露脸：裸行没了不等于平行行可以
       // 顶替出现，卸载就是整站消失（装回走站源管理/模块页）。
       if (_isUninstalledBuiltinRow(entry)) continue;
+      // 空壳模式摘除的内置平行行不露脸（装核心包后恢复）。
+      if (_isShellStrippedRow(entry)) continue;
       if (isMidnightJarBuiltin(entry)) continue;
       if (types != null && !types.contains(entry.contentType)) continue;
       if (entry.kind != SourceKind.customMaccms &&
@@ -1085,7 +1142,8 @@ class SourceRegistry {
       // 已装表再判 isUninstalled 恒为空，卸掉的站在站源管理里没行
       // 可装回。
       for (final module in BuiltinSiteModules.bundled)
-        if (!listedIds.contains(module.id))
+        if (!listedIds.contains(module.id) &&
+            BuiltinCoreMode.allowsBundledModule(module.id))
           SourceEntry(
             id: module.id,
             name: module.name,
@@ -1969,13 +2027,15 @@ class SourceRegistry {
       final wanted = <String, SourceEntry>{};
       if (imported) {
         final oldById = {for (final entry in _custom) entry.id: entry};
-        // 影视区站点剥离（见 [filmSitesUnlockKey]）：没解锁前，站点库里
-        // `type=video` 的影视站一律不登记——影视区空着，等插件装回来。
+        // 空壳模式（默认只番茄红果）：站点库影视/短剧行没装核心包
+        // 或影视合集前不登记；听读照常。核心模式全登记。
         final builtEntries = buildSqlSiteEntries(stations, bundled: bundled)
             .where((entry) {
-              if (_filmSitesUnlocked) return true;
               final type = '${entry.extra['contentType'] ?? ''}'.trim();
-              return type != 'video';
+              return BuiltinCoreMode.allowsLibraryContentType(
+                type,
+                filmUnlocked: _filmSitesUnlocked,
+              );
             })
             .toList();
         // 人工删除的站点库行不许对账复活（2026-12-06 用户令：站点列表
@@ -2324,6 +2384,8 @@ class SourceRegistry {
     }
     if (custom != null) {
       if (!custom.enabled) return null;
+      // 空壳模式摘除的内置平行行不可达（历史/收藏直达也拦）。
+      if (_isShellStrippedRow(custom)) return null;
       if (custom.kind == SourceKind.customMaccms) {
         return MaccmsContentClient(siteId, custom.address);
       }

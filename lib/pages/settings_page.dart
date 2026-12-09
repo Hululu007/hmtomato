@@ -13,6 +13,7 @@ import '../services/app_skin.dart';
 import '../services/app_theme.dart';
 import '../services/audio_preferences.dart';
 import '../services/native_player.dart';
+import '../services/builtin_core_mode.dart';
 import '../services/source_registry.dart';
 import '../services/file_text_picker.dart';
 import '../services/book_open_preferences.dart';
@@ -132,6 +133,16 @@ class SettingsPage extends StatelessWidget {
         // 直播设置整类同批摘除：解码行与播放器菜单重复、睡眠默认
         // 迁进直播全屏页的定时弹窗（同一支 LiveSettingsStore 偏好）。
         items: [
+          // 内置核心状态（2026-12-09 定版）：默认空壳只番茄红果，
+          // 核心从插件市场内核类安装/卸载切换，这里只报状态与去向。
+          SettingsItem(
+            icon: LucideIcons.package,
+            title: '内置核心',
+            subtitle: BuiltinCoreMode.isCoreInstalled
+                ? '已安装：内置站全开（卸载回空壳）'
+                : '空壳模式：只番茄红果，去「我的 → 插件市场 → 内核」安装全开',
+            onTap: (context, _) {},
+          ),
           if (!isWindowsDesktop)
             SettingsItem(
               icon: LucideIcons.file_video_camera,
