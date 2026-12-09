@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fqapp/services/builtin_core_mode.dart';
 import 'package:fqapp/services/builtin_site_modules.dart';
 import 'package:fqapp/services/site_library.dart';
 import 'package:fqapp/services/source_registry.dart';
@@ -24,6 +25,8 @@ void main() {
     BuiltinSiteModules.resetForTest();
     BuiltinSiteModules.rootOverride = root;
     SourceRegistry.instance.debugResetForTest();
+    // 本文件测内置全开下的卸载墓碑：先装核心模式。
+    BuiltinCoreMode.debugSetInstalled(true);
   });
 
   tearDown(() async {

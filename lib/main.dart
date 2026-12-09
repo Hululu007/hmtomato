@@ -60,6 +60,7 @@ import 'services/drama_download_store.dart';
 import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
 import 'services/connectivity_status.dart';
+import 'services/builtin_core_mode.dart';
 import 'services/builtin_site_modules.dart';
 import 'services/home_feed_cache.dart';
 import 'services/hongguo_identity.dart';
@@ -235,6 +236,9 @@ Future<void> _initializeLocalData() async {
   // 所在区、走哪条桥全在清单里（2026-12-07 用户令：站点从核心摘出来，
   // 可卸载 / 可安装）。必须在任何页面读 `dramaSites` 之前装好——读不到时
   // 模块层回空表，`drama_sites.dart` 用极小兜底表顶上，不挡启动。
+  // 内置核心模式（默认空壳只番茄红果，市场装核心包全开）：
+  // 必须在读站表前定模式，否则首帧会把摘除站露出来。
+  await BuiltinCoreMode.load();
   await BuiltinSiteModules.load();
 
   await Future.wait<void>([

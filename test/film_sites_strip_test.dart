@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:fqapp/services/builtin_core_mode.dart';
 import 'package:fqapp/services/source_registry.dart';
 import 'package:fqapp/services/site_library.dart';
 
@@ -28,6 +29,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    BuiltinCoreMode.debugSetInstalled(false);
     SourceRegistry.instance.debugResetForTest();
     SourceRegistry.instance.debugSqlImportedOverride = true;
     SourceRegistry.instance.debugSqlStationsOverride = [
@@ -44,12 +46,12 @@ void main() {
     SourceRegistry.instance.debugResetForTest();
   });
 
-  test('没解锁：影视站不登记，短剧/小说/漫画/听书照常登记', () async {
+  test('空壳没解锁：影视/短剧站不登记，小说/漫画/听书照常登记', () async {
     await SourceRegistry.instance.syncSqlSites();
     final ids = {for (final e in SourceRegistry.instance.custom) e.id};
     expect(ids.contains('seed_film1'), isFalse);
     expect(ids.contains('seed_film2'), isFalse);
-    expect(ids.contains('seed_short1'), isTrue);
+    expect(ids.contains('seed_short1'), isFalse);
     expect(ids.contains('seed_novel1'), isTrue);
     expect(ids.contains('seed_comic1'), isTrue);
     expect(ids.contains('seed_audio1'), isTrue);

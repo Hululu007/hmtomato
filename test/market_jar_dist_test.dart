@@ -96,9 +96,9 @@ void main() {
       }
     });
 
-    test('全索引绿点分布与改前对平（167 绿，py 57 绿、live 全红）', () {
+    test('全索引绿点分布（168 绿：海阔包接桥转绿，py 57 绿、live 全红）', () {
       final entries = fixtureEntries();
-      expect(entries.where((e) => e.installable).length, 167);
+      expect(entries.where((e) => e.installable).length, 168);
       final pys = entries.where((e) => e.fxpKind == 'py').toList();
       expect(pys.length, 57);
       expect(pys.every((e) => e.installable), isTrue);

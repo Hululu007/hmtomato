@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:archive/archive.dart';
 import 'package:archive/archive_io.dart';
 
+import '../../hiker/haikuo_store.dart';
+import '../builtin_core_mode.dart';
 import '../builtin_site_modules.dart';
 import '../idj_plugin_store.dart';
 import '../jar_bridge.dart';
@@ -93,9 +95,19 @@ class MarketPluginEntry {
   /// 站点合集包（sitemod，2026-12-08 影视站点剥离批）：一个 zip，里面是
   /// `sites.json`（内置站点模块包，形如 `{formatVersion, sites:[…]}`）＋
   /// `site_library.sql.gz`（站点库转储，带原签名）。装完影视区站点直接回来。
+  /// 内置核心包（内核类条目，2026-12-09 定版）：sitemod 形态
+  /// （sites.json 全量内置模块＋站点库），装上内置站全开、
+  /// 卸载回空壳（只番茄红果）。认类目「内核」或 pluginId
+  /// 尾段 core。
+  bool get isCorePackage =>
+      category == '内核' ||
+      pluginId.split('.').last == 'core' ||
+      format == 'core';
+
   bool get isSiteModule =>
       !isFxp &&
-      (format == 'sitemod' ||
+      (isCorePackage ||
+          format == 'sitemod' ||
           url.endsWith('.sitemod.zip') ||
           fxpKindOfPluginId(pluginId) == 'sitemod');
 
@@ -116,6 +128,8 @@ class MarketPluginEntry {
     return switch (fxpKind) {
       'py' => const {'影视', '听书', '短剧', '小说', '漫画'}.contains(category),
       'jar' => true,
+      // 海阔规则包：载荷进海阔仓库，站表零回落同路。
+      'hiker' => true,
       _ => false,
     };
   }
@@ -179,6 +193,39 @@ class PluginMarketStore {
 
   static const String _cacheKey = 'fxp_market_cache_v1';
   static const String _installedKey = 'fxp_market_installed_v1';
+
+  /// 合集/核心包装进来的模块 id 账：pluginId → [模块 id]，
+  /// 卸载时按账删模块（随包内置模块只关模式不删文件）。
+  static const String _siteModuleIdsKey = 'fxp_market_sitemod_ids_v1';
+
+  /// 海阔包装进来的规则 id 账：pluginId → [规则 id]。
+  static const String _hikerIdsKey = 'fxp_market_hiker_ids_v1';
+
+  Future<Map<String, List<String>>> _readIdLedger(String key) async {
+    try {
+      final raw = (await _prefs).getString(key);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map(
+          (k, v) => MapEntry('$k', [
+            if (v is List)
+              for (final item in v) '$item',
+          ]),
+        );
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  Future<void> _writeIdLedger(
+    String key,
+    Map<String, List<String>> value,
+  ) async {
+    try {
+      await (await _prefs).setString(key, jsonEncode(value));
+    } catch (_) {}
+  }
 
   /// 测试注入：非空时下载走它代替真实 HTTP。
   @visibleForTesting
@@ -439,6 +486,20 @@ class PluginMarketStore {
       onProgress?.call(0.85, '正在登记站点…');
       final imported = await BuiltinSiteModules.installFromText(sitesJson);
       added += imported.installed + imported.replaced;
+      // 记账：卸载时按这份名单删模块，不误删用户自装站。
+      try {
+        final decoded = jsonDecode(sitesJson);
+        final rows = decoded is Map ? decoded['sites'] : decoded;
+        if (rows is List) {
+          final ledger = await _readIdLedger(_siteModuleIdsKey);
+          ledger[entry.pluginId] = [
+            for (final row in rows)
+              if (row is Map && '${row['id'] ?? ''}'.trim().isNotEmpty)
+                '${row['id']}'.trim(),
+          ];
+          await _writeIdLedger(_siteModuleIdsKey, ledger);
+        }
+      } catch (_) {}
     }
     // 影视区站点解锁：站点库里 `type=video` 的影视站对账时才登记进站表，
     // 置位后立刻对账一次，用户不用重启就能在影视区看到站点。
@@ -457,12 +518,23 @@ class PluginMarketStore {
     try {
       await SiteLibraryService.instance.ensureLoadedForRead();
     } catch (_) {}
+    // 内置核心包：装上即内置站全开，站表当场重建。
+    if (entry.isCorePackage) {
+      await BuiltinCoreMode.setInstalled(true);
+      try {
+        await SourceRegistry.instance.refreshAfterCoreModeChange();
+      } catch (_) {}
+    }
     final installed = await installedVersions();
     installed[entry.pluginId] = entry.version;
     await _writeInstalled(installed);
     return MarketInstallOutcome(
       ok: true,
-      message: added > 0 ? '已装好影视站点合集（$added 个内置站＋站点库）' : '已装好影视站点合集（站点库）',
+      message: entry.isCorePackage
+          ? '已装好内置核心，内置站全开'
+          : added > 0
+          ? '已装好影视站点合集（$added 个内置站＋站点库）'
+          : '已装好影视站点合集（站点库）',
       addedSites: added,
     );
   }
@@ -506,6 +578,28 @@ class PluginMarketStore {
     await registry.load();
     var added = 0;
     final skipped = <String>[];
+    // 海阔规则载荷：进海阔仓库（同名替换口径），站表走
+    // hiker: 零回落同路；规则 id 记账供卸载摘除。
+    if (manifest.hikerFile.isNotEmpty) {
+      final payload = files['$fxpHikerDir/${manifest.hikerFile}'];
+      if (payload != null) {
+        try {
+          final store = HaikuoStore();
+          final result = await store.importBytes(
+            payload,
+            origin: '插件市场：${entry.name}',
+          );
+          final ledger = await _readIdLedger(_hikerIdsKey);
+          ledger[entry.pluginId] = [
+            for (final p in [...result.added, ...result.updated]) p.id,
+          ];
+          await _writeIdLedger(_hikerIdsKey, ledger);
+          added += result.added.length + result.updated.length;
+        } catch (_) {
+          skipped.add(entry.name);
+        }
+      }
+    }
     for (final row in manifest.stations) {
       if (row.kind == 'jarImport') {
         if (await _installFxpJarRow(manifest, files, row)) {
@@ -665,6 +759,58 @@ class PluginMarketStore {
   Future<MarketInstallOutcome> uninstall(MarketPluginEntry entry) async {
     final registry = SourceRegistry.instance;
     await registry.load();
+    // 合集/核心包卸载真消失：按账删市场装的模块（随包内置
+    // 模块不删文件，只关核心模式回空壳）、摘站点库文件、
+    // 关影视解锁，站表当场对账。已装其它市场包不动。
+    if (entry.isSiteModule) {
+      var removedModules = 0;
+      final ledger = await _readIdLedger(_siteModuleIdsKey);
+      for (final id in ledger[entry.pluginId] ?? const <String>[]) {
+        if (BuiltinSiteModules.isInstalledBundled(id)) continue;
+        try {
+          await BuiltinSiteModules.uninstallExternal(id);
+          removedModules++;
+        } catch (_) {}
+      }
+      ledger.remove(entry.pluginId);
+      await _writeIdLedger(_siteModuleIdsKey, ledger);
+      try {
+        final support = await getApplicationSupportDirectory();
+        for (final name in [
+          'plugin_site_library.sql.gz',
+          'plugin_site_library.sql',
+        ]) {
+          final file = File('${support.path}/site_library/$name');
+          if (await file.exists()) await file.delete();
+        }
+      } catch (_) {}
+      if (entry.isCorePackage) {
+        await BuiltinCoreMode.setInstalled(false);
+      }
+      try {
+        await registry.setFilmSitesUnlocked(false);
+        await registry.refreshAfterCoreModeChange();
+      } catch (_) {}
+      final installed = await installedVersions();
+      installed.remove(entry.pluginId);
+      await _writeInstalled(installed);
+      return MarketInstallOutcome(
+        ok: true,
+        message: entry.isCorePackage
+            ? '已卸载内置核心，回到空壳（只番茄红果）'
+            : '已卸载站点合集（$removedModules 个站点）',
+      );
+    }
+    // 海阔包卸载：按账摘规则。
+    final hikerLedger = await _readIdLedger(_hikerIdsKey);
+    final hikerIds = hikerLedger[entry.pluginId] ?? const <String>[];
+    if (hikerIds.isNotEmpty) {
+      try {
+        await HaikuoStore().removeMany(hikerIds);
+      } catch (_) {}
+      hikerLedger.remove(entry.pluginId);
+      await _writeIdLedger(_hikerIdsKey, hikerLedger);
+    }
     // 归属匹配认两种形态：jar 站地址是落盘路径、含 pluginId
     // 原形；py 站地址是落盘文件名，pluginId 里的点已被清洗成
     // 下划线（SourceRegistry._sanitizeFileBase 口径）——只认原形

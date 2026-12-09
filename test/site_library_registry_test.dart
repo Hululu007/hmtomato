@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/pages/source_management_page.dart';
+import 'package:fqapp/services/builtin_core_mode.dart';
 import 'package:fqapp/services/cultivation.dart';
 import 'package:fqapp/services/idj_plugin_store.dart';
 import 'package:fqapp/services/site_library.dart';
@@ -91,6 +92,8 @@ void main() {
   ];
 
   setUpAll(() async {
+    // 本文件测站点库全登记：核心模式全开。
+    BuiltinCoreMode.debugSetInstalled(true);
     supportDir = Directory.systemTemp.createTempSync('sql_reg_support');
     // 名单资产假件：roster.json 尚未进 pubspec 资产声明时真名单读
     // 不到，渲染测试要确定性——只对名单键回一份小名单，其余资产

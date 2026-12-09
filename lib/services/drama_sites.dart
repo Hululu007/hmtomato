@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'builtin_core_mode.dart';
 import 'builtin_site_modules.dart';
 
 class DramaSiteCategory {
@@ -69,7 +70,10 @@ List<DramaSite> get dramaSites {
     BuiltinSiteModules.ensureLoaded();
     return _fallbackDramaSites;
   }
-  final revision = BuiltinSiteModules.revision.value;
+  // 模式也进缓存键：装/卸核心包后站表立刻按新模式重建。
+  final revision =
+      BuiltinSiteModules.revision.value * 1000003 +
+      BuiltinCoreMode.revision.value;
   if (revision != _moduleSitesRevision) {
     _moduleSitesRevision = revision;
     _moduleSitesCache = _buildModuleSites();
@@ -82,6 +86,12 @@ List<DramaSite> _buildModuleSites() {
   final out = <DramaSite>[];
   for (final module in BuiltinSiteModules.all) {
     if (BuiltinSiteModules.isUninstalled(module.id)) continue;
+    // 空壳模式（默认）：随包内置站只留番茄/红果，其余摘除
+    // 不显示；市场/外部装的模块不是内置站，照常显示。
+    if (BuiltinSiteModules.isInstalledBundled(module.id) &&
+        !BuiltinCoreMode.allowsBundledModule(module.id)) {
+      continue;
+    }
     out.add(
       DramaSite(module.id, module.name, [
         for (final category in module.categories)
