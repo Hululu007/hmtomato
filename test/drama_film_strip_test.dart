@@ -57,6 +57,53 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  group('DramaPreviewSourceCache', () {
+    test('失败不缓存，下一圈重试可成功', () async {
+      final cache = DramaPreviewSourceCache();
+      var calls = 0;
+      Future<FilmStripSource?> load() async {
+        calls++;
+        return calls == 1 ? null : const FilmStripSource('https://x/v.m3u8');
+      }
+
+      expect(await cache.resolve('1', load), isNull);
+      final retry = await cache.resolve('1', load);
+      expect(retry?.url, 'https://x/v.m3u8');
+      expect(calls, 2);
+    });
+
+    test('成功缓存复用，在飞共享一程', () async {
+      final cache = DramaPreviewSourceCache();
+      var calls = 0;
+      Future<FilmStripSource?> load() async {
+        calls++;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return const FilmStripSource('https://x/v.m3u8');
+      }
+
+      final both = await Future.wait([
+        cache.resolve('1', load),
+        cache.resolve('1', load),
+      ]);
+      expect(both.every((s) => s != null), isTrue);
+      await cache.resolve('1', load);
+      expect(calls, 1);
+    });
+
+    test('抛错按失败处理不缓存', () async {
+      final cache = DramaPreviewSourceCache();
+      var calls = 0;
+      Future<FilmStripSource?> load() async {
+        calls++;
+        if (calls == 1) throw StateError('boom');
+        return const FilmStripSource('https://x/v.m3u8');
+      }
+
+      expect(await cache.resolve('1', load), isNull);
+      expect((await cache.resolve('1', load))?.url, 'https://x/v.m3u8');
+    });
+  });
+
   testWidgets('无封面条目整条隐藏不占位', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
