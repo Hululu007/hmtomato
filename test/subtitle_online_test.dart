@@ -123,4 +123,51 @@ The.Wandering.Earth.2.2023.1080p.BluRay.x264</a></div>
       );
     });
   });
+
+  group('自动字幕', () {
+    test('关键词：番号优先、标题清洗', () {
+      expect(AutoSubtitle.keywordForTitle('SSIS-123 女优名'), 'SSIS-123');
+      expect(AutoSubtitle.keywordForTitle('abc123'), 'ABC-123');
+      expect(AutoSubtitle.keywordForTitle('流浪地球2 第1集 1080P'), '流浪地球2');
+      expect(AutoSubtitle.keywordForTitle('  '), '');
+    });
+
+    test('挑最佳：简体 srt 优先于繁体 rar', () {
+      const results = [
+        OnlineSubtitle(
+          site: SubtitleSite.subhd,
+          id: 'a',
+          title: '流浪地球2',
+          lang: '繁体',
+          format: 'RAR',
+        ),
+        OnlineSubtitle(
+          site: SubtitleSite.assrt,
+          id: 'b',
+          title: '流浪地球2',
+          lang: '简体',
+          format: 'SRT',
+        ),
+        OnlineSubtitle(
+          site: SubtitleSite.zimuku,
+          id: 'c',
+          title: '别的片',
+          lang: '简体',
+          format: 'ASS',
+        ),
+      ];
+      expect(AutoSubtitle.pickBest(results, '流浪地球2')?.id, 'b');
+      final ranked = AutoSubtitle.rankedCandidates(results, '流浪地球2');
+      expect(ranked.map((e) => e.id).toList(), ['b', 'c', 'a']);
+      expect(AutoSubtitle.pickBest(const [], 'x'), isNull);
+    });
+
+    test('缓存索引编解码', () {
+      final index = {'SSIS-123': 'assrt_1_a.srt', '流浪地球2': 'subhd_2_b.ass'};
+      final raw = AutoSubtitle.cacheIndexEncode(index);
+      expect(AutoSubtitle.cacheIndexDecode(raw), index);
+      expect(AutoSubtitle.cacheIndexDecode(null), isEmpty);
+      expect(AutoSubtitle.cacheIndexDecode('坏数据'), isEmpty);
+    });
+  });
 }

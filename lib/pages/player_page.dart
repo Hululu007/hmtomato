@@ -46,6 +46,7 @@ import '../services/pip_window.dart';
 import '../services/playback_fallback.dart';
 import '../services/player_tracks.dart';
 import '../services/subtitle_sub_convert.dart';
+import '../services/subtitle_online.dart';
 import '../services/app_update.dart';
 import '../services/playback_issue.dart';
 import '../services/player_failure_report.dart';
@@ -700,6 +701,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _seriesDetail = series;
       _seriesStatus = status;
       _seriesTitle = series.title;
+      // 自动字幕起播兜底：详情没预取到（直达播放页）时这里搜挂，
+      // 同片本会话只试一次、缓存直挂，失败静默。
+      unawaited(
+        AutoSubtitle.autoMountForTitle(
+          series.title.isNotEmpty ? series.title : widget.title,
+        ),
+      );
       _seriesCover = series.cover;
       _episodeLabel = seriesEpisodeLabel(
         status: series.status,

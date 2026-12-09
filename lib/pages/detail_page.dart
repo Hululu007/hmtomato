@@ -25,6 +25,7 @@ import '../services/media_history_store.dart';
 import '../services/player_history.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_store.dart';
+import '../services/subtitle_online.dart';
 import '../services/user_facing_error.dart';
 import '../widgets/detail/detail_description.dart';
 import '../widgets/detail/detail_directory_section.dart';
@@ -245,6 +246,11 @@ class _DetailPageState extends State<DetailPage> {
       }
     }
     _load();
+    // 自动字幕：进详情就按标题/番号预搜预下载挂载，点播直接有；
+    // 失败静默，设置可关（AutoSubtitle）。
+    if (_isVideo) {
+      unawaited(AutoSubtitle.autoMountForTitle(widget.item.title));
+    }
   }
 
   @override

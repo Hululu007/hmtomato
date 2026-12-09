@@ -473,7 +473,7 @@ class OnlineSubtitleService {
   }
 
   /// 下载一条结果并解析成 cues；同时落缓存文件供下次同片直挂。
-  Future<MountedSubtitle> download(OnlineSubtitle sub) async {
+  Future<MountedSubtitle> download(OnlineSubtitle sub, {String keyword = ''}) async {
     final url = await _resolveDownloadUrl(sub);
     final resp = await _client
         .get(
@@ -502,7 +502,7 @@ class OnlineSubtitleService {
     if (cues.isEmpty) {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
-    unawaited(_cacheSubtitle(sub, picked.name, picked.bytes));
+    unawaited(_cacheSubtitle(sub, picked.name, picked.bytes, keyword: keyword));
     return MountedSubtitle(name: sub.label, cues: cues);
   }
 
@@ -532,8 +532,9 @@ class OnlineSubtitleService {
   Future<void> _cacheSubtitle(
     OnlineSubtitle sub,
     String fileName,
-    List<int> bytes,
-  ) async {
+    List<int> bytes, {
+    String keyword = '',
+  }) async {
     try {
       final dir = await getApplicationSupportDirectory();
       final cacheDir = Directory('${dir.path}/online_subtitles');
@@ -545,6 +546,16 @@ class OnlineSubtitleService {
       await File('${cacheDir.path}/$safe').writeAsBytes(bytes);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('online_subtitle_last', safe);
+      if (keyword.isNotEmpty) {
+        final index = AutoSubtitle.cacheIndexDecode(
+          prefs.getString(AutoSubtitle._cacheIndexKey),
+        );
+        index[keyword] = safe;
+        await prefs.setString(
+          AutoSubtitle._cacheIndexKey,
+          AutoSubtitle.cacheIndexEncode(index),
+        );
+      }
     } catch (_) {}
   }
 
@@ -562,5 +573,197 @@ class OnlineSubtitleService {
       throw SubtitlePackException('字幕文件解析不出内容');
     }
     return MountedSubtitle(name: name, cues: cues);
+  }
+}
+
+/// 自动字幕（自动挂载批，用户定：不用按钮，进详情/起播自动搜
+/// 挂，失败静默）：按片名/番号三站搜、挑最佳简体包下载挂载，
+/// 同片缓存直挂；设置可关；手动菜单保留换字幕。
+class AutoSubtitle {
+  AutoSubtitle._();
+
+  static const _enabledKey = 'auto_subtitle_enabled';
+  static const _cacheIndexKey = 'auto_subtitle_cache_index';
+
+  /// 设置开关（默认开），设置页监听。
+  static final ValueNotifier<bool> enabled = ValueNotifier<bool>(true);
+  static bool _loaded = false;
+
+  /// 本会话已试过的关键词（成功/失败都记，防重复搜打扰网络）。
+  static final Set<String> _tried = <String>{};
+  static String _mountedKeyword = '';
+
+  static Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      enabled.value = sp.getBool(_enabledKey) ?? true;
+    } catch (_) {}
+  }
+
+  static Future<void> setEnabled(bool v) async {
+    enabled.value = v;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setBool(_enabledKey, v);
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _loaded = false;
+    enabled.value = true;
+    _tried.clear();
+    _mountedKeyword = '';
+  }
+
+  /// 标题 → 搜索关键词（纯函数）：优先番号（ABC-123 形态），
+  /// 否则清洗标题（去集数/清晰度/括号尾巴）。
+  static String keywordForTitle(String title) {
+    final t = title.trim();
+    if (t.isEmpty) return '';
+    final code = RegExp(
+      r'\b([A-Za-z]{2,6})[-_ ]?(\d{2,5})\b',
+    ).firstMatch(t);
+    if (code != null) {
+      return '${code.group(1)!.toUpperCase()}-${code.group(2)}';
+    }
+    var cleaned = t
+        .replaceAll(RegExp(r'第\s*\d+\s*[集话期]'), '')
+        .replaceAll(RegExp(r'\b(4K|1080P|720P|HD|BD|WEB[- ]?DL)\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[【\[\(（].*?[】\]\)）]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.length > 40) cleaned = cleaned.substring(0, 40).trim();
+    return cleaned;
+  }
+
+  /// 挑最佳一条（纯函数）：简体/简英/双语优先，srt/ass 优先，
+  /// 标题含关键词加分，繁体/纯英文/rar 降分，站序射手>Subhd>字幕库。
+  static OnlineSubtitle? pickBest(
+    List<OnlineSubtitle> results,
+    String keyword,
+  ) {
+    if (results.isEmpty) return null;
+    final kw = keyword.toLowerCase().replaceAll('-', '');
+    int score(OnlineSubtitle s) {
+      var v = 0;
+      final lang = s.lang;
+      if (lang.contains('简体') || lang.contains('简英')) v += 40;
+      if (lang.contains('双语')) v += 30;
+      if (lang.contains('繁')) v -= 20;
+      if (lang == '英文') v -= 30;
+      final fmt = s.format.toLowerCase();
+      if (fmt.contains('srt') || fmt.contains('ass')) v += 15;
+      if (fmt.contains('rar') || fmt.contains('7z')) v -= 25;
+      final hay = '${s.title} ${s.release}'.toLowerCase().replaceAll(
+        RegExp(r'[-_ .]'),
+        '',
+      );
+      if (kw.isNotEmpty && hay.contains(kw.replaceAll(' ', ''))) v += 25;
+      v += switch (s.site) {
+        SubtitleSite.assrt => 6,
+        SubtitleSite.subhd => 4,
+        SubtitleSite.zimuku => 2,
+      };
+      return v;
+    }
+
+    final sorted = [...results]..sort((a, b) => score(b).compareTo(score(a)));
+    return sorted.first;
+  }
+
+  /// 候选序（纯函数）：最佳在前，自动下载失败依次试下一条（封顶 3）。
+  static List<OnlineSubtitle> rankedCandidates(
+    List<OnlineSubtitle> results,
+    String keyword, {
+    int cap = 3,
+  }) {
+    final out = <OnlineSubtitle>[];
+    final pool = [...results];
+    while (pool.isNotEmpty && out.length < cap) {
+      final best = pickBest(pool, keyword)!;
+      out.add(best);
+      pool.remove(best);
+    }
+    return out;
+  }
+
+  /// 缓存索引读写（关键词 → 缓存文件名），纯逻辑可测部分抽
+  /// [cacheIndexDecode]/[cacheIndexEncode]。
+  static Map<String, String> cacheIndexDecode(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map) {
+        return {
+          for (final e in data.entries)
+            if (e.value is String) '${e.key}': e.value as String,
+        };
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static String cacheIndexEncode(Map<String, String> index) =>
+      jsonEncode(index);
+
+  /// 进详情/起播调用：自动搜挂，失败静默。同一关键词本会话只试
+  /// 一次；已挂同片不重复；手动换过的字幕不被同片自动顶掉。
+  static Future<void> autoMountForTitle(
+    String title, {
+    OnlineSubtitleService? service,
+  }) async {
+    await load();
+    if (!enabled.value) return;
+    final keyword = keywordForTitle(title);
+    if (keyword.isEmpty) return;
+    if (_mountedKeyword == keyword && mountedSubtitle.value != null) return;
+    if (!_tried.add(keyword)) {
+      // 本会话试过：只走缓存直挂（详情预取后点播即挂）。
+      await _mountFromCache(keyword);
+      return;
+    }
+    try {
+      if (await _mountFromCache(keyword)) return;
+      final svc = service ?? OnlineSubtitleService();
+      final results = await svc.searchAll(keyword);
+      for (final candidate in rankedCandidates(results, keyword)) {
+        try {
+          final mounted = await svc.download(candidate, keyword: keyword);
+          mountedSubtitle.value = mounted;
+          _mountedKeyword = keyword;
+          return;
+        } catch (_) {
+          continue; // 换下一候选，全失败静默。
+        }
+      }
+    } catch (_) {
+      // 静默：自动字幕失败不打扰播放。
+    }
+  }
+
+  static Future<bool> _mountFromCache(String keyword) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final index = cacheIndexDecode(sp.getString(_cacheIndexKey));
+      final fileName = index[keyword];
+      if (fileName == null) return false;
+      final dir = await getApplicationSupportDirectory();
+      final file = File('${dir.path}/online_subtitles/$fileName');
+      if (!await file.exists()) return false;
+      final bytes = await file.readAsBytes();
+      final cues = parseSubtitleCues(
+        fileName,
+        decodeSubtitleBytes(bytes),
+      );
+      if (cues.isEmpty) return false;
+      mountedSubtitle.value = MountedSubtitle(name: keyword, cues: cues);
+      _mountedKeyword = keyword;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }
