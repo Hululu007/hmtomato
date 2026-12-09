@@ -236,6 +236,19 @@ class ShelfStore {
     }
   }
 
+  /// 只清历史自动入架条目+墓碑，手动收藏保留（空壳升级清理用）。
+  Future<void> clearAutoHistory() async {
+    final box = _openBox;
+    if (box == null) return;
+    final keys = [
+      for (final k in box.keys)
+        if (box.get(k) is Map && (box.get(k) as Map)['auto'] == true) k,
+    ];
+    await box.deleteAll(keys);
+    await box.delete(_autoHiddenKey);
+    _revision.value++;
+  }
+
   Future<void> clear() async {
     final box = _openBox;
     if (box == null) return;
