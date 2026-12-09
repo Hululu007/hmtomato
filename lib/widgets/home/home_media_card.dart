@@ -8,6 +8,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../actress/actress_avatar.dart' show ActressAvatarImage;
 import '../../models/media_item.dart';
 import '../../services/app_theme.dart';
+import '../../services/content_filter.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/poster_cache.dart';
 import '../../services/shell_proxy_url.dart';
@@ -287,7 +288,7 @@ class HomeMediaCard extends StatelessWidget {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final scaler = MediaQuery.textScalerOf(context);
     final meta = _metaText(item, showLength: showLength);
-    return _CardWidth(
+    final card = _CardWidth(
       width: coverWidth,
       builder: (width) => HomePressable(
         onTap: onTap,
@@ -391,6 +392,27 @@ class HomeMediaCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+    // 内容过滤弱化模式：命中半透明灰度保留占位（隐藏由列表级
+    // 过滤处理，卡片不留空洞）。配置变化靠列表重绘带入。
+    final prefs = ContentFilterPreferences.instance;
+    final verdict = ContentFilter.verdictForItem(
+      prefs.config.value,
+      item,
+      watchedIds: prefs.watchedIds,
+    );
+    if (verdict != ContentFilterVerdict.weaken) return card;
+    return Opacity(
+      opacity: 0.45,
+      child: ColorFiltered(
+        colorFilter: const ColorFilter.matrix(<double>[
+          0.2126, 0.7152, 0.0722, 0, 0,
+          0.2126, 0.7152, 0.0722, 0, 0,
+          0.2126, 0.7152, 0.0722, 0, 0,
+          0, 0, 0, 1, 0,
+        ]),
+        child: card,
       ),
     );
   }
