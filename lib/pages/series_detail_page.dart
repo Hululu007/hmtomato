@@ -678,6 +678,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       onewkStills: _fill?.onewkStills ?? const [],
       ltxlibStills: _fill?.ltxlibStills ?? const [],
       javbusStills: _fill?.javbusStills ?? const [],
+      javlibraryStills: _fill?.javlibraryStills ?? const [],
       searchFillStills: _searchFill?.stills ?? const [],
       cover: _effectiveCover(),
       otherCovers: [
@@ -1093,9 +1094,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     }
     final target = index.clamp(0, _episodes.length - 1);
     if (_episodes[target].disabled) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('该剧集暂不可播放')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('该剧集暂不可播放')));
       return;
     }
     setState(() => _currentIndex = target);
@@ -1123,14 +1123,13 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (fullscreenSelection != null) {
       final target = _currentIndex;
       unawaited(
-        Future<void>.sync(
-          () => fullscreenSelection(target, _episodes, _detail),
-        ).then((_) async {
-          // 整页全屏退出回详情：内嵌播放器交接时已销毁，按整页
-          // 落盘的历史进度原地恢复续播（与下方 _play 回程同口径）。
-          if (!mounted) return;
-          await _inlinePlayerKey.currentState?.playEpisode(target);
-        }),
+        Future<void>.sync(() => fullscreenSelection(target, _episodes, _detail))
+            .then((_) async {
+              // 整页全屏退出回详情：内嵌播放器交接时已销毁，按整页
+              // 落盘的历史进度原地恢复续播（与下方 _play 回程同口径）。
+              if (!mounted) return;
+              await _inlinePlayerKey.currentState?.playEpisode(target);
+            }),
       );
       return;
     }
@@ -1150,9 +1149,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (_episodes.isEmpty) return;
     final target = index.clamp(0, _episodes.length - 1);
     if (_episodes[target].disabled) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('该剧集暂不可播放')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('该剧集暂不可播放')));
       return;
     }
     if (widget.onPlaySelection != null) {
@@ -1260,9 +1258,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     // 做法），墨水屏不强制、保持黑白；剧照背景那套不动。
     final darkPage = !palette.eink;
     return Theme(
-      data: Theme.of(
-        context,
-      ).copyWith(brightness: darkPage ? Brightness.dark : Brightness.light),
+      data: Theme.of(context)
+          .copyWith(brightness: darkPage ? Brightness.dark : Brightness.light),
       child: Scaffold(
         key: const ValueKey('series-detail-page'),
         backgroundColor: Colors.transparent,
@@ -2089,9 +2086,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: magnets[i]));
                   if (!mounted) return;
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('磁力链接已复制')));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('磁力链接已复制')));
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -2799,9 +2795,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (_shelfBusy) return;
     final shelf = ShelfStore.instance;
     if (!shelf.isReady) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('本地收藏暂不可用，请稍后重试')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('本地收藏暂不可用，请稍后重试')));
       return;
     }
     setState(() => _shelfBusy = true);
@@ -2823,14 +2818,12 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         ),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(added ? '已收藏到本机书架' : '已取消收藏')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(added ? '已收藏到本机书架' : '已取消收藏')));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('收藏失败，请重试')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('收藏失败，请重试')));
     } finally {
       if (mounted) setState(() => _shelfBusy = false);
     }

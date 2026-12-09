@@ -112,6 +112,7 @@ List<String> filterScreenshotIds(List<String> stills, {String cover = ''}) {
 /// - [onewkStills] 1wk 按番号；
 /// - [ltxlibStills] ltxlib 按番号（备用兜底）；
 /// - [javbusStills] JavBus 按番号（备用兜底）；
+/// - [javlibraryStills] JavLibrary 样本图兜底；
 /// - [searchFillStills] 同站同名条目回填（非 JAV 路，排最后）。
 ///
 /// 每一路都剔封面同图、去重、上限 [cap]。全空回空表，
@@ -122,6 +123,7 @@ List<String> resolveDetailStills({
   List<String> onewkStills = const [],
   List<String> ltxlibStills = const [],
   List<String> javbusStills = const [],
+  List<String> javlibraryStills = const [],
   List<String> searchFillStills = const [],
   String cover = '',
   Iterable<String> otherCovers = const [],
@@ -134,6 +136,7 @@ List<String> resolveDetailStills({
     onewkStills,
     ltxlibStills,
     javbusStills,
+    javlibraryStills,
     if (!siteStillsPolluted(searchFillStills, otherCovers: otherCovers))
       filterScreenshotIds(searchFillStills, cover: cover),
   ];
