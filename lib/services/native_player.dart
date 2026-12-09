@@ -573,6 +573,26 @@ class NativePlayer {
   Future<void> setVolume(double volume) =>
       _invoke('setVolume', {'volume': volume});
 
+  /// 音量增益（超 100%，批4）：ExoPlayer volume 上限 1.0，超出
+  /// 部分原生走 LoudnessEnhancer 按 [gainDb] 放大。返回是否真
+  /// 生效——设备/会话不支持时回 false，界面须如实提示。
+  Future<bool> setVolumeGain(double gainDb) async {
+    if (_disposed) return false;
+    final playerId = _playerId;
+    if (playerId == null) return false;
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('setVolumeGain', {
+            'id': playerId,
+            'gainDb': gainDb,
+          })
+          .timeout(_methodTimeout);
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> setRate(double rate) => _invoke('setRate', {'rate': rate});
 
   /// 枚举当前视频轨/音轨/字幕轨（同步批 A8，视轨后加）：宿主未就绪或

@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -247,7 +248,10 @@ class NativePlayerPlugin internal constructor(
         // 播放信息接口的攒数：带宽估算与视频解码器名没有同步 getter，
         // 只能靠监听器回调记下最近一次的值，getPlaybackInfo 时带回。
         var lastBandwidthEstimate: Long = 0L,
-        var videoDecoderName: String? = null
+        var videoDecoderName: String? = null,
+        // 音量增益（超 100%）：ExoPlayer volume 上限 1.0，超出靠
+        // LoudnessEnhancer 按 dB 放大；dispose 时必须 release。
+        var loudnessEnhancer: LoudnessEnhancer? = null
     )
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -565,6 +569,12 @@ class NativePlayerPlugin internal constructor(
                 val value = call.requiredArgument<Number>("value", result)?.toFloat() ?: return
                 applyMediaVolume(value)
                 result.success(null)
+            }
+
+            "setVolumeGain" -> {
+                val id = call.requiredArgument<Int>("id", result) ?: return
+                val gainDb = call.requiredArgument<Number>("gainDb", result)?.toDouble() ?: return
+                result.success(applyVolumeGain(id, gainDb))
             }
 
             "setRate" -> {
@@ -1529,6 +1539,32 @@ class NativePlayerPlugin internal constructor(
         } catch (_: Throwable) { }
     }
 
+    /// 音量增益：gainDb<=0 关增益回 true；设备/会话不支持
+    /// LoudnessEnhancer 时回 false，界面据此如实提示，不假装放大。
+    private fun applyVolumeGain(id: Int, gainDb: Double): Boolean {
+        val instance = players[id] ?: return false
+        return try {
+            if (gainDb <= 0.0) {
+                instance.loudnessEnhancer?.let {
+                    it.enabled = false
+                    it.release()
+                }
+                instance.loudnessEnhancer = null
+                true
+            } else {
+                val enhancer = instance.loudnessEnhancer
+                    ?: LoudnessEnhancer(instance.player.audioSessionId).also {
+                        instance.loudnessEnhancer = it
+                    }
+                enhancer.setTargetGain((gainDb * 100).toInt())
+                enhancer.enabled = true
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun disposePlayer(id: Int) {
         floatingAllocation?.let { allocation ->
             if (allocation.player?.id == id) {
@@ -1541,6 +1577,11 @@ class NativePlayerPlugin internal constructor(
         // must stay cancelled even if the platform thread stalls.
         pendingPlayerIds.remove(id)
         val instance = players.remove(id) ?: return
+        try {
+            instance.loudnessEnhancer?.release()
+        } catch (_: Throwable) {
+        }
+        instance.loudnessEnhancer = null
         instance.positionUpdater?.let(handler::removeCallbacks)
         instance.diagnosticUrl?.let(cryptoStream::clearHttpStatus)
         // A throwing release must not abort the remaining teardown steps.

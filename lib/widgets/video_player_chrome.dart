@@ -17,6 +17,7 @@ import '../services/long_press_seek.dart';
 import '../services/native_player.dart';
 import '../services/playback_format.dart';
 import '../services/playback_gesture_levels.dart';
+import '../services/player_extras.dart';
 import '../services/player_layout_preferences.dart';
 import '../services/player_menu_preferences.dart';
 import '../services/player_preferences.dart';
@@ -279,6 +280,10 @@ class VideoPlayerChrome extends StatefulWidget {
   /// （其他宿主与旧测试的构造不破）。
   final PlayerEmbedPageActions? embedActions;
 
+  /// 进度条关键帧预览刻度（批4）：站点/流自带抽帧数据才传，
+  /// 空 = 不显预览图，不拿封面冒充。
+  final KeyframePreview keyframePreview;
+
   /// 统一菜单「播放信息」的数据组装（控制层补宿主实时信息、页面
   /// 补源/集信息）；与 [embedActions] 成对出现。
   final Future<PlayerInfoData> Function()? embedLoadInfo;
@@ -351,6 +356,7 @@ class VideoPlayerChrome extends StatefulWidget {
     this.onSeekBarVisibilityChanged,
     this.embedActions,
     this.embedLoadInfo,
+    this.keyframePreview = const KeyframePreview.empty(),
   });
 
   @override
@@ -372,6 +378,11 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   /// 贴在视频上方，落到哪一秒一眼能看清，不用等松手。
   final _seekPreview = ValueNotifier<_SeekPreview?>(null);
   Timer? _seekPreviewTimer;
+
+  /// A-B 区间循环（批4）：本控制层持有，换集/换播放器时清掉，
+  /// 不把上一集的区间带到下一集。
+  final _abLoop = AbLoopController();
+  bool _abSeeking = false;
   DateTime? _lastPreviewSeekAt;
 
   /// Latest target of a relative +/-10s seek whose native call has not settled
@@ -714,6 +725,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
         });
     unawaited(_loadRate());
     unawaited(PlayerMenuPreferences.loadAll());
+    unawaited(_applyVolumeGain());
     _infoTimer = Timer.periodic(
       const Duration(seconds: 2),
       (_) => unawaited(_pollPlaybackInfo()),
@@ -771,6 +783,8 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _bottomPanelCollapsed = false;
     }
     if (oldWidget.player != widget.player) {
+      _abLoop.clear();
+      unawaited(_applyVolumeGain());
       _listenToPosition();
       // 换播放器等于换 holder：官方 `d.release()` 会摘掉锁监听，本地等价是
       // 撤销锁态，避免下一个剧集继承上一个的锁定。
@@ -895,6 +909,20 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     _positionSubscription = player?.positionStream.listen((position) {
       if (mounted && identical(widget.player, player)) {
         _position.value = position;
+        // A-B 循环（批4）：到 B 回跳 A。_abSeeking 防回跳途中
+        // 的旧位置 tick 重复触发。
+        if (!_abSeeking) {
+          final target = _abLoop.onPosition(position);
+          if (target != null) {
+            _abSeeking = true;
+            unawaited(
+              player
+                  .seek(target)
+                  .catchError((Object _) {})
+                  .whenComplete(() => _abSeeking = false),
+            );
+          }
+        }
       }
     });
     _playWhenReadySubscription = player?.playWhenReadyStream.listen((_) {
@@ -927,6 +955,17 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     } catch (_) {
       // 取不到就不更新，顶栏信息行保持上一份或不显。
     }
+  }
+
+  /// 音量增益（批4）：读档位并下发原生；回是否真生效。
+  /// 100% 也下发（关掉上一集残留的增益）。
+  Future<bool> _applyVolumeGain([double? gain]) async {
+    await PlayerPreferences.loadVolumeGain();
+    final player = widget.player;
+    if (player == null) return true;
+    return player.setVolumeGain(
+      VolumeGain.gainDb(gain ?? PlayerPreferences.volumeGain.value),
+    );
   }
 
   Future<void> _loadRate() async {
@@ -2011,6 +2050,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
         mirrorV: _mirrorV,
         onMirrorHChanged: (value) => setState(() => _mirrorH = value),
         onMirrorVChanged: (value) => setState(() => _mirrorV = value),
+        abLoop: _abLoop,
+        currentPosition: () => _position.value,
+        onVolumeGainChanged: _applyVolumeGain,
       );
     } finally {
       if (mounted) setState(() => _modalOpen = false);
@@ -5540,6 +5582,22 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // 关键帧预览（批4）：有抽帧刻度数据才显最近帧图。
+                      if (widget.keyframePreview.nearest(preview.target)
+                          case final tick?) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: Image.network(
+                            tick.imageUrl,
+                            key: const ValueKey('seek-preview-keyframe'),
+                            width: 72,
+                            height: 40,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       const Icon(
                         Icons.preview_outlined,
                         size: 15,
