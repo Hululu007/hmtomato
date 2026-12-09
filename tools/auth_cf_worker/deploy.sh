@@ -7,5 +7,5 @@ cd "$(dirname "$0")"
 : "${CLOUDFLARE_API_TOKEN:?需要 CLOUDFLARE_API_TOKEN}"
 : "${CLOUDFLARE_ACCOUNT_ID:?需要 CLOUDFLARE_ACCOUNT_ID}"
 npx --yes wrangler@4 deploy
-echo "验活：curl https://auth.ystv.top/feed.txt"
-curl -fsS https://auth.ystv.top/feed.txt
+echo "验活：curl https://hmhmauth.ystv.top/feed.txt"
+curl -fsS https://hmhmauth.ystv.top/feed.txt
