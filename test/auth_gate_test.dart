@@ -70,12 +70,14 @@ void main() {
       String packageName = kAuthOfficialPackage,
       String selfSig = cloudSig,
       AuthFeed? feed,
+      AuthFeed? backupFeed,
       AuthFeed? cache,
       DateTime Function()? clock,
     }) {
       return AuthGate.instance.enforce(
         probe: () async => {'packageName': packageName, 'signature': selfSig},
         fetch: () async => feed,
+        fetchBackup: () async => backupFeed,
         readCache: () async => cache,
         writeCache: (_) async {},
         clock: clock,
@@ -202,6 +204,73 @@ void main() {
     test('无帖无缓存 → 拦住', () async {
       final decision = await run();
       expect(decision.verdict, AuthVerdict.blocked);
+    });
+
+    AuthFeed feedOf(AuthStatus status) => AuthFeed(
+          status: status,
+          signature: cloudSig,
+          signatures: {cloudSig, localSig},
+          raw: 'x',
+          fetchedAt: DateTime(2026, 12, 9),
+        );
+
+    test('主源挂、备用正常 → 按备用放行', () async {
+      final decision = await run(backupFeed: feedOf(AuthStatus.ok));
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('主源拉闸不被备用正常覆盖（拉闸以主源为准）', () async {
+      final decision = await run(
+        feed: feedOf(AuthStatus.revoked),
+        backupFeed: feedOf(AuthStatus.ok),
+      );
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '服务已暂停');
+    });
+
+    test('主源正常不被备用拉闸误拦', () async {
+      final decision = await run(
+        feed: feedOf(AuthStatus.ok),
+        backupFeed: feedOf(AuthStatus.revoked),
+      );
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('主源挂、备用拉闸 → fail-closed 拦住', () async {
+      final decision = await run(backupFeed: feedOf(AuthStatus.revoked));
+      expect(decision.verdict, AuthVerdict.blocked);
+      expect(decision.message, '服务已暂停');
+    });
+
+    test('双源都挂 → 走 24h 缓存', () async {
+      final now = DateTime(2026, 12, 9, 12);
+      final decision = await run(
+        clock: () => now,
+        cache: AuthFeed(
+          status: AuthStatus.ok,
+          signature: cloudSig,
+          raw: 'x',
+          fetchedAt: now.subtract(const Duration(hours: 2)),
+        ),
+      );
+      expect(decision.verdict, AuthVerdict.allowed);
+    });
+
+    test('备用镜像纯文本解析与频道帖同规则', () {
+      final feed = AuthFeed.parseText(
+        '🔐鉴权\n状态：正常\n签名：$cloudSig\n签名2：$localSig\n',
+      );
+      expect(feed, isNotNull);
+      expect(feed!.status, AuthStatus.ok);
+      expect(feed.signatures, containsAll(<String>[cloudSig, localSig]));
+      expect(AuthFeed.parseText('状态：正常\n签名：$cloudSig'), isNull);
+      expect(AuthFeed.parseText('🔐鉴权\n状态：暂停\n签名：$cloudSig'), isNull);
+      expect(AuthFeed.parseText(''), isNull);
+    });
+
+    test('仓内镜像 auth/feed.txt 可解析（同步流程防写坏格式）', () async {
+      final text = await File('auth/feed.txt').readAsString();
+      expect(AuthFeed.parseText(text), isNotNull);
     });
 
     test('未鉴权时 requireBoot 抛（删掉鉴权调用则启动不了）', () {

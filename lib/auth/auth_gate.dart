@@ -16,6 +16,13 @@ import 'auth_seed.dart';
 /// 鉴权频道（公开频道预览页，无需 token / 登录 / 凭据）。
 const String kAuthFeedUrl = 'https://t.me/s/hmsjjq';
 
+/// 备用鉴权源（用户 2026-12-09 批准新增）：GitHub 仓内镜像同一条鉴权帖
+/// 原文（纯文本，与频道帖同格式）。只在主源拉取全部失败时才读；
+/// 主源拉到即以主源为唯一权威（主源拉闸不被备用覆盖、主源正常不被
+/// 备用误拦），备用内容走同一套解析与验签判定，不放宽任何规则。
+const String kAuthFeedBackupUrl =
+    'https://raw.githubusercontent.com/hoyittvggfh45/hmtomato/main/auth/feed.txt';
+
 /// 官方包名。四壳同步时只改这一行。
 const String kAuthOfficialPackage = 'com.hongmeng.shijie';
 
@@ -96,22 +103,33 @@ class AuthFeed {
     for (final block in blocks.reversed) {
       final text = _htmlToText(block.group(1) ?? '');
       if (!text.trimLeft().startsWith(kAuthMark)) continue;
-      final statusMatch = RegExp(r'状态\s*[:：]\s*(正常|拉闸)').firstMatch(text);
-      final sigRe = RegExp(r'签名\s*\d?\s*[:：]\s*([0-9a-fA-F]{64})');
-      final sigs = sigRe
-          .allMatches(text)
-          .map((m) => m.group(1)!.toLowerCase())
-          .toList(growable: false);
-      if (statusMatch == null || sigs.isEmpty) return null;
-      return AuthFeed(
-        status: statusMatch.group(1) == '拉闸' ? AuthStatus.revoked : AuthStatus.ok,
-        signature: sigs.first,
-        signatures: sigs.take(kAuthMaxSignatures).toSet(),
-        raw: text,
-        fetchedAt: now ?? DateTime.now(),
-      );
+      return _fromText(text, now: now);
     }
     return null;
+  }
+
+  /// 从备用源纯文本镜像解析：内容就是鉴权帖原文，规则与 [parse] 完全一致
+  /// （标记开头、状态只认正常/拉闸、签名 64 位 hex），不猜不放宽。
+  static AuthFeed? parseText(String text, {DateTime? now}) {
+    if (!text.trimLeft().startsWith(kAuthMark)) return null;
+    return _fromText(text.trim(), now: now);
+  }
+
+  static AuthFeed? _fromText(String text, {DateTime? now}) {
+    final statusMatch = RegExp(r'状态\s*[:：]\s*(正常|拉闸)').firstMatch(text);
+    final sigRe = RegExp(r'签名\s*\d?\s*[:：]\s*([0-9a-fA-F]{64})');
+    final sigs = sigRe
+        .allMatches(text)
+        .map((m) => m.group(1)!.toLowerCase())
+        .toList(growable: false);
+    if (statusMatch == null || sigs.isEmpty) return null;
+    return AuthFeed(
+      status: statusMatch.group(1) == '拉闸' ? AuthStatus.revoked : AuthStatus.ok,
+      signature: sigs.first,
+      signatures: sigs.take(kAuthMaxSignatures).toSet(),
+      raw: text,
+      fetchedAt: now ?? DateTime.now(),
+    );
   }
 
   String toCacheJson() => jsonEncode({
@@ -244,6 +262,7 @@ class AuthGate {
   Future<AuthDecision> enforce({
     Future<Map<String, dynamic>?> Function()? probe,
     Future<AuthFeed?> Function()? fetch,
+    Future<AuthFeed?> Function()? fetchBackup,
     Future<AuthFeed?> Function()? readCache,
     Future<void> Function(AuthFeed)? writeCache,
     DateTime Function()? clock,
@@ -270,7 +289,12 @@ class AuthGate {
     }
 
     final now = (clock ?? DateTime.now)();
+    // 拉取顺序：TG 主源（重试）→ GitHub 备用镜像（重试）→ 24h 缓存。
+    // 主源拉到即唯一权威：主源拉闸不查备用（防旧镜像绕过拉闸），
+    // 主源正常不被备用内容误拦；备用只救「主源完全拉不到」的用户，
+    // 且备用拉闸同样 fail-closed 拦住。任一源成功都刷新缓存。
     var feed = await (fetch ?? _fetchFeed)();
+    feed ??= await (fetchBackup ?? _fetchBackupFeed)();
     if (feed == null) {
       final cached = await (readCache ?? _readCache)();
       if (cached != null && now.difference(cached.fetchedAt) <= kAuthCacheTtl) {
@@ -328,14 +352,22 @@ class AuthGate {
     }
   }
 
-  Future<AuthFeed?> _fetchFeed() async {
+  Future<AuthFeed?> _fetchFeed() => _fetchFrom(kAuthFeedUrl, AuthFeed.parse);
+
+  Future<AuthFeed?> _fetchBackupFeed() =>
+      _fetchFrom(kAuthFeedBackupUrl, AuthFeed.parseText);
+
+  Future<AuthFeed?> _fetchFrom(
+    String url,
+    AuthFeed? Function(String) parse,
+  ) async {
     for (var attempt = 0; attempt < kAuthFetchAttempts; attempt++) {
       if (attempt > 0) {
         await Future<void>.delayed(Duration(milliseconds: 800 * attempt));
       }
       try {
         final res = await http.get(
-          Uri.parse(kAuthFeedUrl),
+          Uri.parse(url),
           headers: const {
             'User-Agent':
                 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -344,10 +376,10 @@ class AuthGate {
           },
         ).timeout(kAuthFetchTimeout);
         if (res.statusCode != 200) continue;
-        final feed = AuthFeed.parse(res.body);
+        final feed = parse(res.body);
         if (feed != null) return feed;
       } catch (_) {
-        // 单次失败（DNS 污染/超时/瞬断）重试；全部失败才走缓存/拦截。
+        // 单次失败（DNS 污染/超时/瞬断）重试；全部失败才走下一源/缓存。
         continue;
       }
     }
