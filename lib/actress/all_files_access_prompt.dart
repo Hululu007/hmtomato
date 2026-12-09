@@ -16,8 +16,7 @@ enum AllFilesAccessPromptScene { mytvBind, databaseImport, externalLibrary }
 
 /// 设置页打不开时给用户的手动路径。应用显示名与数据库管理页
 /// 常驻入口的反馈文案保持一致。
-const allFilesAccessManualPathZh =
-    '系统设置 → 应用 → 鸿蒙视界 → 权限';
+const allFilesAccessManualPathZh = '系统设置 → 应用 → 鸿蒙视界 → 权限';
 
 /// 弹窗是否应该出现（纯决策，单测覆盖）。
 bool allFilesAccessPromptDecision({
@@ -143,7 +142,10 @@ class AllFilesAccessPromptCoordinator {
 /// 设置页打开后关闭弹窗；打不开时不关闭、不静默，弹窗内补出
 /// 可照着操作的手动路径。
 class AllFilesAccessPromptDialog extends StatefulWidget {
-  const AllFilesAccessPromptDialog({super.key, required this.requestPermission});
+  const AllFilesAccessPromptDialog({
+    super.key,
+    required this.requestPermission,
+  });
 
   final AllFilesAccessRequester requestPermission;
 
@@ -182,7 +184,7 @@ class _AllFilesAccessPromptDialogState
     return XpAlertDialog(
       key: const ValueKey('all-files-access-prompt'),
       backgroundColor: Neon.surface,
-      title: const Text(
+      title: Text(
         '需要所有文件访问权限',
         style: TextStyle(color: Neon.text, fontSize: 16),
       ),
@@ -190,7 +192,7 @@ class _AllFilesAccessPromptDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '读取 MYTV/db 里的数据库、导入数据库文件时，需要先给本应用'
             '「所有文件访问权限」。开启后，放在 MYTV/db 的女优库和待导入'
             '文件才能被直接读取。',
@@ -198,7 +200,7 @@ class _AllFilesAccessPromptDialogState
           ),
           if (_showManualPath) ...[
             const SizedBox(height: 12),
-            const Text(
+            Text(
               '系统设置页没有自动打开，请手动前往：\n'
               '$allFilesAccessManualPathZh，开启「所有文件访问权限」后返回。',
               key: ValueKey('all-files-access-manual-path'),

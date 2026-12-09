@@ -312,15 +312,12 @@ class _LivePageState extends State<LivePage> {
           children: [
             ListTile(
               key: const ValueKey('live-import-local'),
-              leading: const Icon(
-                Icons.folder_open_rounded,
-                color: moyiMutedOnDark,
-              ),
+              leading: Icon(Icons.folder_open_rounded, color: moyiMutedOnDark),
               title: const Text(
                 '导入本地文件',
                 style: TextStyle(color: Colors.white),
               ),
-              subtitle: const Text(
+              subtitle: Text(
                 '选择 m3u / m3u8 / txt 播放列表文件',
                 style: TextStyle(color: moyiMutedOnDark),
               ),
@@ -328,12 +325,12 @@ class _LivePageState extends State<LivePage> {
             ),
             ListTile(
               key: const ValueKey('live-import-remote'),
-              leading: const Icon(Icons.link_rounded, color: moyiMutedOnDark),
+              leading: Icon(Icons.link_rounded, color: moyiMutedOnDark),
               title: const Text(
                 '添加远程链接',
                 style: TextStyle(color: Colors.white),
               ),
-              subtitle: const Text(
+              subtitle: Text(
                 '粘贴 m3u / txt 订阅地址，刷新时自动重拉',
                 style: TextStyle(color: moyiMutedOnDark),
               ),
@@ -904,7 +901,7 @@ class _LivePageState extends State<LivePage> {
                       enabled: catchupUrl != null,
                       leading: Text(
                         _epgClock(item.start),
-                        style: const TextStyle(color: moyiBodyOnDark),
+                        style: TextStyle(color: moyiBodyOnDark),
                       ),
                       title: Text(
                         item.title,
@@ -918,12 +915,12 @@ class _LivePageState extends State<LivePage> {
                       ),
                       subtitle: Text(
                         '${_epgClock(item.start)}–${_epgClock(item.end)}',
-                        style: const TextStyle(color: moyiMutedOnDark),
+                        style: TextStyle(color: moyiMutedOnDark),
                       ),
                       trailing: playing
                           ? const Chip(label: Text('正在播'))
                           : catchupUrl != null
-                          ? const Icon(Icons.replay_rounded, color: moyiCyan)
+                          ? Icon(Icons.replay_rounded, color: moyiCyan)
                           : null,
                       onTap: catchupUrl != null
                           ? () => Navigator.of(sheetContext).pop(item)
@@ -1174,7 +1171,7 @@ class _LivePageState extends State<LivePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
+            Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
             const SizedBox(height: 16),
             const Text(
               '直播源需要元婴期',
@@ -1188,7 +1185,7 @@ class _LivePageState extends State<LivePage> {
             Text(
               '还差 ${snapshot.xpToVideoZone} 修为（约 ${snapshot.episodesToVideoZone} 集短剧）解锁，修为到了自动显示直播源。',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: moyiBodyOnDark),
+              style: TextStyle(color: moyiBodyOnDark),
             ),
             const SizedBox(height: 16),
             MoyiGradientButton(
@@ -1518,7 +1515,7 @@ class _LivePageState extends State<LivePage> {
                 color: moyiDarkCardFill,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: moyiDarkCardBorder),
+                  side: BorderSide(color: moyiDarkCardBorder),
                 ),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
@@ -1544,7 +1541,7 @@ class _LivePageState extends State<LivePage> {
                             fontSize: 13,
                           ),
                         ),
-                        const Divider(color: moyiDarkCardBorder, height: 8),
+                        Divider(color: moyiDarkCardBorder, height: 8),
                         Text(
                           '即将播放：$next',
                           key: const ValueKey('live-epg-next'),
@@ -1570,7 +1567,7 @@ class _LivePageState extends State<LivePage> {
                 color: moyiDarkCardFill,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: moyiDarkCardBorder),
+                  side: BorderSide(color: moyiDarkCardBorder),
                 ),
                 child: IconButton(
                   key: const ValueKey('live-source-button'),
@@ -1886,7 +1883,7 @@ class _LivePageState extends State<LivePage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (favourite) ...[
-              const Icon(Icons.star_rounded, size: 13, color: moyiGold),
+              Icon(Icons.star_rounded, size: 13, color: moyiGold),
               const SizedBox(width: 2),
             ],
             Flexible(

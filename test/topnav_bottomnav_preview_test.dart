@@ -48,7 +48,6 @@ Future<void> _loadFonts(WidgetTester tester) async {
   await loadPreviewFonts(tester, serif: true, lucide: true);
 }
 
-
 Future<void> _capture(
   WidgetTester tester,
   ValueKey<String> boundaryKey,
@@ -185,13 +184,12 @@ void main() {
     expect(src.contains('BackdropFilter('), isTrue);
     // 3. 壳层画布（透明 AppBar 透出的底）是实色深紫，同样走皮肤层 chromeFill，
     //    仙侠档取 moyiSheetFill。
-    expect(
-      src.contains('backgroundColor: eink ? null : chromeFill,'),
-      isTrue,
-    );
+    expect(src.contains('backgroundColor: eink ? null : chromeFill,'), isTrue);
     expect(src.contains('AppSkin.neon => const Color(0xFF141021),'), isTrue);
-    // 4. dock 深色判定不再只看深色外观 / 短剧视频流，墨水屏除外一律深底。
-    expect(src.contains('final glassDark = !eink || isDark || dramaOnVideo;'), isTrue);
+    // 4. dock 深色判定：九档主题走色板 dark（樱花粉浅色字面），
+    //    默认档墨水屏除外一律深底。
+    expect(src.contains('activeBackgroundPalette()?.dark ??'), isTrue);
+    expect(src.contains('(!eink || isDark || dramaOnVideo)'), isTrue);
     // 5. 系统导航栏底色也不再是浅色画布色。
     expect(src.contains('(eink ? palette.canvas : chromeFill),'), isTrue);
   });
@@ -249,9 +247,7 @@ void main() {
                   ),
                   TextButton(
                     onPressed: () {},
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
                     child: const Text('分类'),
                   ),
                   IconButton(
@@ -334,7 +330,7 @@ void main() {
                                       const SizedBox(height: 4),
                                       Text(
                                         '更新至第 ${index + 1} 集',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: moyiGold,
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,

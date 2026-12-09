@@ -7,11 +7,16 @@ import 'package:fqapp/widgets/series_detail/moyi_detail_theme.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/home/home_tab_bar.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
+import 'package:fqapp/actress/actress_adapter_neon.dart';
+import 'package:fqapp/actress/actress_av_style.dart';
+import 'package:fqapp/services/audio_page_theme.dart';
+import 'package:fqapp/widgets/home/home_moyi_style.dart';
 
 double _contrast(Color a, Color b) {
   double lum(Color c) {
-    double f(double v) =>
-        v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    double f(double v) => v <= 0.03928
+        ? v / 12.92
+        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
     return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
   }
 
@@ -23,7 +28,17 @@ void main() {
   tearDown(() => backgroundNotifier.value = const AppBackground(id: 'default'));
 
   test('紫红/中国红可解码持久化 id 且带整套色板', () {
-    for (final id in ['magenta','china_red','full_red','deep_sea','jade','gilt_black','sakura','rainbow','iridescent']) {
+    for (final id in [
+      'magenta',
+      'china_red',
+      'full_red',
+      'deep_sea',
+      'jade',
+      'gilt_black',
+      'sakura',
+      'rainbow',
+      'iridescent',
+    ]) {
       final bg = AppBackground.decode(id, null);
       expect(bg.id, id);
       expect(bg.palette, isNotNull);
@@ -34,20 +49,43 @@ void main() {
   test('两主题字体对比度达 WCAG AA（最亮底上也算）', () {
     for (final preset in backgroundPresets.where((p) => p.palette != null)) {
       final pal = preset.palette!;
-      for (final bg in [pal.canvas, pal.gradientTop, pal.dialog, pal.surface, ...?pal.gradientColors]) {
-        expect(_contrast(pal.ink, bg), greaterThanOrEqualTo(4.5),
-            reason: '${preset.name} ink on $bg');
-        expect(_contrast(pal.muted, bg), greaterThanOrEqualTo(4.5),
-            reason: '${preset.name} muted on $bg');
-        expect(_contrast(pal.accent, bg), greaterThanOrEqualTo(4.5),
-            reason: '${preset.name} accent on $bg');
+      for (final bg in [
+        pal.canvas,
+        pal.gradientTop,
+        pal.dialog,
+        pal.surface,
+        ...?pal.gradientColors,
+      ]) {
+        expect(
+          _contrast(pal.ink, bg),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.name} ink on $bg',
+        );
+        expect(
+          _contrast(pal.muted, bg),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.name} muted on $bg',
+        );
+        expect(
+          _contrast(pal.accent, bg),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.name} accent on $bg',
+        );
       }
       expect(_contrast(pal.onAccent, pal.accent), greaterThanOrEqualTo(4.5));
     }
   });
 
   test('浅色外观选红主题也整套深色字面，弹窗/菜单/弹层跟色', () {
-    for (final id in ['magenta', 'china_red', 'full_red', 'deep_sea', 'jade', 'gilt_black', 'rainbow']) {
+    for (final id in [
+      'magenta',
+      'china_red',
+      'full_red',
+      'deep_sea',
+      'jade',
+      'gilt_black',
+      'rainbow',
+    ]) {
       final bg = AppBackground.decode(id, null);
       final theme = AppTheme.createTheme(Brightness.light, background: bg);
       final pal = bg.palette!;
@@ -104,16 +142,14 @@ void main() {
         ),
       ),
     );
-    final deco = tester
-        .widget<DecoratedBox>(find.byType(DecoratedBox).first)
-        .decoration as BoxDecoration;
+    final deco =
+        tester.widget<DecoratedBox>(find.byType(DecoratedBox).first).decoration
+            as BoxDecoration;
     expect((deco.gradient! as LinearGradient).colors.first, pal.gradientTop);
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('正文看得见'), findsOneWidget);
-    final style = DefaultTextStyle.of(
-      tester.element(find.text('正文看得见')),
-    ).style;
+    final style = DefaultTextStyle.of(tester.element(find.text('正文看得见'))).style;
     expect(style.color, pal.ink);
   });
 
@@ -168,5 +204,87 @@ void main() {
     await tester.pump();
     expect(tester.hasRunningAnimations, isFalse);
     backgroundAnimationNotifier.value = true;
+  });
+
+  test('九档逐档：中央令牌全随色板（卡/按钮/占位/导航/胶囊/二级页）', () {
+    for (final preset in backgroundPresets.where((p) => p.palette != null)) {
+      backgroundNotifier.value = AppBackground(id: preset.id);
+      final pal = preset.palette!;
+      // moyi 令牌（我的页卡/弹窗/胶囊选中/占位/底栏）
+      expect(moyiSheetFillNow, pal.dialog, reason: preset.name);
+      expect(moyiSheetFill, pal.dialog, reason: preset.name);
+      expect(moyiInkNow, pal.ink, reason: preset.name);
+      expect(moyiMutedNow, pal.muted, reason: preset.name);
+      expect(moyiOnAccentNow, pal.onAccent, reason: preset.name);
+      expect(moyiPink, pal.accent, reason: preset.name);
+      expect(moyiPurple, pal.selected, reason: preset.name);
+      expect(moyiCyan, pal.selected, reason: preset.name);
+      expect(moyiGold, pal.accent, reason: preset.name);
+      expect(
+        moyiPageGradient.colors,
+        pal.pageGradient.colors,
+        reason: preset.name,
+      );
+      expect(moyiSelectedGradient.colors, [
+        pal.selected,
+        pal.accent,
+      ], reason: preset.name);
+      expect(moyiPrimaryGradient.colors, [
+        pal.accent,
+        pal.selected,
+      ], reason: preset.name);
+      // Neon 令牌（数据库管理/女优库二级页）
+      expect(Neon.bg, pal.canvas, reason: preset.name);
+      expect(Neon.surface, pal.surface, reason: preset.name);
+      expect(Neon.surfaceHigh, pal.surfaceHigh, reason: preset.name);
+      expect(Neon.text, pal.ink, reason: preset.name);
+      expect(Neon.textDim, pal.muted, reason: preset.name);
+      expect(
+        Neon.pageGradient.colors,
+        pal.pageGradient.colors,
+        reason: preset.name,
+      );
+      // AvStyle（演员库）
+      expect(AvStyle.bg, pal.dialog, reason: preset.name);
+      expect(AvStyle.text, pal.ink, reason: preset.name);
+      expect(AvStyle.accent, pal.accent, reason: preset.name);
+      // XP 弹窗/按钮（插件市场安装钮）
+      expect(XpPalette.beige, pal.dialog, reason: preset.name);
+      expect(XpPalette.ink, pal.ink, reason: preset.name);
+      // 首页 MoyiStyle（品牌头像/段头）
+      expect(MoyiStyle.pink, pal.accent, reason: preset.name);
+      expect(MoyiStyle.purple, pal.selected, reason: preset.name);
+      expect(MoyiStyle.cyan, pal.selected, reason: preset.name);
+      // 听书页
+      final audio = AudioPageTheme.fromActivePalette()!;
+      expect(audio.canvas, pal.canvas, reason: preset.name);
+      expect(audio.ink, pal.ink, reason: preset.name);
+      // 对比度：ink/muted/accent 压卡面与弹窗均 AA
+      for (final bg in [pal.surface, pal.surfaceHigh, pal.dialog]) {
+        expect(
+          _contrast(pal.ink, bg),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.name} ink',
+        );
+        expect(
+          _contrast(pal.muted, bg),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.name} muted',
+        );
+      }
+      expect(
+        _contrast(pal.onAccent, pal.selected),
+        greaterThanOrEqualTo(3.0),
+        reason: '${preset.name} 选中胶囊字',
+      );
+    }
+  });
+
+  test('默认档令牌保持原深紫口径不被污染', () {
+    backgroundNotifier.value = const AppBackground(id: 'default');
+    expect(moyiSheetFill, const Color(0xFF1A0F3C));
+    expect(moyiPink, const Color(0xFFEC4899));
+    expect(Neon.bg, const Color(0xFF120B20));
+    expect(AudioPageTheme.fromActivePalette(), isNull);
   });
 }

@@ -88,10 +88,7 @@ class HomeHero extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF2E1B5E).withValues(alpha: 0.6),
-            Colors.transparent,
-          ],
+          colors: [moyiBandTop.withValues(alpha: 0.6), Colors.transparent],
         ),
       ),
       child: body,
@@ -107,7 +104,12 @@ class HomeHero extends StatelessWidget {
   Widget _brandRow(HomePalette palette) {
     final subtitle = brandSubtitle;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, verticalPadding, 16, verticalPadding),
+      padding: const EdgeInsets.fromLTRB(
+        16,
+        verticalPadding,
+        16,
+        verticalPadding,
+      ),
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
@@ -122,8 +124,8 @@ class HomeHero extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ShaderMask(
-                      shaderCallback: (rect) => const LinearGradient(
-                        colors: [moyiGold, Colors.white],
+                      shaderCallback: (rect) => LinearGradient(
+                        colors: [moyiGold, moyiInkNow],
                       ).createShader(rect),
                       child: const Text(
                         HomeHero.brandName,
@@ -190,17 +192,11 @@ class HomeHero extends StatelessWidget {
       key: const Key('home_brand_avatar'),
       width: avatarSize,
       height: avatarSize,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [Color(0xFFFF4FA3), Color(0xFFB14BFF)],
-        ),
+        gradient: LinearGradient(colors: [moyiPink, moyiPurple]),
       ),
-      child: const Icon(
-        LucideIcons.user,
-        size: 20,
-        color: Colors.white,
-      ),
+      child: Icon(LucideIcons.user, size: 20, color: moyiOnAccentNow),
     );
     final onSiteTap = this.onSiteTap;
     if (onSiteTap == null) return avatar;
@@ -234,7 +230,7 @@ class HomeHero extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: palette.searchBar.withValues(alpha: 0.7),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            border: Border.all(color: moyiInkNow.withValues(alpha: 0.12)),
           ),
           child: Icon(icon, size: 17, color: palette.ink),
         ),

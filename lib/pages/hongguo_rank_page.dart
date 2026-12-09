@@ -56,7 +56,10 @@ class _HongguoRankPageState extends State<HongguoRankPage> {
 
   List<HongguoRankEntry> get _visible => _topic.isEmpty
       ? _entries
-      : [for (final entry in _entries) if (entry.tags.contains(_topic)) entry];
+      : [
+          for (final entry in _entries)
+            if (entry.tags.contains(_topic)) entry,
+        ];
 
   List<String> get _topics {
     final counts = <String, int>{};
@@ -277,10 +280,7 @@ class _HongguoRankPageState extends State<HongguoRankPage> {
                         subtitle,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: moyiMutedOnDark,
-                          fontSize: 12,
-                        ),
+                        style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
                       ),
                     ),
                   ),
@@ -351,11 +351,16 @@ class _HongguoRankPageState extends State<HongguoRankPage> {
     }
     if (_visible.isEmpty) {
       return const Center(
-        child: Text('本榜暂无符合条件的作品，可切换题材', style: TextStyle(color: Colors.white70)),
+        child: Text(
+          '本榜暂无符合条件的作品，可切换题材',
+          style: TextStyle(color: Colors.white70),
+        ),
       );
     }
     final hasFooter =
-        _loadingMore || _loadMoreError != null || !(_hasMoreByBoard[_board.id] ?? false);
+        _loadingMore ||
+        _loadMoreError != null ||
+        !(_hasMoreByBoard[_board.id] ?? false);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         final metrics = notification.metrics;
@@ -492,10 +497,7 @@ class _HongguoRankRow extends StatelessWidget {
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: moyiMutedOnDark,
-                        fontSize: 11.5,
-                      ),
+                      style: TextStyle(color: moyiMutedOnDark, fontSize: 11.5),
                     ),
                   ],
                   if (entry.tags.isNotEmpty) ...[
@@ -504,7 +506,7 @@ class _HongguoRankRow extends StatelessWidget {
                       entry.tags.join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: moyiMutedOnDark,
                         fontSize: 12,
                         height: 1.6,

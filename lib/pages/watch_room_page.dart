@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
@@ -63,6 +65,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   /// 当前这个播放地址是几点拿到的：CDN token 放久了就废，房主侧据此
   /// 决定要不要重新取流再推。
   DateTime _playingUrlAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// 房主已经离开房间：客人这边不再跟播，自己接着播（房主走了
   /// 不代表这场就散了——这是用户明确定下的口径）。
   bool _hostLeft = false;
@@ -596,7 +599,9 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       // 之前起播失败过、地址又没变：sync 到一次就再试一次。
-      if (sync.url.isNotEmpty && _guestFailCount > 0 && _guestRetryTimer == null) {
+      if (sync.url.isNotEmpty &&
+          _guestFailCount > 0 &&
+          _guestRetryTimer == null) {
         unawaited(
           _startGuestSource(
             sync.url,
@@ -693,9 +698,9 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF07040E),
+      backgroundColor: moyiSheetFillNow,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E0819),
+        backgroundColor: moyiSheetFillNow,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,7 +722,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
             padding: const EdgeInsets.only(right: 4),
             child: Chip(
               visualDensity: VisualDensity.compact,
-              backgroundColor: const Color(0xFF1A0F2B),
+              backgroundColor: moyiDarkCardFill,
               side: const BorderSide(color: Color(0x55B14BFF)),
               label: Text(
                 widget.isHost ? '房主' : (_hostLeft ? '自己播' : '跟播'),
@@ -824,9 +829,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
           children: <Widget>[
             _RoomActionButton(
               key: const ValueKey('watch-room-sound'),
-              icon: _muted
-                  ? Icons.volume_off_rounded
-                  : Icons.volume_up_rounded,
+              icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
               label: '声音',
               active: !_muted,
               onTap: _toggleMute,
@@ -977,9 +980,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     final landscape = media.size.width > media.size.height;
     // 画面区自适应屏幕：竖屏吃 46% 屏高（原来死守 16:9 只占 26%，
     // 下面空一大块），横屏吃满整屏；视频按自身宽高比铺进这块区域。
-    final areaHeight = landscape
-        ? media.size.height
-        : media.size.height * 0.46;
+    final areaHeight = landscape ? media.size.height : media.size.height * 0.46;
     final size = controller?.value.size;
     final hasSize = ready && size != null && size.width > 0 && size.height > 0;
     final ratio = hasSize ? size.width / size.height : 16 / 9;
@@ -1036,10 +1037,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                   Text(
                     _error!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                   if (!widget.isHost) ...<Widget>[
                     const SizedBox(height: 8),
@@ -1085,24 +1083,24 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                 child: Stack(
                   children: <Widget>[
                     for (final item in _danmaku)
-                    Positioned(
-                      top: 12.0 + item.row * 26,
-                      right: 8,
-                      child: Text(
-                        item.text,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          shadows: <Shadow>[
-                            Shadow(color: Colors.black, blurRadius: 3),
-                          ],
+                      Positioned(
+                        top: 12.0 + item.row * 26,
+                        right: 8,
+                        child: Text(
+                          item.text,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            shadows: <Shadow>[
+                              Shadow(color: Colors.black, blurRadius: 3),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           if (ready) _controls(controller),
         ],
       ),
@@ -1143,8 +1141,12 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: 2,
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 5,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 10,
+                  ),
                 ),
                 child: Slider(
                   value: position.inMilliseconds
@@ -1276,9 +1278,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                       style: const TextStyle(fontSize: 13),
                       textInputAction: TextInputAction.send,
                       decoration: InputDecoration(
-                        hintText: widget.isHost
-                            ? '说点什么…'
-                            : '聊天（拖动进度只有房主能做）',
+                        hintText: widget.isHost ? '说点什么…' : '聊天（拖动进度只有房主能做）',
                         hintStyle: const TextStyle(
                           color: Color(0xFF7E6E9C),
                           fontSize: 12,
@@ -1326,7 +1326,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   void _showEpisodeSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF120B20),
+      backgroundColor: moyiSheetFillNow,
       builder: (context) => ListView.builder(
         itemCount: widget.eps.length,
         itemBuilder: (context, index) {

@@ -616,7 +616,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '挂载库',
             style: TextStyle(
               color: Neon.text,
@@ -625,7 +625,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             '另外挂一个 .db 数据库：只按分类看标题、封面，点开能播；'
             '和女优库分开，不进女优名单与搜索。',
             style: TextStyle(color: Neon.textDim, fontSize: 12),
@@ -639,7 +639,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                     onTap: () => _openMounted(entry),
                     child: Text(
                       '${entry.name}${sizeText(entry.sizeBytes)}',
-                      style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                      style: TextStyle(color: Neon.cyan, fontSize: 13),
                     ),
                   ),
                 ),
@@ -786,8 +786,8 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       context: context,
       builder: (dialogContext) => XpAlertDialog(
         backgroundColor: Neon.surface,
-        title: const Text('删除导入库', style: TextStyle(color: Neon.text)),
-        content: const Text(
+        title: Text('删除导入库', style: TextStyle(color: Neon.text)),
+        content: Text(
           '删除后演员库回到未激活状态，要重新导入才能用。外置库不受影响（它只是导入来源）。',
           style: TextStyle(color: Neon.textDim),
         ),
@@ -799,7 +799,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           TextButton(
             key: const ValueKey('dual-delete-confirm'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除', style: TextStyle(color: Neon.pink)),
+            child: Text('删除', style: TextStyle(color: Neon.pink)),
           ),
         ],
       ),
@@ -1214,7 +1214,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                   Text(
                     _message!,
                     key: const ValueKey('dual-message'),
-                    style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                    style: TextStyle(color: Neon.cyan, fontSize: 13),
                   ),
                 ],
                 if (_error != null) ...[
@@ -1222,17 +1222,17 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                   Text(
                     _error!,
                     key: const ValueKey('dual-error'),
-                    style: const TextStyle(color: Neon.pink, fontSize: 13),
+                    style: TextStyle(color: Neon.pink, fontSize: 13),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     '详细原因已存到 ${ImportDebugLog.pathHintZh}。',
                     style: TextStyle(color: Neon.textDim, fontSize: 12),
                   ),
                 ],
                 const SizedBox(height: 16),
                 if (_loading || status == null)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 24),
                     child: Center(
                       child: Text(
@@ -1262,10 +1262,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                             : '演员库还没激活：导入一个女优库'
                                   '（.db / .sql）完成激活后才能用；也可以在'
                                   '下面外置库卡上点「导入激活」。',
-                        style: const TextStyle(
-                          color: Neon.textDim,
-                          fontSize: 12,
-                        ),
+                        style: TextStyle(color: Neon.textDim, fontSize: 12),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1341,7 +1338,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
               Expanded(
                 child: Text(
                   '上次${failure.scopeZh}失败（$when）',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Neon.text,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -1360,7 +1357,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           ),
           Text(
             failure.reasonZh,
-            style: const TextStyle(color: Neon.textDim, fontSize: 12),
+            style: TextStyle(color: Neon.textDim, fontSize: 12),
           ),
         ],
       ),
@@ -1384,7 +1381,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       child: Text(
         '磁力已随数据库生效：${_magnetLibraries.length} 个分类 · '
         '登记作品 $works 部（磁力链接在演员库作品详情里看）',
-        style: const TextStyle(color: Neon.textDim, fontSize: 12),
+        style: TextStyle(color: Neon.textDim, fontSize: 12),
       ),
     );
   }
@@ -1404,7 +1401,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '导入数据库',
             style: TextStyle(
               color: Neon.text,
@@ -1413,7 +1410,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             '所有数据都从这一个口导入：把文件放进 MYTV/db，点下面按钮选文件，'
             '软件会按文件内容自动认库。三库合并文件就是一整份数据库，'
             '一次导入、一次激活，演员库、磁力一起生效'
@@ -1429,7 +1426,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             Text(
               _unifiedMessage!,
               key: const ValueKey('unified-import-result'),
-              style: const TextStyle(color: Neon.cyan, fontSize: 13),
+              style: TextStyle(color: Neon.cyan, fontSize: 13),
             ),
           ],
           if (_unifiedError != null &&
@@ -1438,10 +1435,10 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             Text(
               _unifiedError!,
               key: const ValueKey('unified-import-error'),
-              style: const TextStyle(color: Neon.pink, fontSize: 13),
+              style: TextStyle(color: Neon.pink, fontSize: 13),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '详细原因已存到 ${ImportDebugLog.pathHintZh}，把这个文件发给开发者就能定点。',
               key: ValueKey('unified-import-debug-hint'),
               style: TextStyle(color: Neon.textDim, fontSize: 12),
@@ -1460,7 +1457,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                         '${(_job.progress!.fraction * 100).round()}%，'
                         '已处理 ${_job.progress!.statements} 条）',
               key: const ValueKey('unified-import-interrupted'),
-              style: const TextStyle(color: Neon.pink, fontSize: 13),
+              style: TextStyle(color: Neon.pink, fontSize: 13),
             ),
           ],
           if (_job.running) ...[
@@ -1474,7 +1471,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             ),
             const SizedBox(height: 6),
             if (_job.progress == null || _job.progress!.kind == 'sniff') ...[
-              const Text(
+              Text(
                 '正在认这份文件是什么库…',
                 key: ValueKey('unified-import-sniffing'),
                 style: TextStyle(color: Neon.textDim, fontSize: 12),
@@ -1485,7 +1482,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                 '${_job.progress!.statements} 条'
                 '（${(_job.progress!.fraction * 100).toStringAsFixed(0)}%）',
                 key: const ValueKey('magnet-import-progress'),
-                style: const TextStyle(color: Neon.textDim, fontSize: 12),
+                style: TextStyle(color: Neon.textDim, fontSize: 12),
               ),
             ] else ...[
               Row(
@@ -1496,7 +1493,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                               _job.progress!.statements == 0
                           ? '正在导入数据库…'
                           : '${_job.progress!.phaseLabel}…已处理 ${_job.progress!.statements} 条',
-                      style: const TextStyle(color: Neon.textDim, fontSize: 12),
+                      style: TextStyle(color: Neon.textDim, fontSize: 12),
                     ),
                   ),
                   TextButton(
@@ -1536,7 +1533,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 12,
                     height: 12,
                     child: CircularProgressIndicator(
@@ -1549,7 +1546,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                     child: Text(
                       _oneTapLabel!,
                       key: const ValueKey('one-tap-import-label'),
-                      style: const TextStyle(color: Neon.cyan, fontSize: 12),
+                      style: TextStyle(color: Neon.cyan, fontSize: 12),
                     ),
                   ),
                 ],
@@ -1560,7 +1557,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
               Text(
                 _oneTapResult!,
                 key: const ValueKey('one-tap-import-result'),
-                style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                style: TextStyle(color: Neon.cyan, fontSize: 13),
               ),
             ],
             const SizedBox(height: 4),
@@ -1615,7 +1612,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '在线数据库（插件仓库）',
             style: TextStyle(
               color: Neon.text,
@@ -1625,7 +1622,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           ),
           const SizedBox(height: 4),
           if (_onlineEntryLoading)
-            const Text(
+            Text(
               '正在读取仓库信息…',
               key: ValueKey('db-online-entry-info'),
               style: TextStyle(color: Neon.textDim, fontSize: 12),
@@ -1634,7 +1631,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             Text(
               _onlineEntryError!,
               key: const ValueKey('db-online-entry-info'),
-              style: const TextStyle(color: Neon.pink, fontSize: 12),
+              style: TextStyle(color: Neon.pink, fontSize: 12),
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -1645,7 +1642,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
               ),
             ),
           ] else if (entry == null)
-            const Text(
+            Text(
               '仓库里暂时没有数据库包，在线导入不可用（本地导入不受影响）',
               key: ValueKey('db-online-entry-info'),
               style: TextStyle(color: Neon.textDim, fontSize: 12),
@@ -1654,17 +1651,17 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             Text(
               '官方数据库包 ${entry.version} · 大小 ${_onlineSizeText(entry.size)}',
               key: const ValueKey('db-online-entry-info'),
-              style: const TextStyle(color: Neon.text, fontSize: 12),
+              style: TextStyle(color: Neon.text, fontSize: 12),
             ),
             if (isCurrent) ...[
               const SizedBox(height: 2),
-              const Text(
+              Text(
                 '当前导入的就是这一版，不用重复导入',
                 style: TextStyle(color: Neon.cyan, fontSize: 12),
               ),
             ],
             const SizedBox(height: 2),
-            const Text(
+            Text(
               '在线下载官方数据库包，下载完自动导入激活，不用先把文件放进 MYTV/db。',
               style: TextStyle(color: Neon.textDim, fontSize: 12),
             ),
@@ -1717,12 +1714,12 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
         children: [
           Row(
             children: [
-              const Icon(Icons.storage_rounded, color: Neon.textDim, size: 20),
+              Icon(Icons.storage_rounded, color: Neon.textDim, size: 20),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Neon.text,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -1740,7 +1737,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                     color: Neon.cyan.withValues(alpha: .18),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Text(
+                  child: Text(
                     '当前使用中',
                     style: TextStyle(color: Neon.cyan, fontSize: 11),
                   ),
@@ -1748,17 +1745,14 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             ],
           ),
           const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: const TextStyle(color: Neon.textFaint, fontSize: 11),
-          ),
+          Text(subtitle, style: TextStyle(color: Neon.textFaint, fontSize: 11)),
           const SizedBox(height: 8),
           Text(
             '状态：${info.statusText}'
             ' · 作品数：${works ?? '—'}'
             ' · 大小：${info.exists ? _formatSize(info.sizeBytes) : '—'}'
             ' · 修改时间：${info.modified == null ? '—' : _formatTime(info.modified!)}',
-            style: const TextStyle(color: Neon.textDim, fontSize: 12),
+            style: TextStyle(color: Neon.textDim, fontSize: 12),
           ),
           if (slot == ActressDbSlot.imported) ...[
             const SizedBox(height: 4),
@@ -1777,7 +1771,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
           ],
           if (slot == ActressDbSlot.external && info.exists) ...[
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '这个文件是导入来源：点下面「导入激活」会校验结构并拷进导入库正式生效；'
               '未激活时只要它结构过关，演员库会自动拿它只读兜底出数据。'
               '它显示的作品数和修改时间是这份文件本身的；'
@@ -1789,7 +1783,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
             const SizedBox(height: 4),
             Text(
               info.dbPath,
-              style: const TextStyle(color: Neon.textFaint, fontSize: 11),
+              style: TextStyle(color: Neon.textFaint, fontSize: 11),
             ),
           ],
           const SizedBox(height: 8),
@@ -1806,10 +1800,7 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
                 OutlinedButton(
                   key: const ValueKey('dual-delete-imported'),
                   onPressed: _deleteImported,
-                  child: const Text(
-                    '删除导入库',
-                    style: TextStyle(color: Neon.pink),
-                  ),
+                  child: Text('删除导入库', style: TextStyle(color: Neon.pink)),
                 ),
               if (slot == ActressDbSlot.imported &&
                   info.exists &&
@@ -2171,7 +2162,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
       closeButtonKey: const ValueKey('link-rewrite-close'),
       onMinimize: () => Navigator.of(context).pop(),
       onClose: () => Navigator.of(context).pop(),
-      title: const Text('更换播放源码链接', style: TextStyle(color: Neon.text)),
+      title: Text('更换播放源码链接', style: TextStyle(color: Neon.text)),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 460),
         child: SingleChildScrollView(
@@ -2182,11 +2173,11 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
               Text(
                 '库：${widget.libraryName}'
                 '${_formatName == null ? '' : '（$_formatName）'}',
-                style: const TextStyle(color: Neon.textDim, fontSize: 12),
+                style: TextStyle(color: Neon.textDim, fontSize: 12),
               ),
               const SizedBox(height: 8),
               if (_scanning)
-                const Text(
+                Text(
                   '正在盘点这个库里的链接域名…',
                   key: ValueKey('link-rewrite-scanning'),
                   style: TextStyle(color: Neon.textDim, fontSize: 13),
@@ -2195,17 +2186,17 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                 Text(
                   _scanError!,
                   key: const ValueKey('link-rewrite-scan-error'),
-                  style: const TextStyle(color: Neon.pink, fontSize: 13),
+                  style: TextStyle(color: Neon.pink, fontSize: 13),
                 )
               else ...[
                 if ((_inventory ?? const []).isEmpty)
-                  const Text(
+                  Text(
                     '这个库里没有找到 http(s) 链接，不用换。',
                     key: ValueKey('link-rewrite-no-links'),
                     style: TextStyle(color: Neon.textDim, fontSize: 13),
                   )
                 else ...[
-                  const Text(
+                  Text(
                     '库里的链接域名（只展示，不会动它们）：',
                     style: TextStyle(color: Neon.textDim, fontSize: 12),
                   ),
@@ -2233,7 +2224,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                                 ),
                               ),
                               if (stat.host == kWhosLegacyLinkHost)
-                                const Text(
+                                Text(
                                   "who's 老域名，可换",
                                   style: TextStyle(
                                     color: Neon.cyan,
@@ -2241,7 +2232,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                                   ),
                                 )
                               else
-                                const Text(
+                                Text(
                                   '别家来源，不换',
                                   style: TextStyle(
                                     color: Neon.textDim,
@@ -2251,7 +2242,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                               const SizedBox(width: 6),
                               Text(
                                 '共 ${stat.totalRows} 条',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: Neon.textDim,
                                   fontSize: 12,
                                 ),
@@ -2262,7 +2253,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                             stat.rowsByColumn.entries
                                 .map((e) => '${e.key} ${e.value} 条')
                                 .join(' · '),
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Neon.textFaint,
                               fontSize: 11,
                             ),
@@ -2272,7 +2263,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     ),
                 ],
                 if (legacy == null && (_inventory ?? const []).isNotEmpty)
-                  const Text(
+                  Text(
                     '这个库不用换：没有 who\'s 老域名 '
                     '$kWhosLegacyLinkHost 的链接。',
                     key: ValueKey('link-rewrite-not-needed'),
@@ -2286,14 +2277,14 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     '${legacy.rowsByColumn.length} 个字段），'
                     '其他域名一字不动。执行前会先把原库备份成'
                     '同目录的 .bak 文件，改坏了能还原。',
-                    style: const TextStyle(color: Neon.textDim, fontSize: 13),
+                    style: TextStyle(color: Neon.textDim, fontSize: 13),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     key: const ValueKey('link-rewrite-input'),
                     controller: _controller,
                     enabled: !_running,
-                    style: const TextStyle(color: Neon.text),
+                    style: TextStyle(color: Neon.text),
                     decoration: const InputDecoration(
                       labelText: '新域名',
                       hintText: '如 $kWhosCurrentLinkHost',
@@ -2309,7 +2300,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                     '（${_lastOutcome!.changedByColumn.entries.map((e) => '${e.key} ${e.value} 行').join('、')}）。'
                     '原库备份在 ${_lastOutcome!.backupPath}',
                     key: const ValueKey('link-rewrite-result'),
-                    style: const TextStyle(color: Neon.cyan, fontSize: 13),
+                    style: TextStyle(color: Neon.cyan, fontSize: 13),
                   ),
                   // 复核结果（2026-12-07 用户令「界面说换好了、文件里
                   // 还是老域名」）：只有关库重数过才敢说写进文件了。
@@ -2322,11 +2313,11 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                         '这份文件可能被占用或只读。换个时间再点一次更换，'
                         '或把库复制到手机存储再挂载。',
                         key: const ValueKey('link-rewrite-residual'),
-                        style: const TextStyle(color: Neon.pink, fontSize: 12),
+                        style: TextStyle(color: Neon.pink, fontSize: 12),
                       ),
                     )
                   else if (_lastOutcome!.residualRows == 0)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
                         '已复核：关掉库重新打开数过，老域名残留 0 条，'
@@ -2338,7 +2329,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                 ],
                 if (_running) ...[
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '正在换，这一步在后台跑：小化或关掉这个窗都不影响，'
                     '跑完这里会出结果。',
                     key: ValueKey('link-rewrite-running-hint'),
@@ -2350,7 +2341,7 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                   Text(
                     _runError!,
                     key: const ValueKey('link-rewrite-error'),
-                    style: const TextStyle(color: Neon.pink, fontSize: 12),
+                    style: TextStyle(color: Neon.pink, fontSize: 12),
                   ),
                 ],
               ],
@@ -2554,7 +2545,7 @@ class _DeadlinkEntryStatusState extends State<_DeadlinkEntryStatus> {
             if (running)
               TextButton(
                 onPressed: () => session?.cancel(),
-                child: const Text(
+                child: Text(
                   '取消检测',
                   style: TextStyle(fontSize: 12, color: Neon.pink),
                 ),
@@ -2566,7 +2557,7 @@ class _DeadlinkEntryStatusState extends State<_DeadlinkEntryStatus> {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               _progressText(progress),
-              style: const TextStyle(color: Neon.textDim, fontSize: 11),
+              style: TextStyle(color: Neon.textDim, fontSize: 11),
             ),
           )
         else if (!running && last != null)
@@ -2574,7 +2565,7 @@ class _DeadlinkEntryStatusState extends State<_DeadlinkEntryStatus> {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               '上次检测 ${_timeText(last.atMs)}：${last.summaryZh}',
-              style: const TextStyle(color: Neon.textDim, fontSize: 11),
+              style: TextStyle(color: Neon.textDim, fontSize: 11),
             ),
           ),
       ],

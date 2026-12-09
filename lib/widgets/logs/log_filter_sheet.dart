@@ -96,7 +96,7 @@ class _LogFilterSheetState extends State<LogFilterSheet> {
         }),
         style: OutlinedButton.styleFrom(
           foregroundColor: Colors.white,
-          side: const BorderSide(color: moyiDarkCardBorder),
+          side: BorderSide(color: moyiDarkCardBorder),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),

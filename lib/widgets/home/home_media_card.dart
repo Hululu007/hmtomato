@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/media_item.dart';
+import '../../services/app_theme.dart';
 import '../../services/local_media_proxy.dart';
 import '../../services/poster_cache.dart';
 import '../../services/shell_proxy_url.dart';
@@ -73,10 +74,7 @@ class StoryCover extends StatefulWidget {
     required this.cacheWidth,
     this.alignment = Alignment.center,
     this.fit = BoxFit.cover,
-    this.retryDelays = const [
-      Duration(seconds: 2),
-      Duration(seconds: 6),
-    ],
+    this.retryDelays = const [Duration(seconds: 2), Duration(seconds: 6)],
   });
 
   @override
@@ -134,13 +132,13 @@ class _StoryCoverState extends State<StoryCover> {
         child: title.isEmpty
             ? Icon(
                 homeKindIcon(widget.item.kind),
-                color: Colors.white.withValues(alpha: 0.32),
+                color: moyiInkNow.withValues(alpha: 0.32),
                 size: 38,
               )
             : Text(
                 title.characters.first,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.55),
+                  color: moyiInkNow.withValues(alpha: 0.55),
                   fontSize: 44,
                   fontWeight: FontWeight.w700,
                 ),
@@ -186,15 +184,18 @@ class _CoverArtwork extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final colors = switch (kind) {
-      // 影视/短剧占位走魔蚁深紫蓝渐变（与全页底同套），不再用棕色。
-      'video' ||
-      'film' => [moyiPageGradient.colors[0], moyiPageGradient.colors[2]],
-      'manju' => [const Color(0xFF8B557E), const Color(0xFF35283D)],
-      'manga' => [const Color(0xFF6F6887), const Color(0xFF343349)],
-      'audio' => [const Color(0xFF426C78), const Color(0xFF233B42)],
-      _ => [const Color(0xFF6A7964), const Color(0xFF293C35)],
-    };
+    final pal = activeBackgroundPalette();
+    final colors = pal != null
+        ? [pal.surfaceHigh, pal.gradientBottom]
+        : switch (kind) {
+            // 影视/短剧占位走魔蚁深紫蓝渐变（与全页底同套），不再用棕色。
+            'video' ||
+            'film' => [moyiPageGradient.colors[0], moyiPageGradient.colors[2]],
+            'manju' => [const Color(0xFF8B557E), const Color(0xFF35283D)],
+            'manga' => [const Color(0xFF6F6887), const Color(0xFF343349)],
+            'audio' => [const Color(0xFF426C78), const Color(0xFF233B42)],
+            _ => [const Color(0xFF6A7964), const Color(0xFF293C35)],
+          };
     canvas.drawRect(
       Offset.zero & size,
       Paint()
@@ -207,7 +208,7 @@ class _CoverArtwork extends CustomPainter {
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8
-      ..color = Colors.white.withValues(alpha: 0.22);
+      ..color = moyiInkNow.withValues(alpha: 0.22);
     final center = Offset(size.width * 0.92, size.height * 0.30);
     for (var i = 0; i < 6; i++) {
       canvas.drawCircle(center, size.width * (0.27 + i * 0.14), line);
@@ -226,7 +227,7 @@ class _CoverArtwork extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CoverArtwork oldDelegate) => oldDelegate.kind != kind;
+  bool shouldRepaint(_CoverArtwork oldDelegate) => true; // 主题切换占位同色
 }
 
 /// The one book card on the shelf.

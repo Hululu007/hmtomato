@@ -90,10 +90,7 @@ BoxDecoration actressNeonCardDecoration({double radius = 15}) {
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(color: Neon.violet.withValues(alpha: .55)),
     boxShadow: [
-      BoxShadow(
-        color: Neon.purple.withValues(alpha: .18),
-        blurRadius: 18,
-      ),
+      BoxShadow(color: Neon.purple.withValues(alpha: .18), blurRadius: 18),
     ],
   );
 }
@@ -226,7 +223,7 @@ class _ModuleTabItem extends StatelessWidget {
                   const SizedBox(width: 3),
                   Text(
                     entry.label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       height: 1.0,
                       fontWeight: FontWeight.w700,
@@ -244,7 +241,7 @@ class _ModuleTabItem extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   entry.label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9.5,
                     height: 1.0,
                     fontWeight: FontWeight.w500,

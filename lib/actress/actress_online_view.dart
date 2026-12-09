@@ -208,35 +208,35 @@ class ActressOnlineSourceViewState extends State<ActressOnlineSourceView> {
       color: AvStyle.bg,
       child: Column(
         children: [
-        if (searching)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '在 ${widget.source.label} 里搜索：“${widget.query.trim()}”',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AvStyle.dim, fontSize: 12.5),
+          if (searching)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '在 ${widget.source.label} 里搜索：“${widget.query.trim()}”',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AvStyle.dim, fontSize: 12.5),
+                ),
               ),
-            ),
-          )
-        else ...[
-          _chipsRow(
-            keyPrefix: 'primary',
-            tabs: widget.source.primaryTabs,
-            selectedId: _primaryId,
-            onPick: _pickPrimary,
-          ),
-          if (widget.source.secondaryTabs.isNotEmpty)
+            )
+          else ...[
             _chipsRow(
-              keyPrefix: 'secondary',
-              tabs: widget.source.secondaryTabs,
-              selectedId: _secondaryId,
-              onPick: _pickSecondary,
+              keyPrefix: 'primary',
+              tabs: widget.source.primaryTabs,
+              selectedId: _primaryId,
+              onPick: _pickPrimary,
             ),
-        ],
-        Expanded(child: _body()),
+            if (widget.source.secondaryTabs.isNotEmpty)
+              _chipsRow(
+                keyPrefix: 'secondary',
+                tabs: widget.source.secondaryTabs,
+                selectedId: _secondaryId,
+                onPick: _pickSecondary,
+              ),
+          ],
+          Expanded(child: _body()),
         ],
       ),
     );
@@ -260,9 +260,7 @@ class ActressOnlineSourceViewState extends State<ActressOnlineSourceView> {
           final tab = tabs[index];
           return Center(
             child: AvPill(
-              key: ValueKey(
-                'online-${widget.source.id}-$keyPrefix-${tab.id}',
-              ),
+              key: ValueKey('online-${widget.source.id}-$keyPrefix-${tab.id}'),
               label: tab.name,
               selected: selectedId == tab.id,
               onTap: () => onPick(tab.id),
@@ -275,9 +273,7 @@ class ActressOnlineSourceViewState extends State<ActressOnlineSourceView> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AvStyle.accent),
-      );
+      return Center(child: CircularProgressIndicator(color: AvStyle.accent));
     }
     if (_items.isEmpty) {
       return Center(
@@ -286,16 +282,12 @@ class ActressOnlineSourceViewState extends State<ActressOnlineSourceView> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.cloud_off_rounded,
-                color: AvStyle.dim,
-                size: 40,
-              ),
+              Icon(Icons.cloud_off_rounded, color: AvStyle.dim, size: 40),
               const SizedBox(height: 12),
               Text(
                 _error ?? '暂时没有内容',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AvStyle.dim, fontSize: 13.5),
+                style: TextStyle(color: AvStyle.dim, fontSize: 13.5),
               ),
               const SizedBox(height: 14),
               AvPill(
@@ -320,7 +312,7 @@ class ActressOnlineSourceViewState extends State<ActressOnlineSourceView> {
         gridDelegate: avWorkGridDelegate,
         itemBuilder: (context, index) {
           if (index >= _items.length) {
-            return const Center(
+            return Center(
               child: CircularProgressIndicator(color: AvStyle.accent),
             );
           }

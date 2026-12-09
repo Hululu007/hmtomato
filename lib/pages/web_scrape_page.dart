@@ -284,17 +284,17 @@ class _WebScrapePageState extends State<WebScrapePage> {
       InputDecoration(
         labelText: labelText,
         hintText: hintText,
-        labelStyle: const TextStyle(color: moyiMutedOnDark),
-        hintStyle: const TextStyle(color: moyiMutedOnDark),
+        labelStyle: TextStyle(color: moyiMutedOnDark),
+        hintStyle: TextStyle(color: moyiMutedOnDark),
         filled: true,
         fillColor: moyiDarkCardFill,
-        border: const OutlineInputBorder(
+        border: OutlineInputBorder(
           borderSide: BorderSide(color: moyiDarkCardBorder),
         ),
-        enabledBorder: const OutlineInputBorder(
+        enabledBorder: OutlineInputBorder(
           borderSide: BorderSide(color: moyiDarkCardBorder),
         ),
-        focusedBorder: const OutlineInputBorder(
+        focusedBorder: OutlineInputBorder(
           borderSide: BorderSide(color: moyiGold, width: 1.5),
         ),
       );
@@ -395,11 +395,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 48,
-            color: moyiMutedOnDark,
-          ),
+          Icon(Icons.error_outline_rounded, size: 48, color: moyiMutedOnDark),
           const SizedBox(height: 12),
           Text(
             error,
@@ -432,7 +428,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
     if (result == null) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: const <Widget>[
+        children: <Widget>[
           SizedBox(height: 32),
           Icon(Icons.travel_explore_rounded, size: 48, color: moyiMutedOnDark),
           SizedBox(height: 12),
@@ -453,7 +449,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
     if (result.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: const <Widget>[
+        children: <Widget>[
           SizedBox(height: 32),
           Icon(Icons.search_off_rounded, size: 48, color: moyiMutedOnDark),
           SizedBox(height: 12),
@@ -507,7 +503,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: moyiDarkCardBorder),
+          side: BorderSide(color: moyiDarkCardBorder),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -523,7 +519,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 '依据本次爬取的页面数据生成（站点地址、页面结构、标题与链接），不用重新输网址。',
                 style: TextStyle(color: moyiBodyOnDark),
               ),
@@ -546,7 +542,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
                     Expanded(
                       child: Text(
                         _genProgress,
-                        style: const TextStyle(color: moyiBodyOnDark),
+                        style: TextStyle(color: moyiBodyOnDark),
                       ),
                     ),
                   ],
@@ -568,7 +564,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
               ],
               if (gen != null) ...<Widget>[
                 const SizedBox(height: 12),
-                const Divider(color: moyiDarkCardBorder),
+                Divider(color: moyiDarkCardBorder),
                 const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
@@ -589,21 +585,18 @@ class _WebScrapePageState extends State<WebScrapePage> {
                 const SizedBox(height: 4),
                 Text(
                   '文件：${gen.fileName}',
-                  style: const TextStyle(color: moyiBodyOnDark),
+                  style: TextStyle(color: moyiBodyOnDark),
                 ),
                 Text(
                   '模板：${_templateLabel(gen.templateId)}（${gen.mode}）',
-                  style: const TextStyle(color: moyiBodyOnDark),
+                  style: TextStyle(color: moyiBodyOnDark),
                 ),
                 if (gen.api.isNotEmpty)
                   Text(
                     '接口：${gen.api}',
-                    style: const TextStyle(color: moyiBodyOnDark),
+                    style: TextStyle(color: moyiBodyOnDark),
                   ),
-                Text(
-                  '基址：${gen.base}',
-                  style: const TextStyle(color: moyiBodyOnDark),
-                ),
+                Text('基址：${gen.base}', style: TextStyle(color: moyiBodyOnDark)),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -620,7 +613,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
                           : _registerPy,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
-                        side: const BorderSide(color: moyiDarkCardBorder),
+                        side: BorderSide(color: moyiDarkCardBorder),
                       ),
                       icon: const Icon(Icons.add_rounded),
                       label: Text(
@@ -635,7 +628,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
                 ),
                 if (_registered) ...<Widget>[
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '已在站点列表里，可在站源管理里启用、编辑、删除。',
                     style: TextStyle(color: moyiBodyOnDark),
                   ),
@@ -673,7 +666,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
     const SizedBox(height: 4),
     ...result.links.map(
       (link) => ListTile(
-        leading: const Icon(Icons.link_rounded, color: moyiBodyOnDark),
+        leading: Icon(Icons.link_rounded, color: moyiBodyOnDark),
         title: Text(
           link.text.isEmpty ? link.url : link.text,
           maxLines: 1,
@@ -684,7 +677,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
           link.url,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: moyiMutedOnDark),
+          style: TextStyle(color: moyiMutedOnDark),
         ),
         trailing: IconButton(
           icon: const Icon(Icons.open_in_new_rounded),
@@ -733,7 +726,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
                   width: 96,
                   height: 128,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox(
+                  errorBuilder: (_, _, _) => SizedBox(
                     width: 96,
                     height: 128,
                     child: Icon(
@@ -748,7 +741,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
           .toList(),
     ),
     if (result.imageUrls.length > 12)
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(top: 8),
         child: Text(
           '仅显示前 12 张，点图片在浏览器打开原图。',
@@ -769,7 +762,7 @@ class _WebScrapePageState extends State<WebScrapePage> {
     const SizedBox(height: 4),
     ...result.videoUrls.map(
       (u) => ListTile(
-        leading: const Icon(Icons.play_circle_rounded, color: moyiBodyOnDark),
+        leading: Icon(Icons.play_circle_rounded, color: moyiBodyOnDark),
         title: Text(
           u,
           maxLines: 1,

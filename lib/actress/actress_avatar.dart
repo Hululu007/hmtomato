@@ -112,9 +112,12 @@ bool _looksLikeImage(Uint8List b) {
 /// 内存后端），生产走 SharedPreferences。全部操作串行、吞
 /// 错：缓存读写坏了只当没缓存，绝不挡头像显示。
 class ActressAvatarStore {
-  ActressAvatarStore({AvatarStoreRead? read, AvatarStoreWrite? write, this.clock})
-    : _read = read ?? _prefsRead,
-      _write = write ?? _prefsWrite;
+  ActressAvatarStore({
+    AvatarStoreRead? read,
+    AvatarStoreWrite? write,
+    this.clock,
+  }) : _read = read ?? _prefsRead,
+       _write = write ?? _prefsWrite;
 
   static const storageKey = 'actress_avatar_store_v1';
 
@@ -753,14 +756,10 @@ class ActressAvatarCache {
     try {
       final dir = await _directoryOf();
       if (id.trim().isNotEmpty) {
-        final byId = File(
-          '${dir.path}/${actressAvatarCacheKey(name, id)}.jpg',
-        );
+        final byId = File('${dir.path}/${actressAvatarCacheKey(name, id)}.jpg');
         if (byId.existsSync()) return byId;
       }
-      final byName = File(
-        '${dir.path}/${actressAvatarCacheKey(name, '')}.jpg',
-      );
+      final byName = File('${dir.path}/${actressAvatarCacheKey(name, '')}.jpg');
       return byName.existsSync() ? byName : null;
     } catch (_) {
       return null;
@@ -1118,7 +1117,7 @@ class _ActressAvatarState extends State<ActressAvatar> {
       alignment: Alignment.center,
       child: Text(
         widget.name.isEmpty ? '?' : widget.name.characters.first,
-        style: const TextStyle(color: Neon.text, fontSize: 22),
+        style: TextStyle(color: Neon.text, fontSize: 22),
       ),
     );
   }
@@ -1177,8 +1176,7 @@ Future<void> actressAvatarPreheat({
   final seen = <String>{};
   final queue = [
     for (final row in candidates)
-      if (row.name.trim().isNotEmpty && seen.add(actressNameKey(row.name)))
-        row,
+      if (row.name.trim().isNotEmpty && seen.add(actressNameKey(row.name))) row,
   ]..sort((a, b) => b.count.compareTo(a.count));
   var done = 0;
   for (final row in queue) {

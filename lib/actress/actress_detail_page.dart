@@ -141,8 +141,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
   var _selectedTag = '';
 
   /// 传给 worksForPerson/countWorks 的标签参数：'' 转 null（= 全部）。
-  String? get _worksVideoTag =>
-      _selectedTag.isEmpty ? null : _selectedTag;
+  String? get _worksVideoTag => _selectedTag.isEmpty ? null : _selectedTag;
 
   /// 当前筛选下的作品数（翻页用）；头顶总数由人物行的 displayWorks
   /// 显示（只算入库总数，不受筛选影响），不在这里另记。
@@ -165,7 +164,6 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
   /// DB 服务：只建一次，复用同一条 DB 连接（进详情页多次不重开）。
   /// 内部工作库的影视库服务：本页自己建的时候持有，退出时关掉。
   FilmLibraryService? _filmDbService;
-
 
   @override
   void initState() {
@@ -402,8 +400,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
     final updated = <ActressWork>[
       for (final work in _works)
         if (!work.hasCover &&
-            (picByCode[normalizeAvCode(work.codeKey)]?.isNotEmpty ??
-                false))
+            (picByCode[normalizeAvCode(work.codeKey)]?.isNotEmpty ?? false))
           () {
             changed = true;
             return work.copyWith(
@@ -520,9 +517,9 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('加载更多失败：${_shortLoadError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('加载更多失败：${_shortLoadError(e)}')));
     }
   }
 
@@ -685,10 +682,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
           // 超时：按当前池子走，不在点播里卡住。
         }
         if (!mounted) return;
-        dbRows = jsonEntriesForWorkCode(
-          _fallbackEntries,
-          currentWork.codeKey,
-        );
+        dbRows = jsonEntriesForWorkCode(_fallbackEntries, currentWork.codeKey);
         if (dbRows.isEmpty && currentWork.codeKey.trim().isEmpty) {
           dbRows = jsonEntriesForWorkTitle(
             _fallbackEntries,
@@ -741,7 +735,6 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
     if (mounted) setState(() {});
   }
 
-
   @override
   Widget build(BuildContext context) {
     final person = _person;
@@ -775,16 +768,14 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
       body: Stack(
         children: [
           _loading
-              ? const Center(
-                  child: CircularProgressIndicator(color: AvStyle.accent),
-                )
+              ? Center(child: CircularProgressIndicator(color: AvStyle.accent))
               : person == null
               ? Center(
                   child: Text(
                     _noDatabase
                         ? '未找到外置数据库：请把 女优库.db 放进 MYTV/db/，再点“重新加载数据库”'
                         : '人物不存在',
-                    style: const TextStyle(color: AvStyle.text),
+                    style: TextStyle(color: AvStyle.text),
                   ),
                 )
               : CustomScrollView(
@@ -818,9 +809,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                                       key: const ValueKey(
                                         'actress-detail-load-error',
                                       ),
-                                      style: const TextStyle(
-                                        color: AvStyle.dim,
-                                      ),
+                                      style: TextStyle(color: AvStyle.dim),
                                     ),
                                     const SizedBox(height: 12),
                                     FilledButton(
@@ -835,7 +824,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                                 ),
                               ),
                             )
-                          : const SliverFillRemaining(
+                          : SliverFillRemaining(
                               child: Center(
                                 child: Text(
                                   '暂无作品',
@@ -859,7 +848,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                             index,
                           ) {
                             if (index >= _works.length) {
-                              return const Center(
+                              return Center(
                                 child: CircularProgressIndicator(
                                   color: AvStyle.accent,
                                 ),
@@ -921,7 +910,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                   children: [
                     Text(
                       person.displayName,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AvStyle.warm,
                         fontSize: 15.5,
                         height: 1.35,
@@ -930,7 +919,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                     if (person.aliases.isNotEmpty)
                       Text(
                         person.aliases.join(' / '),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AvStyle.warm,
                           fontSize: 15.5,
                           height: 1.35,
@@ -941,7 +930,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                     // 的来源分开计数）。
                     Text(
                       '共 $total 部',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AvStyle.warm,
                         fontSize: 15.5,
                         height: 1.35,
@@ -970,10 +959,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                     ),
                     child: Text(
                       tag,
-                      style: const TextStyle(
-                        color: AvStyle.dim,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: AvStyle.dim, fontSize: 12),
                     ),
                   ),
               ],
@@ -987,7 +973,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                 key: const ValueKey('actress-detail-link'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AvStyle.accent,
-                  side: const BorderSide(color: AvStyle.border),
+                  side: BorderSide(color: AvStyle.border),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1049,7 +1035,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
         alignment: Alignment.centerLeft,
         child: Text(
           person.sex == 'male' ? '“他的作品”' : '“她的作品”',
-          style: const TextStyle(
+          style: TextStyle(
             color: AvStyle.text,
             fontSize: 17,
             fontWeight: FontWeight.w800,
@@ -1072,9 +1058,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
         child: Row(
           children: [
             _categoryChip(
-              label: _selectedTag.isEmpty
-                  ? '标签'
-                  : '标签：$_selectedTag',
+              label: _selectedTag.isEmpty ? '标签' : '标签：$_selectedTag',
               selected: _selectedTag.isNotEmpty,
               onTap: _openTagSheet,
             ),

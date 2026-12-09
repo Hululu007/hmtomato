@@ -232,10 +232,8 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
 
   /// 合并后的 JavDB 侧作品：与本地库同番号的剔除（只留本地
   /// 库那条，播放优先本地库线路）。
-  List<JavdbMovie> get _mergedMovies => javdbMoviesNotInLocal(
-    _movies,
-    _localWorks.map((work) => work.codeKey),
-  );
+  List<JavdbMovie> get _mergedMovies =>
+      javdbMoviesNotInLocal(_movies, _localWorks.map((work) => work.codeKey));
 
   @override
   void initState() {
@@ -343,7 +341,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
                       placeholder: Container(
                         color: AvStyle.softBg,
                         alignment: Alignment.center,
-                        child: const Icon(
+                        child: Icon(
                           Icons.image_outlined,
                           color: AvStyle.dim,
                           size: 22,
@@ -359,7 +357,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
                     children: [
                       Text(
                         actor.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
                           color: AvStyle.text,
@@ -374,10 +372,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
                         _loading
                             ? '作品加载中…'
                             : '共 ${_localWorks.length + _mergedMovies.length} 部',
-                        style: const TextStyle(
-                          color: AvStyle.dim,
-                          fontSize: 13,
-                        ),
+                        style: TextStyle(color: AvStyle.dim, fontSize: 13),
                       ),
                     ],
                   ),
@@ -385,7 +380,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
               ],
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
             child: Text(
               '她的作品',
@@ -409,7 +404,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_error, style: const TextStyle(color: AvStyle.dim)),
+            Text(_error, style: TextStyle(color: AvStyle.dim)),
             const SizedBox(height: 10),
             OutlinedButton(onPressed: _load, child: const Text('重试')),
           ],
@@ -419,7 +414,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
     final movies = _mergedMovies;
     final total = _localWorks.length + movies.length;
     if (total == 0) {
-      return const Center(
+      return Center(
         child: Text('没有拿到作品数据', style: TextStyle(color: AvStyle.dim)),
       );
     }
@@ -478,7 +473,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
                 movie.title.isNotEmpty ? movie.title : movie.number,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: AvStyle.text,
@@ -488,7 +483,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
                 movie.number,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AvStyle.accent,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
@@ -497,7 +492,7 @@ class _JavdbActorPageState extends State<JavdbActorPage> {
               if (movie.releaseDate.isNotEmpty)
                 Text(
                   movie.releaseDate,
-                  style: const TextStyle(color: AvStyle.dim, fontSize: 11),
+                  style: TextStyle(color: AvStyle.dim, fontSize: 11),
                 ),
             ],
           ),

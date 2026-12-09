@@ -58,7 +58,7 @@ class _LocalHtmlViewerPageState extends State<LocalHtmlViewerPage> {
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: moyiBodyOnDark),
+                    style: TextStyle(color: moyiBodyOnDark),
                     textAlign: TextAlign.center,
                   ),
                 ),

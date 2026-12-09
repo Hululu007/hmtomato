@@ -13,48 +13,68 @@
 
 import 'package:flutter/material.dart';
 
+import '../services/app_theme.dart';
+
 class Neon {
   Neon._();
 
-  static const bg = Color(0xFF120B20);
-  static const bgDeep = Color(0xFF0B0617);
-  static const surface = Color(0xFF191029);
-  static const surfaceHigh = Color(0xFF22143A);
-  static const surfaceGlass = Color(0xFF1B1030);
+  static Color get bg =>
+      activeBackgroundPalette()?.canvas ?? const Color(0xFF120B20);
+  static Color get bgDeep =>
+      activeBackgroundPalette()?.gradientBottom ?? const Color(0xFF0B0617);
+  static Color get surface =>
+      activeBackgroundPalette()?.surface ?? const Color(0xFF191029);
+  static Color get surfaceHigh =>
+      activeBackgroundPalette()?.surfaceHigh ?? const Color(0xFF22143A);
+  static Color get surfaceGlass =>
+      activeBackgroundPalette()?.dialog ?? const Color(0xFF1B1030);
 
-  static const purple = Color(0xFFB14BFF);
-  static const violet = Color(0xFF7B4BFF);
-  static const pink = Color(0xFFFF4FA3);
-  static const magenta = Color(0xFFA021A8);
-  static const cyan = Color(0xFF33E1FF);
-  static const blue = Color(0xFF5B8CFF);
-  static const teal = Color(0xFF10A9CD);
+  static Color get purple =>
+      activeBackgroundPalette()?.selected ?? const Color(0xFFB14BFF);
+  static Color get violet =>
+      activeBackgroundPalette()?.selected ?? const Color(0xFF7B4BFF);
+  static Color get pink =>
+      activeBackgroundPalette()?.accent ?? const Color(0xFFFF4FA3);
+  static Color get magenta =>
+      activeBackgroundPalette()?.accent ?? const Color(0xFFA021A8);
+  static Color get cyan =>
+      activeBackgroundPalette()?.selected ?? const Color(0xFF33E1FF);
+  static Color get blue =>
+      activeBackgroundPalette()?.accent ?? const Color(0xFF5B8CFF);
+  static Color get teal =>
+      activeBackgroundPalette()?.selected ?? const Color(0xFF10A9CD);
 
-  static const text = Color(0xFFFFFFFF);
-  static const textDim = Color(0xFFB4A5CE);
-  static const textFaint = Color(0xFF7E6E9C);
+  static Color get text =>
+      activeBackgroundPalette()?.ink ?? const Color(0xFFFFFFFF);
+  static Color get textDim =>
+      activeBackgroundPalette()?.muted ?? const Color(0xFFB4A5CE);
+  static Color get textFaint => activeBackgroundPalette() == null
+      ? const Color(0xFF7E6E9C)
+      : activeBackgroundPalette()!.muted.withValues(alpha: 0.75);
 
-  static const edgeGradient = LinearGradient(
+  static LinearGradient get edgeGradient => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [purple, cyan],
   );
-  static const hotGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFFFF5FC8), Color(0xFF8A5BFF)],
-  );
-  static const cyanGradient = LinearGradient(
+  static LinearGradient get hotGradient => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF39F0FF), Color(0xFF3E8BFF)],
+    colors: [pink, violet],
   );
-  static const pageGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    stops: [0, .45, 1],
-    colors: [Color(0xFF1B0F32), Color(0xFF100A1E), Color(0xFF141622)],
+  static LinearGradient get cyanGradient => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [cyan, blue],
   );
+  static LinearGradient get pageGradient =>
+      activeBackgroundPalette()?.pageGradient ??
+      const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: [0, .45, 1],
+        colors: [Color(0xFF1B0F32), Color(0xFF100A1E), Color(0xFF141622)],
+      );
 
   static Color glow(Color color, double alpha) =>
       color.withValues(alpha: alpha);
@@ -66,13 +86,13 @@ class Neon {
         spreadRadius: spread,
       );
 
-  static const titleStyle = TextStyle(
+  static TextStyle get titleStyle => TextStyle(
     fontSize: 20,
     fontWeight: FontWeight.w800,
     color: text,
     height: 1.1,
   );
-  static const brandStyle = TextStyle(
+  static TextStyle get brandStyle => TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w700,
     color: textDim,

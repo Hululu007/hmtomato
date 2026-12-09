@@ -37,6 +37,7 @@ import '../services/user_facing_error.dart';
 import '../services/media_history_store.dart';
 import '../widgets/drama_pull_refresh_hint.dart';
 import '../widgets/home/home_design.dart';
+import '../services/app_theme.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/player/playlet_comment_panel.dart';
@@ -1306,9 +1307,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
-        backgroundColor: darkSheet
-            ? const Color(0xFF1C1C1C)
-            : const Color(0xFFFAFAFA),
+        // 九档主题走色板 dialog；默认档保持浅/深面板原口径。
+        backgroundColor:
+            activeBackgroundPalette()?.dialog ??
+            (darkSheet ? const Color(0xFF1C1C1C) : const Color(0xFFFAFAFA)),
         barrierColor: Colors.transparent,
         sheetAnimationStyle: const AnimationStyle(
           duration: Duration(milliseconds: 200),
@@ -1473,9 +1475,7 @@ class _DramaPageState extends ConsumerState<DramaPage>
       await showModalBottomSheet<void>(
         context: context,
         useSafeArea: true,
-        backgroundColor: landscape
-            ? Colors.transparent
-            : const Color(0xFF1C1C1C),
+        backgroundColor: landscape ? Colors.transparent : moyiSheetFillNow,
         shape: landscape
             ? null
             : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1497,7 +1497,7 @@ class _DramaPageState extends ConsumerState<DramaPage>
               width: 372,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1C1C1C),
+                  color: moyiSheetFillNow,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: panel,
@@ -4564,7 +4564,7 @@ class _GridMessage extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 15, color: moyiMutedOnDark),
+                style: TextStyle(fontSize: 15, color: moyiMutedOnDark),
               ),
             ],
           ),
@@ -4745,7 +4745,7 @@ class _HistoryCard extends StatelessWidget {
                           subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             height: 1.2,
                             color: moyiMutedOnDark,
@@ -4859,7 +4859,7 @@ class _BrowseCard extends StatelessWidget {
                 subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   height: 1.2,
                   color: moyiMutedOnDark,
@@ -4909,10 +4909,7 @@ class _HistoryEmpty extends StatelessWidget {
             child: Icon(LucideIcons.clapperboard, size: 38, color: accent),
           ),
           const SizedBox(height: 16),
-          Text(
-            message,
-            style: const TextStyle(fontSize: 14, color: moyiMutedOnDark),
-          ),
+          Text(message, style: TextStyle(fontSize: 14, color: moyiMutedOnDark)),
           if (onFind != null) ...[
             const SizedBox(height: 20),
             GestureDetector(
@@ -5292,10 +5289,7 @@ class _LocalListState extends State<_LocalList> {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                         '已选择 ${_selected.length} 个$_selectionSuffix',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: moyiMutedOnDark,
-                        ),
+                        style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
                       ),
                     ),
                 ],

@@ -164,8 +164,7 @@ Set<String> builtinVideoZoneIds(List<SourceEntry> customEntries) => {
   for (final entry in midnightJarVideoSites(customEntries)) entry.id,
   for (final entry in builtinImportedVideoSites(customEntries)) entry.id,
   for (final entry in customEntries)
-    if (entry.extra['sqlManaged'] == true &&
-        entry.extra['bundled'] == true)
+    if (entry.extra['sqlManaged'] == true && entry.extra['bundled'] == true)
       entry.id,
 };
 
@@ -530,9 +529,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
   /// （站源管理批量导入成功后写一次标记，见
   /// [consumeSiteGridOpenImportZoneOnce]，读一次即清掉，不影响
   /// 以后的默认区）。
-  Future<SiteGridZone> _resolveInitialZone(
-    List<SiteGridEntry> entries,
-  ) async {
+  Future<SiteGridZone> _resolveInitialZone(List<SiteGridEntry> entries) async {
     final openImportOnce = await consumeSiteGridOpenImportZoneOnce();
     if (openImportOnce &&
         entries.any((entry) => entry.zone == SiteGridZone.import)) {
@@ -573,15 +570,12 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
       ),
       xp,
     );
-    final loadFailureHint =
-        await SiteLibraryService.instance.bundledLoadFailureHintZh();
+    final loadFailureHint = await SiteLibraryService.instance
+        .bundledLoadFailureHintZh();
     if (!mounted) return;
     // 海阔站并入插件区（与 idj 插件站共用一个区）：条目在调用方
     // 这一份之外，弹窗内对账还会再合并一次（见 site_grid_dialog）。
-    final entriesWithHiker = [
-      ...entries,
-      ...await hikerPluginZoneEntries(),
-    ];
+    final entriesWithHiker = [...entries, ...await hikerPluginZoneEntries()];
     if (!mounted) return;
     // 源分区定版（2026-12-01）：可切换的影视站为 0、或只有当前
     // 在用这一个时不弹列表——只做一次当前站回落校正就返回。
@@ -594,9 +588,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
     }
     SiteGridEntry? landing;
     for (final id in landOnSiteIds) {
-      landing = entriesWithHiker
-          .where((entry) => entry.id == id)
-          .firstOrNull;
+      landing = entriesWithHiker.where((entry) => entry.id == id).firstOrNull;
       if (landing != null) break;
     }
     final initialZone =
@@ -731,7 +723,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
+            Icon(Icons.lock_outline, size: 48, color: moyiMutedOnDark),
             const SizedBox(height: 16),
             const Text(
               '影视源需要元婴期',
@@ -745,7 +737,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
             Text(
               '还差 ${snapshot.xpToVideoZone} 修为（约 ${snapshot.episodesToVideoZone} 集短剧）解锁，修为到了自动显示影视源。',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: moyiBodyOnDark),
+              style: TextStyle(color: moyiBodyOnDark),
             ),
             const SizedBox(height: 16),
             MoyiGradientButton(
@@ -927,7 +919,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: moyiDarkCardBorder),
                           ),
-                          child: const Row(
+                          child: Row(
                             children: [
                               Icon(
                                 Icons.people_outline,
@@ -1003,7 +995,7 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(
+                                Icon(
                                   Icons.arrow_drop_down,
                                   size: 20,
                                   color: moyiMutedOnDark,
@@ -1040,14 +1032,14 @@ class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
                               backgroundColor: moyiDarkCardFill,
                               selectedColor: moyiPurple,
                               labelStyle: const TextStyle(color: Colors.white),
-                              side: const BorderSide(color: moyiDarkCardBorder),
+                              side: BorderSide(color: moyiDarkCardBorder),
                             ),
                         ],
                       ),
                     ),
                   ),
                   if (sites.isEmpty)
-                    const SliverToBoxAdapter(
+                    SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(16),
                         child: Text(

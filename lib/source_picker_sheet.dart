@@ -351,21 +351,15 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
                 controller: _searchController,
                 onChanged: (value) =>
                     setState(() => _query = value.trim().toLowerCase()),
-                style: const TextStyle(color: moyiBodyOnDark),
+                style: TextStyle(color: moyiBodyOnDark),
                 decoration: InputDecoration(
                   hintText: '搜索站点名称',
-                  hintStyle: const TextStyle(color: moyiMutedOnDark),
-                  prefixIcon: const Icon(
-                    Icons.search,
-                    color: moyiMutedOnDark,
-                  ),
+                  hintStyle: TextStyle(color: moyiMutedOnDark),
+                  prefixIcon: Icon(Icons.search, color: moyiMutedOnDark),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(
-                            Icons.clear,
-                            color: moyiMutedOnDark,
-                          ),
+                          icon: Icon(Icons.clear, color: moyiMutedOnDark),
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
@@ -412,9 +406,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
                   if (_editMode)
                     TextButton(
                       key: const ValueKey('site-picker-done'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: moyiCyan,
-                      ),
+                      style: TextButton.styleFrom(foregroundColor: moyiCyan),
                       onPressed: () => setState(() => _editMode = false),
                       child: const Text('完成'),
                     ),
@@ -423,7 +415,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
                     key: const ValueKey('site-picker-close'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
-                      side: const BorderSide(color: moyiDarkCardBorder),
+                      side: BorderSide(color: moyiDarkCardBorder),
                     ),
                     onPressed: () => Navigator.pop(context),
                     child: const Text('关闭'),
@@ -455,9 +447,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
       return Center(
         child: Text(
           emptyText,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: moyiMutedOnDark,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: moyiMutedOnDark),
         ),
       );
     }
@@ -472,7 +462,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
               child: Text(
                 // 组标题纯文本「名 + 空格 + 数」，不用括号（设计 §5.4）。
                 '${group.title} ${group.entries.length}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: moyiMutedOnDark,
@@ -504,9 +494,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
-              color: selected
-                  ? moyiPurple
-                  : colors.surfaceContainerHighest,
+              color: selected ? moyiPurple : colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(10),
             ),
             alignment: Alignment.center,
@@ -566,9 +554,7 @@ class _SitePickerDialogState extends State<SitePickerDialog> {
     final colors = theme.colorScheme;
     final selected = entry.id == widget.currentId;
     final showDelete = _editMode && _canDelete(entry);
-    final firstChar = entry.name.isEmpty
-        ? '?'
-        : entry.name.characters.first;
+    final firstChar = entry.name.isEmpty ? '?' : entry.name.characters.first;
     return InkWell(
       key: ValueKey('site-picker-row-${entry.id}'),
       borderRadius: BorderRadius.circular(12),

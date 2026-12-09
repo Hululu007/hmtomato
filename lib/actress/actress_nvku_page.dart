@@ -139,7 +139,7 @@ class ActressNvkuPage extends StatefulWidget {
   /// 挂载汇总取数（测试注入口）：缺省走
   /// [fetchMountedWorks]（真挂载登记表）。
   final Future<List<({MountedLibraryEntry entry, MountedLibraryItem item})>>
-      Function({MissavCategory? missavCategory, String query})?
+  Function({MissavCategory? missavCategory, String query})?
   mountedWorksLoader;
 
   @override
@@ -311,11 +311,10 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     // 挂载戳走平台通道（应用文档目录）：真机毫秒级回，
     // 但首屏取数不能被它拖住——300ms 没回就按无挂载戳
     // 算（挂载增删的失效另有管理页返回全清兜底）。
-    _mountsStamp = await (_mountsStampFuture ??= _loadMountsStamp())
-        .timeout(
-          const Duration(milliseconds: 300),
-          onTimeout: () => '',
-        );
+    _mountsStamp = await (_mountsStampFuture ??= _loadMountsStamp()).timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () => '',
+    );
     return _worksScope = '$_dbStamp|$_mountsStamp';
   }
 
@@ -364,6 +363,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     if (!mounted) return;
     setState(() => _actressLeading = info);
   }
+
   @override
   void initState() {
     super.initState();
@@ -482,11 +482,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
         setState(() => _offline = online.isEmpty);
       }
     } catch (_) {
-      NvkuEntryCache.putSiteCategories(
-        nvkuSourceId,
-        const [],
-        offline: true,
-      );
+      NvkuEntryCache.putSiteCategories(nvkuSourceId, const [], offline: true);
       if (!mounted) return;
       if (!_offline) setState(() => _offline = true);
     }
@@ -613,7 +609,10 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     );
     if (result.items.isEmpty) return (const <Drama>[], false);
     return (
-      [for (final drama in result.items) if (!_isShown(drama)) drama],
+      [
+        for (final drama in result.items)
+          if (!_isShown(drama)) drama,
+      ],
       result.hasMore,
     );
   }
@@ -637,7 +636,10 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       );
       if (result.items.isEmpty) return (const <Drama>[], false);
       return (
-        [for (final drama in result.items) if (!_isShown(drama)) drama],
+        [
+          for (final drama in result.items)
+            if (!_isShown(drama)) drama,
+        ],
         result.hasMore,
       );
     } catch (_) {
@@ -666,10 +668,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   /// 尾段链取一段的一页（不改页面状态）：回 (作品, 本段是
   /// 否还有下一页)。取数失败按本段取空回（调度方进下一
   /// 段），不抛错。各段都按已摆番号去重。
-  Future<(List<Drama>, bool)> _fetchTailStagePage(
-    int stage,
-    int page,
-  ) async {
+  Future<(List<Drama>, bool)> _fetchTailStagePage(int stage, int page) async {
     try {
       switch (_tailKind) {
         case _TailKind.missavOnly:
@@ -684,10 +683,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           final movies = await client.latestMovies(page: page);
           if (movies.isEmpty) return (const <Drama>[], false);
           final fresh = javdbMoviesNotInLocal(movies, _shownCodes);
-          return (
-            [for (final movie in fresh) javdbMovieToDrama(movie)],
-            true,
-          );
+          return ([for (final movie in fresh) javdbMovieToDrama(movie)], true);
         case _TailKind.missavThenJavdbUncensored:
           if (stage == 0) return await _fetchPrimaryStagePage(page);
           // JavDB 对应分类（Go 核 JavDB 站的 uncensored
@@ -700,7 +696,10 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           );
           if (result.items.isEmpty) return (const <Drama>[], false);
           return (
-            [for (final drama in result.items) if (!_isShown(drama)) drama],
+            [
+              for (final drama in result.items)
+                if (!_isShown(drama)) drama,
+            ],
             result.hasMore,
           );
         case _TailKind.none:
@@ -1056,8 +1055,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       var brands = const <String>[];
       if (_query.isNotEmpty) {
         // 搜索的本地兜底：不带分类过滤（与改前同一口径）。
-      } else if (category == null ||
-          kMissavTimeTids.contains(category.tid)) {
+      } else if (category == null || kMissavTimeTids.contains(category.tid)) {
         localCategory = whosLocalNewCategory;
       } else if (kMissavHotTids.contains(category.tid)) {
         localCategory = whosLocalRankCategory;
@@ -1229,7 +1227,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Text(
                 '管理',
@@ -1290,7 +1288,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       leading: Icon(icon, color: AvStyle.accent),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           color: AvStyle.text,
           fontSize: 15,
           fontWeight: FontWeight.w600,
@@ -1298,7 +1296,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(color: AvStyle.dim, fontSize: 12),
+        style: TextStyle(color: AvStyle.dim, fontSize: 12),
       ),
       onTap: onTap,
     );
@@ -1340,9 +1338,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     setState(() => _dbEpoch++);
     unawaited(_boot(refresh: true));
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(result.reloaded ? '已重新加载数据库' : '数据库没有变化'),
-      ),
+      SnackBar(content: Text(result.reloaded ? '已重新加载数据库' : '数据库没有变化')),
     );
   }
 
@@ -1381,9 +1377,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                         ? _actressTab()
                         : const SizedBox.shrink(),
                     _favoriteTab(),
-                    _localDbVisited
-                        ? _localDbTab()
-                        : const SizedBox.shrink(),
+                    _localDbVisited ? _localDbTab() : const SizedBox.shrink(),
                   ],
                 ),
               ),
@@ -1393,7 +1387,6 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       ),
     );
   }
-
 
   /// 页签切换：点到女优/本地数据库 tab 时记下已访问（下次起常驻）。
   void _selectTab(int index) {
@@ -1414,7 +1407,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   Widget _topBar() {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AvStyle.border)),
       ),
       child: Column(
@@ -1431,7 +1424,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                 Text(
                   _actressLeading!.countLabel,
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AvStyle.text,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1445,18 +1438,24 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                   controller: _search,
                   onSubmitted: _submitSearch,
                   textInputAction: TextInputAction.search,
-                  style: const TextStyle(color: AvStyle.text, fontSize: 15),
+                  style: TextStyle(color: AvStyle.text, fontSize: 15),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: _tab == 1
-                        ? '搜女优名 / 番号'
-                        : '搜索 番号、影片、演员',
-                    hintStyle: const TextStyle(color: AvStyle.dim, fontSize: 14),
-                    prefixIcon: const Icon(Icons.search, color: AvStyle.dim, size: 20),
+                    hintText: _tab == 1 ? '搜女优名 / 番号' : '搜索 番号、影片、演员',
+                    hintStyle: TextStyle(color: AvStyle.dim, fontSize: 14),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: AvStyle.dim,
+                      size: 20,
+                    ),
                     suffixIcon: _search.text.isEmpty
                         ? null
                         : IconButton(
-                            icon: const Icon(Icons.close, color: AvStyle.dim, size: 18),
+                            icon: Icon(
+                              Icons.close,
+                              color: AvStyle.dim,
+                              size: 18,
+                            ),
                             onPressed: () {
                               _search.clear();
                               if (_tab == 1) {
@@ -1471,13 +1470,11 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(
-                        color: AvStyle.fieldFill,
-                      ),
+                      borderSide: BorderSide(color: AvStyle.fieldFill),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AvStyle.accent),
+                      borderSide: BorderSide(color: AvStyle.accent),
                     ),
                   ),
                 ),
@@ -1493,7 +1490,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                 key: const ValueKey('nvku-manage-open'),
                 tooltip: '设置',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(
+                icon: Icon(
                   Icons.settings_outlined,
                   color: AvStyle.dim,
                   size: 22,
@@ -1507,7 +1504,6 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     );
   }
 
-
   Widget _sectionTitle(String title, String note) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 16, 2, 9),
@@ -1517,14 +1513,14 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               color: AvStyle.text,
               fontSize: 16,
               fontWeight: FontWeight.w700,
             ),
           ),
           const Spacer(),
-          Text(note, style: const TextStyle(color: AvStyle.dim, fontSize: 12)),
+          Text(note, style: TextStyle(color: AvStyle.dim, fontSize: 12)),
         ],
       ),
     );
@@ -1567,7 +1563,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                 const SizedBox(height: 3),
                 Text(
                   label,
-                  style: const TextStyle(color: AvStyle.text, fontSize: 11),
+                  style: TextStyle(color: AvStyle.text, fontSize: 11),
                 ),
               ],
             ),
@@ -1576,8 +1572,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       );
     }
 
-    Widget iconOf(IconData icon) =>
-        Icon(icon, color: AvStyle.text, size: 20);
+    Widget iconOf(IconData icon) => Icon(icon, color: AvStyle.text, size: 20);
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 6, 2, 2),
       child: Row(
@@ -1636,8 +1631,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   /// 框回落人像图标。
   Future<void> _loadRankAvatars() async {
     try {
-      final database =
-          widget.database ?? SqfliteActressDatabase.instance;
+      final database = widget.database ?? SqfliteActressDatabase.instance;
       final persons = await database.allPersonsForRanking(
         sex: ActressSexFilter.all,
       );
@@ -1655,15 +1649,13 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       for (final person in persons) {
         seenNames.addAll({
           normalizeActressJsonName(person.displayName),
-          for (final alias in person.aliases)
-            normalizeActressJsonName(alias),
+          for (final alias in person.aliases) normalizeActressJsonName(alias),
         });
         offer(person.displayName, person.avatarUrl);
         if (entries.length >= 10) break;
       }
       if (entries.length < 10) {
-        final client = _javdbClient ??=
-            widget.javdbClient ?? JavdbApiClient();
+        final client = _javdbClient ??= widget.javdbClient ?? JavdbApiClient();
         for (var page = 1; page <= 3 && entries.length < 10; page++) {
           final actors = await client.actors(page: page);
           if (actors.isEmpty) break;
@@ -1755,7 +1747,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                       _drillName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: AvStyle.text,
                       ),
@@ -1771,7 +1763,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
             _query.isEmpty ? _worksSubtitle : '',
           ),
           if (_loading)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
               child: Center(
                 child: CircularProgressIndicator(color: AvStyle.accent),
@@ -1785,14 +1777,14 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                     ? _emptyCategoryNote()
                     : Text(
                         '没有找到“$_query”',
-                        style: const TextStyle(color: AvStyle.dim),
+                        style: TextStyle(color: AvStyle.dim),
                       ),
               ),
             )
           else
             _workGrid(_works, height: null),
           if (_loadingMore)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(
                 child: CircularProgressIndicator(color: AvStyle.accent),
@@ -1827,7 +1819,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           text,
           key: const ValueKey('nvku-empty-note'),
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AvStyle.dim),
+          style: TextStyle(color: AvStyle.dim),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
@@ -1851,8 +1843,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
 
   /// 当前选中分类的展示名：MissAV 框架里查名；查不到（旧
   /// 状态残留）回落「新作上市」。
-  String _currentCategoryLabel() =>
-      missavCategoryOf(_category)?.name ?? '新作上市';
+  String _currentCategoryLabel() => missavCategoryOf(_category)?.name ?? '新作上市';
 
   /// 作品区副标题：热门分类按榜单顺序，无码流出标 MissAV
   /// 段，其余按发行日期。
@@ -2003,7 +1994,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     '游戏爆到的演员',
                     style: TextStyle(
                       color: AvStyle.text,
@@ -2014,7 +2005,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                   const Spacer(),
                   Text(
                     service.progressLabel,
-                    style: const TextStyle(color: AvStyle.dim, fontSize: 12),
+                    style: TextStyle(color: AvStyle.dim, fontSize: 12),
                   ),
                 ],
               ),
@@ -2029,7 +2020,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                             service.poolLoaded
                                 ? '还没爆到演员——去游戏里打怪、推图、爬塔，爆到自动入库'
                                 : '女优库未导入，导入后打怪就能爆演员',
-                            style: const TextStyle(color: AvStyle.dim),
+                            style: TextStyle(color: AvStyle.dim),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 10),
@@ -2088,7 +2079,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                                   entry.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AvStyle.text,
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
@@ -2099,7 +2090,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                                   entry.workCount >= 0
                                       ? '作品 ${entry.workCount} 部'
                                       : '已入库',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AvStyle.dim,
                                     fontSize: 11,
                                   ),
@@ -2132,8 +2123,7 @@ class _ActressAvatarCarousel extends StatefulWidget {
   final List<({String name, String url})> entries;
 
   @override
-  State<_ActressAvatarCarousel> createState() =>
-      _ActressAvatarCarouselState();
+  State<_ActressAvatarCarousel> createState() => _ActressAvatarCarouselState();
 }
 
 class _ActressAvatarCarouselState extends State<_ActressAvatarCarousel>
@@ -2198,7 +2188,7 @@ class _ActressAvatarCarouselState extends State<_ActressAvatarCarousel>
           child: ActressAvatarImage(
             name: entry.name,
             candidates: [entry.url],
-            placeholder: const Icon(
+            placeholder: Icon(
               Icons.face_retouching_natural_outlined,
               color: AvStyle.text,
               size: 20,

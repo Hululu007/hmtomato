@@ -21,8 +21,10 @@ class AppUpdatePage extends StatefulWidget {
 }
 
 class _AppUpdatePageState extends State<AppUpdatePage> {
-  late final AppUpdateChecker _checker = widget.checker ?? AppUpdateChecker.instance;
-  late final AppUpdateBridge _bridge = widget.bridge ?? AppUpdateBridge.instance;
+  late final AppUpdateChecker _checker =
+      widget.checker ?? AppUpdateChecker.instance;
+  late final AppUpdateBridge _bridge =
+      widget.bridge ?? AppUpdateBridge.instance;
 
   AppVersion? _current;
   AppReleaseInfo? _latest;
@@ -139,11 +141,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
     final hasUpdate =
         current != null && latest != null && latest.version > current;
     final force = hasUpdate
-        ? isForceUpdate(
-            current: current,
-            latest: latest,
-            now: DateTime.now(),
-          )
+        ? isForceUpdate(current: current, latest: latest, now: DateTime.now())
         : false;
     final window = latest == null ? null : parseForceWindow(latest.notes);
     return Scaffold(
@@ -208,7 +206,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                   ),
                   if (_checked && !hasUpdate && _error == null) ...[
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       '已是最新版本',
                       style: TextStyle(color: moyiMutedOnDark, fontSize: 13),
                     ),
@@ -243,10 +241,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                       _total > 0
                           ? '已下载 $_received / $_total 字节'
                           : '已下载 $_received 字节',
-                      style: const TextStyle(
-                        color: moyiMutedOnDark,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
                     ),
                   ],
                   if (_error != null) ...[

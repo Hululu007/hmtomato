@@ -176,7 +176,7 @@ class _TitleRow extends StatelessWidget {
                       ],
                       if (tier.isPlaceholderTitle) ...[
                         const SizedBox(width: 6),
-                        const _MiniTag(label: '待起名', color: moyiMutedOnDark),
+                        _MiniTag(label: '待起名', color: moyiMutedOnDark),
                       ],
                     ],
                   )
@@ -196,7 +196,7 @@ class _TitleRow extends StatelessWidget {
     );
     if (!isCurrent) return row;
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: moyiDarkCardFill,
         border: Border(left: BorderSide(color: moyiGold, width: 3)),
       ),

@@ -32,7 +32,7 @@ List<Widget> actressSearchSectionSlivers({
           padding: const EdgeInsets.fromLTRB(homeGutter, 20, homeGutter, 8),
           child: Row(
             children: [
-              const SizedBox.square(
+              SizedBox.square(
                 dimension: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
@@ -40,7 +40,7 @@ List<Widget> actressSearchSectionSlivers({
                 ),
               ),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 '正在搜索演员库…',
                 style: TextStyle(fontSize: 13, color: moyiMutedOnDark),
               ),
@@ -67,8 +67,10 @@ List<Widget> actressSearchSectionSlivers({
             padding: const EdgeInsets.symmetric(horizontal: homeGutter),
             itemCount: result.actresses.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, i) =>
-                ActressSearchActressCard(row: result.actresses[i], onTap: onActress),
+            itemBuilder: (context, i) => ActressSearchActressCard(
+              row: result.actresses[i],
+              onTap: onActress,
+            ),
           ),
         ),
       ),
@@ -86,10 +88,7 @@ List<Widget> actressSearchSectionSlivers({
           gridDelegate: homeShelfDelegate(context, width),
           delegate: SliverChildBuilderDelegate((context, i) {
             final row = result.works[i];
-            return ActressSearchWorkCard(
-              row: row,
-              onTap: () => onWork(row),
-            );
+            return ActressSearchWorkCard(row: row, onTap: () => onWork(row));
           }, childCount: result.works.length),
         ),
       ),
@@ -179,7 +178,7 @@ class ActressSearchActressCard extends StatelessWidget {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 color: Neon.text,
                 fontSize: 12.5,
                 height: 1.2,
@@ -189,11 +188,7 @@ class ActressSearchActressCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               '作品 $count 部',
-              style: const TextStyle(
-                color: Neon.textDim,
-                fontSize: 11,
-                height: 1.2,
-              ),
+              style: TextStyle(color: Neon.textDim, fontSize: 11, height: 1.2),
             ),
           ],
         ),
@@ -205,7 +200,11 @@ class ActressSearchActressCard extends StatelessWidget {
 /// 作品卡：与演员库本地作品卡同形态（海报 + 标题 + 番号·
 /// 日期/女优副行，无封面时番号占位）。点卡进作品详情页。
 class ActressSearchWorkCard extends StatelessWidget {
-  const ActressSearchWorkCard({super.key, required this.row, required this.onTap});
+  const ActressSearchWorkCard({
+    super.key,
+    required this.row,
+    required this.onTap,
+  });
 
   final Map<String, dynamic> row;
   final VoidCallback onTap;
@@ -240,10 +239,7 @@ class ActressSearchWorkCard extends StatelessWidget {
                     ? Center(
                         child: Text(
                           code.isEmpty ? 'NV' : code,
-                          style: const TextStyle(
-                            color: Neon.textDim,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Neon.textDim, fontSize: 12),
                         ),
                       )
                     : Image.network(
@@ -259,14 +255,14 @@ class ActressSearchWorkCard extends StatelessWidget {
             (row['title'] ?? '').toString(),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Neon.text, fontSize: 12, height: 1.3),
+            style: TextStyle(color: Neon.text, fontSize: 12, height: 1.3),
           ),
           if (subtitle.isNotEmpty)
             Text(
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Neon.textDim, fontSize: 10.5),
+              style: TextStyle(color: Neon.textDim, fontSize: 10.5),
             ),
         ],
       ),

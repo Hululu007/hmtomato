@@ -178,9 +178,7 @@ class _ReadingSiteGridState extends State<ReadingSiteGrid> {
       return SliverToBoxAdapter(
         child: HomeFeedError(
           headline: '故事还在路上',
-          message: _errorIsTimeout
-              ? '加载超时，请重试。'
-              : '暂时无法加载该站源，稍后再试一次。',
+          message: _errorIsTimeout ? '加载超时，请重试。' : '暂时无法加载该站源，稍后再试一次。',
           detail: _error!,
           onRetry: _loadFirst,
         ),
@@ -197,7 +195,8 @@ class _ReadingSiteGridState extends State<ReadingSiteGrid> {
       );
     }
     const columns = 3;
-    final cardWidth = (widget.gridWidth - (columns - 1) * homeGridGap) / columns;
+    final cardWidth =
+        (widget.gridWidth - (columns - 1) * homeGridGap) / columns;
     final scaler = MediaQuery.textScalerOf(context);
     return SliverMainAxisGroup(
       slivers: [
@@ -237,7 +236,7 @@ class _ReadingSiteGridState extends State<ReadingSiteGrid> {
                   : _loadMoreFailed
                   ? TextButton(
                       onPressed: _loadMore,
-                      child: const Text(
+                      child: Text(
                         '加载失败，点我重试',
                         style: TextStyle(color: moyiBodyOnDark),
                       ),
@@ -245,12 +244,12 @@ class _ReadingSiteGridState extends State<ReadingSiteGrid> {
                   : _hasMore
                   ? TextButton(
                       onPressed: _loadMore,
-                      child: const Text(
+                      child: Text(
                         '加载更多',
                         style: TextStyle(color: moyiBodyOnDark),
                       ),
                     )
-                  : const Text(
+                  : Text(
                       '没有更多了',
                       style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
                     ),

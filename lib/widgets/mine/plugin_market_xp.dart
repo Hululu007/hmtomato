@@ -8,6 +8,7 @@ import '../../services/core_library_binary.dart';
 import '../../services/core_library_manager.dart';
 import '../../services/core_market.dart';
 import '../../services/fxp/plugin_market_store.dart';
+import '../series_detail/moyi_detail_theme.dart';
 import '../xp/xp_window_kit.dart';
 
 /// XP 风格的下载/安装进度窗（分段绿条 + 虚拟文件图标）。
@@ -56,9 +57,9 @@ class XpInstallProgressDialog extends StatelessWidget {
                           valueListenable: label,
                           builder: (_, text, _) => Text(
                             text,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
-                              color: Color(0xFF1B1B18),
+                              color: XpPalette.ink,
                             ),
                           ),
                         ),
@@ -68,9 +69,8 @@ class XpInstallProgressDialog extends StatelessWidget {
                   const SizedBox(height: 14),
                   ValueListenableBuilder<double>(
                     valueListenable: progress,
-                    builder: (_, value, _) => XpSegmentedProgress(
-                      fraction: value.clamp(0.0, 1.0),
-                    ),
+                    builder: (_, value, _) =>
+                        XpSegmentedProgress(fraction: value.clamp(0.0, 1.0)),
                   ),
                 ],
               ),
@@ -115,6 +115,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   String _coreBusyVersion = '';
   String _coreBusyLabel = '';
   double? _coreProgress;
+
   /// 首屏只铺这么多张卡，剩下的点「显示更多」再铺：一百多张卡一次
   /// 全建出来，进页那一下就会明显卡（2026-12-15 卡顿优化）。
   int _pageSize = 24;
@@ -123,13 +124,17 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
   // ===== 一键安装（2026-12-08 用户令：后台自动装、装完再弹窗）=====
   /// 后台批量安装正在跑。
   bool _bulkBusy = false;
+
   /// 本轮要装的个数 / 已处理个数。
   int _bulkTotal = 0;
   int _bulkDone = 0;
+
   /// 当前正在装的插件名（页头按钮旁的小字用）。
   String _bulkLabel = '';
+
   /// 本轮装失败的条目：结果窗里「重试没装上的」还用得上。
   List<MarketPluginEntry> _bulkFailedEntries = const <MarketPluginEntry>[];
+
   /// 上一次一键安装的结果。页面被关掉也不丢，下次进市场先弹一次。
   static MarketBulkInstallSummary? _pendingBulkSummary;
 
@@ -179,7 +184,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       final entries = await _store.load(refresh: true);
       final installed = await _store.installedVersions();
       if (!mounted) return;
-      final changed = entries.length != _entries.length ||
+      final changed =
+          entries.length != _entries.length ||
           installed.length != _installed.length;
       if (!changed) return;
       setState(() {
@@ -213,14 +219,16 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
 
   List<MarketPluginEntry> get _visible {
     final keyword = _keyword.trim().toLowerCase();
-    return _entries.where((entry) {
-      // 市场只列能真正装进本版的站点插件，别的分类不混进来。
-      if (!entry.installable) return false;
-      if (_category != '全部插件' && entry.category != _category) return false;
-      if (keyword.isEmpty) return true;
-      return entry.name.toLowerCase().contains(keyword) ||
-          entry.pluginId.toLowerCase().contains(keyword);
-    }).toList(growable: false);
+    return _entries
+        .where((entry) {
+          // 市场只列能真正装进本版的站点插件，别的分类不混进来。
+          if (!entry.installable) return false;
+          if (_category != '全部插件' && entry.category != _category) return false;
+          if (keyword.isEmpty) return true;
+          return entry.name.toLowerCase().contains(keyword) ||
+              entry.pluginId.toLowerCase().contains(keyword);
+        })
+        .toList(growable: false);
   }
 
   bool _isInstalled(MarketPluginEntry entry) =>
@@ -269,7 +277,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 2)),
+      SnackBar(
+        content: Text(outcome.message),
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 
@@ -291,7 +302,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 2)),
+      SnackBar(
+        content: Text(outcome.message),
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 
@@ -433,12 +447,12 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             if (_category == '内核')
               _coreSection()
             else if (visible.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 22),
                 child: Center(
                   child: Text(
                     '这个分类下没有插件',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                    style: TextStyle(color: moyiMutedNow, fontSize: 12),
                   ),
                 ),
               )
@@ -502,23 +516,23 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
           Container(
             padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.05),
+              color: moyiDarkCardFill,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+              border: Border.all(color: moyiDarkCardBorder),
             ),
             child: Row(
               children: [
-                const Icon(Icons.memory, size: 17, color: Colors.white70),
+                Icon(Icons.memory, size: 17, color: moyiMutedNow),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         '当前核心',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.white,
+                          color: moyiInkNow,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -527,10 +541,14 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                         state.version == null
                             ? '${state.activeSourceLabel}${state.pendingRestart ? ' · 待重启' : ''}'
                             : '${state.activeSourceLabel} · v${state.version}'
-                                '${state.pendingRestart ? ' · 待重启' : ''}',
+                                  '${state.pendingRestart ? ' · 待重启' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10.5, color: muted, height: 1.2),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: muted,
+                          height: 1.2,
+                        ),
                       ),
                     ],
                   ),
@@ -538,7 +556,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 if (target != null)
                   Text(
                     _coreTargetLabel(target),
-                    style: TextStyle(fontSize: 9.5, color: Colors.white38),
+                    style: TextStyle(fontSize: 9.5, color: moyiMutedNow),
                   ),
               ],
             ),
@@ -590,10 +608,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                   ),
                   TextButton(
                     onPressed: () => unawaited(_loadCores(force: true)),
-                    child: const Text(
-                      '重试',
-                      style: TextStyle(fontSize: 11.5),
-                    ),
+                    child: const Text('重试', style: TextStyle(fontSize: 11.5)),
                   ),
                 ],
               ),
@@ -627,11 +642,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 onPressed: _coreLoading
                     ? null
                     : () => unawaited(_loadCores(force: true)),
-                icon: const Icon(
-                  Icons.refresh,
-                  size: 16,
-                  color: Colors.white54,
-                ),
+                icon: Icon(Icons.refresh, size: 16, color: moyiMutedNow),
               ),
             ],
           ),
@@ -639,7 +650,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
           Text(
             '换核只换引擎本体，站点、书架和设置都不动。新核心要在重启之后才生效；'
             '如果它起不来，下次启动会自动退回内置核心。',
-            style: TextStyle(fontSize: 10, color: Colors.white38, height: 1.45),
+            style: TextStyle(fontSize: 10, color: moyiMutedNow, height: 1.45),
           ),
         ],
       ),
@@ -652,12 +663,12 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
+          color: moyiDarkCardBorder,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
           label,
-          style: const TextStyle(fontSize: 10.5, color: Colors.white60),
+          style: TextStyle(fontSize: 10.5, color: moyiMutedNow),
         ),
       ),
     );
@@ -684,7 +695,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.035),
           borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+          border: Border.all(color: moyiDarkCardFill),
         ),
         child: Row(
           children: [
@@ -696,9 +707,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     'v${release.version}${isCurrent ? ' · 在用' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: Colors.white,
+                      color: moyiInkNow,
                       fontWeight: FontWeight.w600,
                       height: 1.2,
                     ),
@@ -708,9 +719,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 9.5,
-                        color: Colors.white38,
+                        color: moyiMutedNow,
                         height: 1.2,
                       ),
                     ),
@@ -736,7 +747,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             else if (isCurrent)
-              const Icon(Icons.check_circle, size: 17, color: Colors.white38)
+              Icon(Icons.check_circle, size: 17, color: moyiMutedNow)
             else
               XpSilverButton(
                 label: '换用',
@@ -766,7 +777,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       context: context,
       builder: (_) => _XpConfirmDialog(
         title: '换用 v${release.version}',
-        message: '${_coreTargetLabel(target!)} · ${artifact.sizeLabel}\n\n'
+        message:
+            '${_coreTargetLabel(target!)} · ${artifact.sizeLabel}\n\n'
             '${release.notes ?? '从市场下载这个版本的核心引擎。'}\n\n'
             '下完会先校验格式、架构和接口指纹，通过了才落到 App 私有目录。'
             '现在正在跑的核心不会被替换，重启之后才换。',
@@ -832,7 +844,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       barrierDismissible: false,
       builder: (_) => _XpConfirmDialog(
         title: '核心已备好',
-        message: 'v$version 已经校验通过并保存。\n\n'
+        message:
+            'v$version 已经校验通过并保存。\n\n'
             '现在重启就立刻用新核心；不重启的话，下次打开 App 自动生效。',
         confirmText: '立即重启',
         cancelText: '下次打开时生效',
@@ -948,39 +961,39 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
           padding: EdgeInsets.symmetric(horizontal: busy ? 6 : 7),
           decoration: BoxDecoration(
             color: busy
-                ? Colors.white.withValues(alpha: 0.08)
-                : const Color(0xFF7C5CFF).withValues(alpha: 0.24),
+                ? moyiInkNow.withValues(alpha: 0.08)
+                : moyiPink.withValues(alpha: 0.24),
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: busy
-                  ? Colors.white.withValues(alpha: 0.16)
-                  : const Color(0xFF9C86FF).withValues(alpha: 0.55),
+                  ? moyiInkNow.withValues(alpha: 0.16)
+                  : moyiPink.withValues(alpha: 0.55),
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (busy)
-                const SizedBox(
+                SizedBox(
                   width: 12,
                   height: 12,
                   child: CircularProgressIndicator(
                     strokeWidth: 1.6,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                    valueColor: AlwaysStoppedAnimation<Color>(moyiMutedNow),
                   ),
                 )
               else
                 Icon(
                   Icons.bolt,
                   size: 15,
-                  color: disabled ? Colors.white38 : const Color(0xFFC7B8FF),
+                  color: disabled ? moyiMutedNow : moyiPink,
                 ),
               if (busy) ...[
                 const SizedBox(width: 4),
                 Text(
                   '$_bulkDone/$_bulkTotal',
                   key: const Key('mine-market-install-all-progress'),
-                  style: const TextStyle(fontSize: 10.5, color: Colors.white70),
+                  style: TextStyle(fontSize: 10.5, color: moyiMutedNow),
                 ),
               ],
             ],
@@ -995,7 +1008,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       padding: const EdgeInsets.fromLTRB(14, 10, 6, 2),
       child: Row(
         children: [
-          const Icon(Icons.extension_outlined, size: 18, color: Colors.white70),
+          Icon(Icons.extension_outlined, size: 18, color: moyiMutedNow),
           const SizedBox(width: 8),
           // 标题区可收缩：大字号 + 窄屏时不把右侧按钮挤出屏幕。
           Expanded(
@@ -1006,10 +1019,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     '插件市场',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: moyiInkNow,
                     ),
                   ),
                 ),
@@ -1019,7 +1032,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     '已装 $installedCount',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.white38),
+                    style: TextStyle(fontSize: 11, color: moyiMutedNow),
                   ),
                 ),
               ],
@@ -1031,7 +1044,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             padding: EdgeInsets.zero,
             tooltip: '搜插件',
             onPressed: _openSearch,
-            icon: const Icon(Icons.search, size: 18, color: Colors.white70),
+            icon: Icon(Icons.search, size: 18, color: moyiMutedNow),
           ),
           _installAllButton(),
           IconButton(
@@ -1040,7 +1053,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             padding: EdgeInsets.zero,
             tooltip: '刷新市场',
             onPressed: _loading ? null : () => unawaited(_load(refresh: true)),
-            icon: const Icon(Icons.refresh, size: 18, color: Colors.white70),
+            icon: Icon(Icons.refresh, size: 18, color: moyiMutedNow),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
@@ -1048,7 +1061,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             padding: EdgeInsets.zero,
             tooltip: '从链接装插件',
             onPressed: _installFromLink,
-            icon: const Icon(Icons.add, size: 20, color: Colors.white70),
+            icon: Icon(Icons.add, size: 20, color: moyiMutedNow),
           ),
         ],
       ),
@@ -1066,7 +1079,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
               '搜：$_keyword',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: Colors.white54),
+              style: TextStyle(fontSize: 11, color: moyiMutedNow),
             ),
           ),
           GestureDetector(
@@ -1077,7 +1090,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 _pageSize = _pageStep;
               });
             },
-            child: const Icon(Icons.close, size: 14, color: Colors.white38),
+            child: Icon(Icons.close, size: 14, color: moyiMutedNow),
           ),
         ],
       ),
@@ -1137,12 +1150,12 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                 padding: const EdgeInsets.symmetric(horizontal: 11),
                 decoration: BoxDecoration(
                   color: selected
-                      ? Colors.white.withValues(alpha: 0.16)
-                      : Colors.white.withValues(alpha: 0.04),
+                      ? moyiInkNow.withValues(alpha: 0.16)
+                      : moyiInkNow.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(13),
                   border: Border.all(
                     color: selected
-                        ? Colors.white.withValues(alpha: 0.28)
+                        ? moyiCyan.withValues(alpha: 0.55)
                         : Colors.transparent,
                   ),
                 ),
@@ -1151,7 +1164,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 12,
-                    color: selected ? Colors.white : Colors.white60,
+                    color: selected ? moyiInkNow : moyiMutedNow,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
@@ -1198,14 +1211,10 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                   child: Center(
                     child: TextButton(
                       key: const ValueKey('plugin-market-more'),
-                      onPressed: () =>
-                          setState(() => _pageSize += _pageStep),
+                      onPressed: () => setState(() => _pageSize += _pageStep),
                       child: Text(
                         '显示更多（还有 $rest 个）',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: Colors.white70,
-                        ),
+                        style: TextStyle(fontSize: 11.5, color: moyiMutedNow),
                       ),
                     ),
                   ),
@@ -1228,9 +1237,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.05),
+          color: moyiDarkCardFill,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+          border: Border.all(color: moyiDarkCardBorder),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1243,9 +1252,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     entry.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: Colors.white,
+                      color: moyiInkNow,
                       fontWeight: FontWeight.w600,
                       height: 1.15,
                     ),
@@ -1257,8 +1266,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     entry.category,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        const TextStyle(fontSize: 9, color: Colors.white38),
+                    style: TextStyle(fontSize: 9, color: moyiMutedNow),
                   ),
                 ],
               ],
@@ -1271,9 +1279,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     '${entry.stations > 1 ? ' · ${entry.stations} 站' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9.5,
-                      color: Colors.white38,
+                      color: moyiMutedNow,
                       height: 1.1,
                     ),
                   ),
@@ -1290,8 +1298,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     label: !supported
                         ? '不支持'
                         : installed
-                            ? '卸载'
-                            : '安装',
+                        ? '卸载'
+                        : '安装',
                     width: 52,
                     height: 24,
                     fontSize: 11,
@@ -1301,8 +1309,8 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     onTap: !supported
                         ? () => _showUnsupported(entry)
                         : installed
-                            ? () => unawaited(_uninstall(entry))
-                            : () => unawaited(_install(entry)),
+                        ? () => unawaited(_uninstall(entry))
+                        : () => unawaited(_install(entry)),
                   ),
               ],
             ),
@@ -1331,28 +1339,29 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
-          onTap: () =>
-              setState(() => _expandedInstalled = !_expandedInstalled),
+          onTap: () => setState(() => _expandedInstalled = !_expandedInstalled),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 12, 8),
             child: Row(
               children: [
                 Text(
                   '已安装 ${installedEntries.length}',
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  style: TextStyle(fontSize: 12, color: moyiMutedNow),
                 ),
                 const Spacer(),
                 Icon(
                   _expandedInstalled ? Icons.expand_less : Icons.expand_more,
                   size: 18,
-                  color: Colors.white38,
+                  color: moyiMutedNow,
                 ),
               ],
             ),
           ),
         ),
         if (_expandedInstalled)
-          ...installedEntries.take(30).map(
+          ...installedEntries
+              .take(30)
+              .map(
                 (entry) => Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 12, 6),
                   child: Row(
@@ -1362,25 +1371,21 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                           entry.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.white70,
-                          ),
+                          style: TextStyle(fontSize: 12, color: moyiMutedNow),
                         ),
                       ),
                       Text(
                         'v${_installed[entry.pluginId] ?? entry.version}',
-                        style:
-                            const TextStyle(fontSize: 10, color: Colors.white30),
+                        style: TextStyle(fontSize: 10, color: moyiMutedNow),
                       ),
                       const SizedBox(width: 8),
                       GestureDetector(
                         onTap: _busyId.isEmpty
                             ? () => unawaited(_uninstall(entry))
                             : null,
-                        child: const Text(
+                        child: Text(
                           '卸载',
-                          style: TextStyle(fontSize: 11, color: Colors.white54),
+                          style: TextStyle(fontSize: 11, color: moyiMutedNow),
                         ),
                       ),
                     ],
@@ -1443,7 +1448,7 @@ class _XpConfirmDialog extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
               child: Text(
                 message,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF1B1B18)),
+                style: TextStyle(fontSize: 13, color: XpPalette.ink),
               ),
             ),
             Padding(
@@ -1503,11 +1508,8 @@ class _XpInputDialog extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 autofocus: true,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF1B1B18)),
-                decoration: InputDecoration(
-                  hintText: hint,
-                  isDense: true,
-                ),
+                style: TextStyle(fontSize: 13, color: XpPalette.ink),
+                decoration: InputDecoration(hintText: hint, isDense: true),
               ),
             ),
             Padding(
@@ -1594,18 +1596,18 @@ class MarketBulkInstallResultDialog extends StatelessWidget {
                         for (final line in lines)
                           Text(
                             line,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
-                              color: Color(0xFF1B1B18),
+                              color: XpPalette.ink,
                             ),
                           ),
                         if (allOk) ...[
                           const SizedBox(height: 6),
-                          const Text(
+                          Text(
                             '站点已经在站点列表里了，去影视区看看。',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: Color(0xFF5A564A),
+                              color: XpPalette.inkSecondary,
                             ),
                           ),
                         ],
@@ -1615,9 +1617,9 @@ class MarketBulkInstallResultDialog extends StatelessWidget {
                             '没装上的：${failed.take(6).join('、')}'
                             '${failed.length > 6 ? ' 等' : ''}',
                             key: const Key('mine-market-install-all-failed'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
-                              color: Color(0xFF5A564A),
+                              color: XpPalette.inkSecondary,
                             ),
                           ),
                         ],

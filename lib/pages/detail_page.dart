@@ -614,7 +614,7 @@ class _DetailPageState extends State<DetailPage> {
   Widget _moyiHeroBand(HomePalette palette, Widget child) {
     if (palette.eink) return child;
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -1054,7 +1054,7 @@ class _DetailPageState extends State<DetailPage> {
   List<Widget> _desktopDirectoryTab(HomePalette palette) => [
     Text(
       _directoryTrailing,
-      style: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+      style: TextStyle(color: moyiMutedOnDark, fontSize: 13),
     ),
     const SizedBox(height: 16),
     SizedBox(
@@ -1127,7 +1127,7 @@ class _DetailPageState extends State<DetailPage> {
     padding: const EdgeInsets.symmetric(vertical: 24),
     child: Text(
       '还没有读者评论',
-      style: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+      style: TextStyle(color: moyiMutedOnDark, fontSize: 13),
     ),
   );
 
@@ -1139,7 +1139,7 @@ class _DetailPageState extends State<DetailPage> {
         padding: const EdgeInsets.fromLTRB(homeGutter, 18, homeGutter, 24),
         child: Text(
           '正在加载书籍与目录',
-          style: const TextStyle(color: moyiMutedOnDark, fontSize: 13),
+          style: TextStyle(color: moyiMutedOnDark, fontSize: 13),
         ),
       ),
     ],

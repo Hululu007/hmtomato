@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'app_theme.dart';
 import 'cover_palette.dart';
 import 'poster_cache.dart';
 
@@ -52,6 +53,20 @@ class AudioPageTheme {
     line: Color(0xFFD9C7C6),
     accent: Color(0xFF532C2F),
   );
+
+  /// 九档主题色板版：选了整套主题时听书页全跟色板，不再封面取色。
+  static AudioPageTheme? fromActivePalette() {
+    final pal = activeBackgroundPalette();
+    if (pal == null) return null;
+    return AudioPageTheme(
+      canvas: pal.canvas,
+      card: pal.surface,
+      ink: pal.ink,
+      muted: pal.muted,
+      line: pal.cardBorder.withValues(alpha: 0.55),
+      accent: pal.accent,
+    );
+  }
 
   /// OLED 纯黑外观下画布强制纯黑，与书城页的取舍一致。
   AudioPageTheme withOled(bool oled) {
@@ -271,6 +286,20 @@ class AudioPageThemeScope extends InheritedWidget {
     final scope = context
         .dependOnInheritedWidgetOfExactType<AudioPageThemeScope>();
     return scope?.theme ?? AudioPageTheme.fallback;
+  }
+
+  /// 九档主题色板版：选了整套主题时听书页全跟色板，不再封面取色。
+  static AudioPageTheme? fromActivePalette() {
+    final pal = activeBackgroundPalette();
+    if (pal == null) return null;
+    return AudioPageTheme(
+      canvas: pal.canvas,
+      card: pal.surface,
+      ink: pal.ink,
+      muted: pal.muted,
+      line: pal.cardBorder.withValues(alpha: 0.55),
+      accent: pal.accent,
+    );
   }
 
   /// OLED 纯黑外观下画布强制纯黑，与书城页的取舍一致。

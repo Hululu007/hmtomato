@@ -101,7 +101,7 @@ class SettingsGroupCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
-        side: const BorderSide(color: moyiDarkCardBorder, width: 0.6),
+        side: BorderSide(color: moyiDarkCardBorder, width: 0.6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -190,7 +190,7 @@ class SettingsRow extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subtitle!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         height: 1.4,
                         color: moyiMutedOnDark,
@@ -230,21 +230,14 @@ class SettingsRow extends StatelessWidget {
 
   Widget? _defaultTrailing() {
     final chevron = (showChevron ?? onTap != null)
-        ? const Icon(
-            LucideIcons.chevron_right,
-            size: 18,
-            color: moyiMutedOnDark,
-          )
+        ? Icon(LucideIcons.chevron_right, size: 18, color: moyiMutedOnDark)
         : null;
     if (value == null && chevron == null) return null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (value != null)
-          Text(
-            value!,
-            style: const TextStyle(fontSize: 13, color: moyiMutedOnDark),
-          ),
+          Text(value!, style: TextStyle(fontSize: 13, color: moyiMutedOnDark)),
         if (value != null && chevron != null) const SizedBox(width: 4),
         ?chevron,
       ],

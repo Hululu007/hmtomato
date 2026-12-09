@@ -87,10 +87,7 @@ Future<bool> confirmUninstallPlugin(BuildContext context, String name) async {
         TextButton(
           key: const ValueKey('plugin-uninstall-ok'),
           onPressed: () => Navigator.pop(confirmContext, true),
-          child: Text(
-            '卸载',
-            style: TextStyle(color: XpPalette.destructiveInk),
-          ),
+          child: Text('卸载', style: TextStyle(color: XpPalette.destructiveInk)),
         ),
       ],
     ),
@@ -121,12 +118,12 @@ Future<void> showPluginAddSheet(
         children: [
           ListTile(
             key: const ValueKey('plugin-add-local'),
-            leading: const Icon(Icons.file_open, color: moyiCyan),
+            leading: Icon(Icons.file_open, color: moyiCyan),
             title: const Text(
               '添加本地插件包',
               style: TextStyle(color: Colors.white, fontSize: 15),
             ),
-            subtitle: const Text(
+            subtitle: Text(
               '选择 .idjplugin 文件安装',
               style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
             ),
@@ -134,12 +131,12 @@ Future<void> showPluginAddSheet(
           ),
           ListTile(
             key: const ValueKey('plugin-add-remote'),
-            leading: const Icon(Icons.cloud_download, color: moyiCyan),
+            leading: Icon(Icons.cloud_download, color: moyiCyan),
             title: const Text(
               '添加远程插件源',
               style: TextStyle(color: Colors.white, fontSize: 15),
             ),
-            subtitle: const Text(
+            subtitle: Text(
               '粘贴插件源地址，里面的插件会出现在插件市场里',
               style: TextStyle(color: moyiMutedOnDark, fontSize: 12),
             ),
@@ -439,13 +436,13 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             const Spacer(),
             IconButton(
               key: const ValueKey('plugin-market-refresh'),
-              icon: const Icon(Icons.refresh, color: moyiMutedOnDark, size: 20),
+              icon: Icon(Icons.refresh, color: moyiMutedOnDark, size: 20),
               onPressed: _loading ? null : _load,
             ),
           ],
         ),
         if (_loading && _subscriptions == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text(
               '正在加载插件市场…',
@@ -483,7 +480,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             padding: const EdgeInsets.only(top: 10, bottom: 4),
             child: Text(
               subscription.displayName,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: moyiCyan,
@@ -496,7 +493,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     '这个插件源暂时拉不到，检查网络后重试',
                     style: TextStyle(fontSize: 13, color: moyiMutedOnDark),
@@ -517,9 +514,9 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
             contentPadding: EdgeInsets.zero,
             title: Text(
               cms.name,
-              style: const TextStyle(fontSize: 14, color: moyiBodyOnDark),
+              style: TextStyle(fontSize: 14, color: moyiBodyOnDark),
             ),
-            trailing: const Text(
+            trailing: Text(
               '采集站 · 暂不支持',
               style: TextStyle(fontSize: 12, color: moyiMutedOnDark),
             ),
@@ -617,7 +614,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
       action = _cardActionButton(plugin, '重装');
     } else {
       status = 'v${installed.entry.version}';
-      action = const SizedBox(
+      action = SizedBox(
         height: 30,
         child: Center(
           child: Text(
@@ -673,10 +670,7 @@ class _PluginMarketSectionState extends State<PluginMarketSection> {
                     status,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: moyiMutedOnDark,
-                    ),
+                    style: TextStyle(fontSize: 11, color: moyiMutedOnDark),
                   ),
                   const Spacer(),
                   action,

@@ -450,7 +450,7 @@ class _GamePageState extends State<GamePage> {
                     ),
                     child: Text(
                       _killToast!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: moyiGold,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -1086,7 +1086,7 @@ class _ShopSheet extends StatelessWidget {
               showClose: true,
               trailing: Text(
                 '元宝 ${game.yuanbao}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: moyiGold,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -1137,7 +1137,7 @@ class _InventorySheet extends StatelessWidget {
               showClose: true,
               trailing: Text(
                 '元宝 ${game.yuanbao}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: moyiGold,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -1485,7 +1485,7 @@ class _TowerSheet extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8, bottom: 4),
                 child: Text(
                   entry.key,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: moyiGold,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
@@ -1610,7 +1610,7 @@ class _ProfileSheet extends StatelessWidget {
             Center(
               child: Text(
                 '${realm.displayName} · ${realm.levelLabel} · ${snapshot.profession}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: moyiGold,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -1955,7 +1955,7 @@ class _FilmSheet extends StatelessWidget {
               showClose: true,
               trailing: Text(
                 '元宝 ${game.yuanbao}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: moyiGold,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
