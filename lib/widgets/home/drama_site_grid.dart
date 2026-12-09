@@ -271,9 +271,14 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
     return text;
   }
 
+  /// 加载代次：切分类/切站后旧请求晚回来不许覆盖新分类列表
+  /// （海阔规则取数慢时旧分类结果回填，看着像每分类都一样）。
+  int _loadGen = 0;
+
   Future<void> _loadFirst({bool keepItems = false}) async {
+    final gen = ++_loadGen;
     await MidnightGate.ensureLoaded();
-    if (!mounted) return;
+    if (!mounted || gen != _loadGen) return;
     final siteName =
         SourceRegistry.instance.customById(widget.siteId)?.name ??
         dramaSiteById(widget.siteId).name;
@@ -288,7 +293,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
     }
     final client =
         widget.client ?? await SourceRegistry.instance.clientFor(widget.siteId);
-    if (!mounted) return;
+    if (!mounted || gen != _loadGen) return;
     _client = client;
     if (client == null) {
       setState(() {
@@ -313,7 +318,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
     });
     try {
       final page = await _catalog(client, widget.categoryId, 1);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _items = page.items;
         _seenIds
@@ -326,7 +331,7 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
       _autoSave(page.items);
       if (page.hasMore) _prefetchNext(2);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _loading = false;
         _error = _friendlyLoadError(e);
@@ -357,9 +362,13 @@ class _DramaSiteGridState extends State<DramaSiteGrid> {
       _loadingMore = true;
       _loadMoreFailed = false;
     });
+    final gen = _loadGen;
+    final categoryId = widget.categoryId;
     try {
-      final page = await _catalog(client, widget.categoryId, _page + 1);
-      if (!mounted) return;
+      final page = await _catalog(client, categoryId, _page + 1);
+      if (!mounted || gen != _loadGen || categoryId != widget.categoryId) {
+        return;
+      }
       final fresh = _dedupe(page.items);
       setState(() {
         _items = [..._items, ...fresh];

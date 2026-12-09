@@ -302,6 +302,13 @@ function __hkSubstituteFetchUrl(url) {
   out = out.replace(/fyAll/g, String(ctx.cls || ''));
   out = out.replace(/%%/g, '**');
   if (out.indexOf('**') >= 0) out = out.split('**').join(String(ctx.keyword || ''));
+  // ##分类##页 是壳内分段标记，永远不许发给服务器：声明链
+  // fetch(MY_URL) 或规则 fetch(带分段尾巴的地址) 时剥掉尾巴，
+  // 否则站方对 ## 地址一律回首页，每个分类列表都一样。
+  if (/^https?:\/\//i.test(out)) {
+    var segAt = out.indexOf('##');
+    if (segAt > 0) out = out.substring(0, segAt);
+  }
   return out;
 }
 // 请求体归一（2026-12-06 修「每一集播出来都是同一个内容」）：

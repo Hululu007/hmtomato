@@ -434,9 +434,16 @@ String haikuoSubstituteTemplate(
 }) {
   var out = template;
   if (RegExp(
-    r'^(hiker|js|data|file|blob):',
+    r'^(js|data|file|blob):',
     caseSensitive: false,
   ).hasMatch(out)) {
+    return out;
+  }
+  // hiker://empty##fyclass##fypage 分段模板也要代入占位（代入后
+  // 仍是 ##分类##页 分段形态，脚本按位自取不变）；其余 hiker://
+  // 地址（page/子页）不是模板，原样返回。
+  if (out.toLowerCase().startsWith('hiker://') &&
+      !out.toLowerCase().startsWith('hiker://empty##')) {
     return out;
   }
   final fp = RegExp(r'\[firstPage=([^\]]*)\]').firstMatch(out);
@@ -492,7 +499,16 @@ String haikuoCatalogUrl(
   String sort = '',
 }) {
   final base = rule.url;
-  if (_segmentHasEmbeddedPlaceholder(base)) {
+  // 模板型地址（官方最常见形态）：url 本体带 fyclass/fypage 等
+  // 占位——无论嵌在路径里（https://站/list/fyclass/fypage.html）
+  // 还是 ## 分段里——整条代入就是 MY_URL，绝不再挂 ##分类##页
+  // 尾巴。以前只认 ## 段内嵌占位，路径模板被挂上尾巴后声明链
+  // fetch(MY_URL) 把 ##尾巴 一起发给服务器，站方对这种地址一律
+  // 回首页/同一页，于是每个分类列表都一样（官方 App 正常）。
+  final hasPlaceholder = RegExp(
+    r'(fyclass|fypage|fyarea|fyyear|fysort|fyAll|\[firstPage=)',
+  ).hasMatch(base);
+  if (hasPlaceholder || _segmentHasEmbeddedPlaceholder(base)) {
     return haikuoSubstituteTemplate(
       base,
       cls: cls,
