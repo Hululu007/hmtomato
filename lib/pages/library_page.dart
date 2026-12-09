@@ -24,6 +24,7 @@ import '../services/chapter_cache_store.dart';
 import '../services/connectivity_status.dart';
 import '../services/imported_book_store.dart';
 import '../services/library_store.dart';
+import '../services/history_shelf_sync.dart';
 import '../services/media_history_store.dart';
 import '../services/nonvideo_play.dart';
 import '../services/reader_history.dart';
@@ -61,7 +62,7 @@ const _bookshelfLayoutPreference = 'bookshelf_layout';
 /// 按 kind 分流；音乐与听书同是音频 kind，靠条目来源站的内容分型
 /// （ContentType.music）再分一刀。视频类（短剧 / 漫剧）不进书架，追剧仍走
 /// 短剧页收藏频道（同一批 [ShelfStore] 数据）；浏览历史不在书架页设 tab。
-const _tabTitles = ['小说', '漫画', '听书', '音乐', '影视'];
+const _tabTitles = ['小说', '漫画', '听书', '音乐', '短剧', '影视'];
 
 /// 音乐条目判据：音频 kind 里，来源站登记的内容分型是音乐的。
 /// 站内条目的 source 形如 `engine:<条目id>`，拿 id 回登记表查分型；
@@ -80,7 +81,8 @@ enum _MenuAction {
   switchGrid('切换为宫格', BookshelfLayout.grid, LucideIcons.layout_grid),
   switchDouble('切换为双列', BookshelfLayout.doubleColumn, LucideIcons.columns_2),
   switchList('切换为列表', BookshelfLayout.list, LucideIcons.list),
-  cachedBooks('离线缓存', null, LucideIcons.download);
+  cachedBooks('离线缓存', null, LucideIcons.download),
+  clearSection('清空本分区', null, LucideIcons.trash);
 
   const _MenuAction(this.label, this.layout, this.icon);
 
@@ -164,7 +166,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   List<_ShelfEntry> _audios = const [];
   List<_ShelfEntry> _musics = const [];
 
-  /// 影视类（演员库追剧 / 影视区追剧）：kind 为 film 或 video。
+  /// 短剧类：kind 为 video/manju（历史自动入架 + 追剧收藏）。
+  List<_ShelfEntry> _dramas = const [];
+
+  /// 影视类（演员库追剧 / 影视区追剧）：kind 为 film。
   List<_ShelfEntry> _films = const [];
 
   /// 影视 tab 的来源分流：'' 表示全部，其余是 [shelfFilmSourceOf] 的分组名。
@@ -279,6 +284,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
 
   void _load() {
     if (!mounted) return;
+    // 历史自动入架：旧历史迁移 + 新观看/阅读同步（签名去重，不重复写）。
+    unawaited(HistoryShelfSync.sync());
     final history = LibraryStore.instance.historySnapshot();
     setState(() {
       final records = ShelfStore.instance.records();
@@ -306,6 +313,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
         bySection[ShelfSection.music] ?? const [],
         history,
       );
+      _dramas = _shelfEntries(
+        bySection[ShelfSection.drama] ?? const [],
+        history,
+      );
       _films = _shelfEntries(
         bySection[ShelfSection.film] ?? const [],
         history,
@@ -325,7 +336,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
           1 => _comics,
           2 => _audios,
           3 => _musics,
-          4 => _films,
+          4 => _dramas,
+          5 => _films,
           _ => _novels,
         })
           entry.selectionKey,
@@ -460,7 +472,7 @@ class _LibraryPageState extends State<LibraryPage>
                 ),
                 if (!_editing) _toolbar(palette),
                 if (!_editing && _openingTitle != null) _openingIndicator(),
-                if (!_editing && _tab == 4 && _filmSources.length > 1)
+                if (!_editing && _tab == 5 && _filmSources.length > 1)
                   _filmSourceBar(palette),
                 Expanded(
                   child: TabSwipeArea(

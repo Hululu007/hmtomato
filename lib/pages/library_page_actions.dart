@@ -58,10 +58,24 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       _importLocalBook();
       return;
     }
+    if (action == _MenuAction.clearSection) {
+      unawaited(_clearSection());
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const CachedBooksPage()),
     );
+  }
+
+  /// 清空当前分区全部条目（自动条目记墓碑不被历史同步复活）。
+  Future<void> _clearSection() async {
+    final entries = _visibleEntries;
+    if (entries.isEmpty) return;
+    await ShelfStore.instance.removeKeys([
+      for (final e in entries) ShelfStore.keyOf(e.item),
+    ]);
+    if (mounted) _load();
   }
 
   Future<void> _importLocalBook() async {
@@ -215,6 +229,16 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       );
       return;
     }
+    if (section == ShelfSection.drama) {
+      // 短剧历史/追剧：进详情页内播，记忆播放续集数+位置。
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => DetailPage(item: item, readerStore: widget.readerStore),
+        ),
+      );
+      return;
+    }
     if (section == ShelfSection.film) {
       // 旧版本存的影视收藏：id 是站点自带地址（hiker://… / 播放页链接）
       // 或一条认不出来源的片子。以前这里直接往下走，就掉进书籍详情页，
@@ -343,7 +367,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     1 => _sortShelf(_comics),
     2 => _sortShelf(_audios),
     3 => _sortShelf(_musics),
-    4 => _sortShelf([
+    4 => _sortShelf(_dramas),
+    5 => _sortShelf([
       for (final entry in _films)
         if (_filmSource.isEmpty || shelfFilmSourceOf(entry.item) == _filmSource)
           entry,
@@ -408,7 +433,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       1 => _comics,
       2 => _audios,
       3 => _musics,
-      4 => _films,
+      4 => _dramas,
+      5 => _films,
       _ => _novels,
     };
     final selected = [
@@ -446,6 +472,8 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         case 3:
           _musics = kept;
         case 4:
+          _dramas = kept;
+        case 5:
           _films = kept;
         default:
           _novels = kept;

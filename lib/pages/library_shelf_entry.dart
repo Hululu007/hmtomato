@@ -4,7 +4,7 @@ part of 'library_page.dart';
 /// 什么身份被收藏进来的——旧版本存下来的条目经常只留下半截字段
 /// （`source` 丢了、`kind` 记成 book），照 kind 分就会出现「视频躺在小说
 /// 里，点开去请求书城接口，报该说不存在」。
-enum ShelfSection { novel, comic, audio, music, film }
+enum ShelfSection { novel, comic, audio, music, drama, film }
 
 /// 站内条目（`engine:<站>:<书>`）里的站 id；不是站内条目返回 null。
 String? _shelfEngineSiteId(MediaItem item) {
@@ -45,9 +45,8 @@ ShelfSection shelfSectionOf(MediaItem item) {
   final kind = item.kind.trim();
   final id = item.id.trim();
   if (isActressShelfItem(item)) return ShelfSection.film;
-  if (kind == 'film' || kind == 'video' || kind == 'manju') {
-    return ShelfSection.film;
-  }
+  if (kind == 'film') return ShelfSection.film;
+  if (kind == 'video' || kind == 'manju') return ShelfSection.drama;
   final siteId = _shelfEngineSiteId(item);
   if (siteId != null) {
     switch (SourceRegistry.instance.customById(siteId)?.contentType) {
@@ -263,5 +262,5 @@ PlayUrlKind? shelfOpenKindOf(ShelfSection section) => switch (section) {
   ShelfSection.novel => PlayUrlKind.novel,
   ShelfSection.comic => PlayUrlKind.pics,
   ShelfSection.audio || ShelfSection.music => PlayUrlKind.audio,
-  ShelfSection.film => null,
+  ShelfSection.drama || ShelfSection.film => null,
 };
