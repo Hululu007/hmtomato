@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/media_item.dart';
+import '../services/content_filter.dart';
 import '../services/drama_site_content.dart';
 import '../services/drama_site_play.dart';
 import '../services/drama_sites.dart';
@@ -124,6 +125,8 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
   @override
   void initState() {
     super.initState();
+    ContentFilterPreferences.instance.config.addListener(_onFilterChanged);
+    unawaited(ContentFilterPreferences.instance.load());
     final cached = _browseCache[_cacheKey];
     if (cached != null && cached.sections.isNotEmpty) {
       // 缓存先行：先把看过的内容摆出来、不转圈，已取范围在后台
@@ -135,6 +138,16 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
     } else {
       _loadBatch();
     }
+  }
+
+  void _onFilterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    ContentFilterPreferences.instance.config.removeListener(_onFilterChanged);
+    super.dispose();
   }
 
   void _writeCache() {
@@ -340,7 +353,14 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
                     },
                     child: CustomScrollView(
                       slivers: [
-                        for (final section in _sections) ...[
+                        for (final section in _sections)
+                          if (ContentFilter.visibleSiteItems(
+                            ContentFilterPreferences.instance.config.value,
+                            section.items,
+                            watchedIds:
+                                ContentFilterPreferences.instance.watchedIds,
+                          ) case final visibleItems
+                              when visibleItems.isNotEmpty) ...[
                           SliverToBoxAdapter(
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(
@@ -378,7 +398,7 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
                                 context,
                                 index,
                               ) {
-                                final item = section.items[index];
+                                final item = visibleItems[index];
                                 return HomeMediaCard(
                                   item: MediaItem(
                                     id: item.id,
@@ -401,7 +421,7 @@ class _UnifiedBrowseContentPageState extends State<UnifiedBrowseContentPage> {
                                     item,
                                   ),
                                 );
-                              }, childCount: section.items.length),
+                              }, childCount: visibleItems.length),
                             ),
                           ),
                         ],
