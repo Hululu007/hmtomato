@@ -110,7 +110,8 @@ void main() {
       expect(fake.playing, isTrue);
       expect(fake.volume, 0);
       expect(PreviewPlayerBudget.instance.heroActive.value, 1);
-      expect(PreviewPlayerBudget.instance.filmStripCap, 2);
+      // hero 占 1 + 封面预留 2，胶片带上限收紧到 1。
+      expect(PreviewPlayerBudget.instance.filmStripCap, 1);
       await tester.pump(kHeroPreviewPlay);
       await tester.pump(const Duration(milliseconds: 600));
       expect(fake.disposed, isTrue);
