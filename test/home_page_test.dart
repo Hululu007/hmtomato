@@ -14,7 +14,6 @@ import 'package:fqapp/widgets/home/home_feed_states.dart';
 import 'package:fqapp/widgets/home/home_hero.dart';
 import 'package:fqapp/widgets/home/home_shelf.dart';
 import 'package:fqapp/widgets/home/home_skeleton.dart';
-import 'package:fqapp/widgets/series_detail/moyi_detail_theme.dart';
 
 void main() {
   // 推荐流现会读登记表与午夜门禁（偏好存储）：测试环境须先给空 mock，
