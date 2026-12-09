@@ -153,5 +153,36 @@ void main() {
       expect(resolveCalls, 0);
       expect(find.text('甲'), findsWidgets);
     });
+
+    testWidgets('整条高度=常量，指示点不溢出压下方分类行', (tester) async {
+      FilmStripPreviewPreferences.instance.resetForTest();
+      await FilmStripPreviewPreferences.instance.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                FilmStripPreview(
+                  items: const [
+                    FilmStripItem(id: 'a', title: '甲', cover: ''),
+                    FilmStripItem(id: 'b', title: '乙', cover: ''),
+                    FilmStripItem(id: 'c', title: '丙', cover: ''),
+                  ],
+                  resolve: (_) async => null,
+                  onTap: (_) {},
+                ),
+                const Text('分类胶囊行'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final strip = tester.getRect(find.byType(FilmStripPreview));
+      expect(strip.height, kFilmStripPreviewHeight);
+      final capsule = tester.getRect(find.text('分类胶囊行'));
+      expect(capsule.top, greaterThanOrEqualTo(strip.bottom));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
