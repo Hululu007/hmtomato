@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
 import '../services/film_strip_preview_preferences.dart';
 import '../services/native_player.dart';
@@ -25,35 +26,44 @@ const Duration kCoverPreviewFailCooldown = Duration(minutes: 5);
 List<String> coverPreviewPickedIds({
   required Map<String, ({double ratio, Duration dwell})> candidates,
   required int cap,
+}) => coverPreviewPicked(candidates: candidates, cap: cap);
+
+/// 同上，键可为任意标识（协调器按卡实例记账，见下）。
+List<T> coverPreviewPicked<T>({
+  required Map<T, ({double ratio, Duration dwell})> candidates,
+  required int cap,
 }) {
   if (cap <= 0) return const [];
-  final eligible = [
-    for (final entry in candidates.entries)
-      if (entry.value.ratio >= kCoverPreviewMinRatio &&
-          entry.value.dwell >= kCoverPreviewDwell)
-        entry,
-  ]..sort((a, b) {
-      final byRatio = b.value.ratio.compareTo(a.value.ratio);
-      return byRatio != 0
-          ? byRatio
-          : b.value.dwell.compareTo(a.value.dwell);
-    });
+  final eligible =
+      [
+        for (final entry in candidates.entries)
+          if (entry.value.ratio >= kCoverPreviewMinRatio &&
+              entry.value.dwell >= kCoverPreviewDwell)
+            entry,
+      ]..sort((a, b) {
+        final byRatio = b.value.ratio.compareTo(a.value.ratio);
+        return byRatio != 0 ? byRatio : b.value.dwell.compareTo(a.value.dwell);
+      });
   return [for (final entry in eligible.take(cap)) entry.key];
 }
 
 /// 全局封面预览协调：所有视频列表卡片共用一个名额池，
 /// 同屏并发与 hero/胶片带合并计 ≤[PreviewPlayerBudget.maxTotal]，
-/// hero 与胶片带优先，封面预览用剩下的名额。
+/// 预算给封面预留名额（见 PreviewPlayerBudget），胶片带
+/// pinned 常驻也不许把网格封面挤到 0。
 class CoverPreviewCoordinator {
   CoverPreviewCoordinator._();
   static final CoverPreviewCoordinator instance = CoverPreviewCoordinator._();
 
-  final _entries = <String, _CoverPreviewEntry>{};
+  // 按卡实例记账，不按 previewId：同站同作品可同时出现在
+  // 首页影视区与站点网格（IndexedStack 双挂载），旧实现同 id
+  // 互相覆盖、只剩一张被协调。previewId 只管失败冷却。
+  final _entries = <_CoverPreviewEntry, String>{};
   final _failedAt = <String, DateTime>{};
   Timer? _pollTimer;
 
   void _register(String id, _CoverPreviewEntry entry) {
-    _entries[id] = entry;
+    _entries[entry] = id;
     _pollTimer ??= Timer.periodic(
       const Duration(milliseconds: 250),
       (_) => _sync(),
@@ -62,7 +72,7 @@ class CoverPreviewCoordinator {
   }
 
   void _unregister(String id, _CoverPreviewEntry entry) {
-    if (_entries[id] == entry) _entries.remove(id);
+    _entries.remove(entry);
     if (_entries.isEmpty) {
       _pollTimer?.cancel();
       _pollTimer = null;
@@ -81,23 +91,21 @@ class CoverPreviewCoordinator {
   void _sync() {
     if (_entries.isEmpty) return;
     final now = DateTime.now();
-    final candidates = <String, ({double ratio, Duration dwell})>{};
+    final candidates = <_CoverPreviewEntry, ({double ratio, Duration dwell})>{};
     for (final entry in _entries.entries) {
-      final ratio = entry.value.visibleRatio();
-      entry.value.noteRatio(ratio, now);
-      candidates[entry.key] = (
-        ratio: ratio,
-        dwell: entry.value.dwell(now),
-      );
+      final ratio = entry.key.visibleRatio();
+      entry.key.noteRatio(ratio, now);
+      // 冷却中的卡不进候选：旧实现先挑后滤，取流失败的头几张
+      // 占着名额冷却 5 分钟，后面的卡永远轮不到，整屏静止。
+      if (_inCooldown(entry.value)) continue;
+      candidates[entry.key] = (ratio: ratio, dwell: entry.key.dwell(now));
     }
-    final picked = coverPreviewPickedIds(
+    final picked = coverPreviewPicked(
       candidates: candidates,
       cap: PreviewPlayerBudget.instance.coverCap,
     ).toSet();
-    for (final entry in _entries.entries) {
-      final want =
-          picked.contains(entry.key) && !_inCooldown(entry.key);
-      entry.value.setWanted(want);
+    for (final entry in _entries.keys) {
+      entry.setWanted(picked.contains(entry));
     }
   }
 
@@ -145,6 +153,14 @@ class _CoverPreviewLayerState extends State<CoverPreviewLayer>
   bool _appActive = true;
   int _generation = 0;
   DateTime? _visibleSince;
+  bool _disposed = false;
+
+  /// didChangeDependencies 里缓存：协调器同步可能发生在别的卡
+  /// dispose 途中，此时对卸载中元素查祖先（TickerMode/MediaQuery）
+  /// 会抛 deactivated ancestor 断言，visibleRatio 不许现查。
+  bool _tickerEnabled = true;
+  bool _active = true;
+  Size _viewportSize = Size.zero;
 
   bool get _enabled =>
       FilmStripPreviewPreferences.instance.loaded &&
@@ -187,13 +203,33 @@ class _CoverPreviewLayerState extends State<CoverPreviewLayer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!TickerMode.valuesOf(context).enabled) {
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _viewportSize = MediaQuery.sizeOf(context);
+    if (!_tickerEnabled) {
       _stop();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) CoverPreviewCoordinator.instance._sync();
       });
     }
+  }
+
+  @override
+  void deactivate() {
+    // 元素转 inactive 后 findRenderObject/查祖先都抛断言，
+    // 协调器同步（别的卡 dispose 触发）必须跳过本卡。
+    _active = false;
+    _stop();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) CoverPreviewCoordinator.instance._sync();
+    });
   }
 
   void _onSwitch() {
@@ -205,17 +241,20 @@ class _CoverPreviewLayerState extends State<CoverPreviewLayer>
 
   @override
   double visibleRatio() {
-    if (!mounted || !_enabled || !_appActive) return 0;
-    if (!TickerMode.valuesOf(context).enabled) return 0;
+    if (!mounted || _disposed || !_active || !_enabled || !_appActive) {
+      return 0;
+    }
+    if (!_tickerEnabled) return 0;
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize || box.size.isEmpty) return 0;
+    if (box == null || !box.attached || !box.hasSize || box.size.isEmpty) {
+      return 0;
+    }
     final topLeft = box.localToGlobal(Offset.zero);
     final rect = topLeft & box.size;
-    final viewport = Offset.zero & MediaQuery.sizeOf(context);
+    final viewport = Offset.zero & _viewportSize;
     final visible = rect.intersect(viewport);
     if (visible.isEmpty) return 0;
-    return (visible.width * visible.height) /
-        (rect.width * rect.height);
+    return (visible.width * visible.height) / (rect.width * rect.height);
   }
 
   @override
@@ -280,11 +319,25 @@ class _CoverPreviewLayerState extends State<CoverPreviewLayer>
     final player = _player;
     _player = null;
     if (player != null) unawaited(player.dispose().catchError((_) {}));
-    if (mounted) setState(() {});
+    // 无播放器不用重建；deactivate 可能发生在 build 阶段，
+    // 直接 setState 抛 markNeedsBuild during build，延到帧后。
+    if (player != null && mounted && !_disposed && _active) {
+      if (WidgetsBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_disposed) setState(() {});
+        });
+      } else {
+        setState(() {});
+      }
+    }
   }
 
   @override
   void dispose() {
+    // 先置位：_unregister 触发协调器同步时本卡已在卸载，
+    // visibleRatio/setState 不许再碰祖先与元素树。
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     FilmStripPreviewPreferences.instance.enabled.removeListener(_onSwitch);
     PreviewPlayerBudget.instance.heroActive.removeListener(_onBudget);

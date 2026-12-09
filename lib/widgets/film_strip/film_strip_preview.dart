@@ -226,10 +226,10 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
     }
   }
 
-  /// hero 占名额时胶片带上限相应减少（合并计 ≤3，hero 优先），
-  /// 超出的预览立即释放。
+  /// hero 占名额时胶片带上限相应减少（合并计有上限，且给
+  /// 列表封面预留名额），超出的预览立即释放。
   void _onBudget() {
-    final cap = PreviewPlayerBudget.instance.filmStripCap;
+    final cap = PreviewPlayerBudget.instance.filmStripCapFor(this);
     while (_players.length > cap) {
       _release(_players.keys.last);
     }
@@ -274,7 +274,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
       viewportWidth: viewport,
       cardExtent: _extent,
       itemCount: widget.items.length,
-      maxConcurrent: PreviewPlayerBudget.instance.filmStripCap,
+      maxConcurrent: PreviewPlayerBudget.instance.filmStripCapFor(this),
     ).toSet();
     for (final index in _players.keys.toList()) {
       if (!want.contains(index)) _release(index);
@@ -289,7 +289,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
         continue;
       }
       if (_players.length + _resolving.length >=
-          PreviewPlayerBudget.instance.filmStripCap) {
+          PreviewPlayerBudget.instance.filmStripCapFor(this)) {
         break;
       }
       unawaited(_startPreview(index));
@@ -299,6 +299,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
   Future<void> _startPreview(int index) async {
     final generation = _generation;
     _resolving.add(index);
+    _reportActive();
     try {
       final source = await widget
           .resolve(widget.items[index])
@@ -319,20 +320,30 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
       _loopTimers[index] = Timer.periodic(kFilmStripPreviewLoop, (_) {
         unawaited(player.seek(Duration.zero).catchError((_) {}));
       });
-      PreviewPlayerBudget.instance.setFilmStripActive(_players.length);
+      _reportActive();
       if (mounted) setState(() {});
     } catch (_) {
       _failed.add(index);
       _release(index);
     } finally {
       _resolving.remove(index);
+      _reportActive();
     }
+  }
+
+  /// 按实例上报在播+取流中数量，预算聚合多条带总数；
+  /// 取流中也计数，防多带同时取流超上限挤掉封面预留。
+  void _reportActive() {
+    PreviewPlayerBudget.instance.setFilmStripActiveFor(
+      this,
+      _players.length + _resolving.length,
+    );
   }
 
   void _release(int index) {
     _loopTimers.remove(index)?.cancel();
     final player = _players.remove(index);
-    PreviewPlayerBudget.instance.setFilmStripActive(_players.length);
+    _reportActive();
     if (player != null) unawaited(player.dispose().catchError((_) {}));
     if (mounted) setState(() {});
   }
@@ -352,6 +363,7 @@ class _FilmStripPreviewState extends State<FilmStripPreview>
     _ticker?.dispose();
     _resumeTimer?.cancel();
     _stopAll();
+    PreviewPlayerBudget.instance.setFilmStripActiveFor(this, 0);
     _scroll.dispose();
     super.dispose();
   }
