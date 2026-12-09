@@ -47,6 +47,7 @@ import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
 import 'services/bottom_nav_prefs.dart';
 import 'services/app_skin.dart';
+import 'services/page_purify.dart';
 import 'services/app_theme.dart';
 import 'services/audio_download_store.dart';
 import 'services/audio_floating_routes.dart';
@@ -461,6 +462,8 @@ Future<void> _initializeLocalData() async {
     // 短剧分区上次停在哪个频道（官方 SP `last_tab_type`）：同样只读一次，
     // 页面在 initState 同步取用，首帧不会先闪「推荐」。
     DramaChannelPreferences.load(sp);
+    // 页面净化总开关（12.79 批5）：读不到退化为默认开，不拖住启动。
+    PagePurifyPreferences.applyStored(sp.getBool(pagePurifyEnabledKey));
   }
 }
 

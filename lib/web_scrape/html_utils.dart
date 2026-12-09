@@ -12,6 +12,8 @@ library;
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
+import '../services/page_purify.dart';
+
 class HtmlUtils {
   HtmlUtils._();
 
@@ -69,7 +71,9 @@ class HtmlUtils {
 
   /// Strips noise nodes (`script`/`style`/`ins`/`iframe`/`noscript`/`head`/
   /// `link`/`meta`/`svg`) and comments from [html], returning the cleaned
-  /// inner HTML.
+  /// inner HTML. Then applies the page-purify heuristic (12.79 批5):
+  /// ad / noise nodes are removed in Dart on the parsed DOM — no script
+  /// is injected into the page. Gated by the purify master switch.
   static String clean(String html) {
     final doc = parse(html);
     doc
@@ -78,6 +82,9 @@ class HtmlUtils {
         )
         .forEach((e) => e.remove());
     _removeComments(doc);
+    if (PagePurifyPreferences.enabled.value) {
+      PagePurify.purifyDocument(doc);
+    }
     final body = doc.body;
     return body?.innerHtml ?? doc.documentElement?.innerHtml ?? '';
   }
