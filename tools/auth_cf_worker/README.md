@@ -1,7 +1,7 @@
 # 鉴权 CF 线路
 
 App 拉取顺序：TG 主源 → GitHub 镜像 `auth/feed.txt` → CF 线路
-`https://hmhmauth.ystv.top/feed.txt` → 24h 缓存。CF 只救前两源都拉不到的
+`https://hmauth.ystv.top/feed.txt` → 24h 缓存。CF 只救前两源都拉不到的
 用户；拉闸以主源为准，解析/验签与其它源完全一致。
 
 ## 形态
@@ -22,4 +22,4 @@ CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... ./deploy.sh
 ```
 
 未部署前 App 拉 CF 线路会失败并走缓存，行为不比现在差；部署后
-`curl https://hmhmauth.ystv.top/feed.txt` 应返回鉴权帖原文。
+`curl https://hmauth.ystv.top/feed.txt` 应返回鉴权帖原文。
