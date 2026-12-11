@@ -11,9 +11,12 @@ import 'package:path_provider/path_provider.dart';
 /// 参数，Config 也没有超时项；这里不改库，只用库公开的 Config.fileService
 /// 扩展点包一层：get() 30 秒内没回响应头就抛 TimeoutException，缓存库按
 /// 失败处理（不进缓存），StoryCover 收到失败后按退避重试。
-/// 注意：这只卡“拿到响应头”的时间，正文流中途卡住不在此限，仍靠系统 TCP 超时。
+/// 正文流中途卡住另有 [chunkTimeout]：响应头拿到后 30 秒内没有下一个数据块
+/// 同样抛 TimeoutException（上游 5461cbda 的 PosterCacheFileService 正文
+/// stall 超时；只补这一段，不照搬上游整套 FileService）。
 class TimeoutFileService extends HttpFileService {
   static const requestTimeout = Duration(seconds: 30);
+  static const chunkTimeout = Duration(seconds: 30);
 
   TimeoutFileService({super.httpClient});
 
@@ -21,7 +24,48 @@ class TimeoutFileService extends HttpFileService {
   Future<FileServiceResponse> get(
     String url, {
     Map<String, String>? headers,
-  }) => super.get(url, headers: headers).timeout(requestTimeout);
+  }) async {
+    final response = await super
+        .get(url, headers: headers)
+        .timeout(requestTimeout);
+    return _ChunkTimedResponse(response);
+  }
+}
+
+/// 只给 [FileServiceResponse.content] 加块间超时，其余字段原样透传。
+class _ChunkTimedResponse implements FileServiceResponse {
+  _ChunkTimedResponse(this._inner);
+
+  final FileServiceResponse _inner;
+
+  @override
+  Stream<List<int>> get content => _inner.content.timeout(
+    TimeoutFileService.chunkTimeout,
+    onTimeout: (sink) {
+      sink.addError(
+        TimeoutException(
+          'Image response body stalled',
+          TimeoutFileService.chunkTimeout,
+        ),
+      );
+      sink.close();
+    },
+  );
+
+  @override
+  int? get contentLength => _inner.contentLength;
+
+  @override
+  int get statusCode => _inner.statusCode;
+
+  @override
+  DateTime get validTill => _inner.validTill;
+
+  @override
+  String? get eTag => _inner.eTag;
+
+  @override
+  String get fileExtension => _inner.fileExtension;
 }
 
 /// The app's single image cache.
