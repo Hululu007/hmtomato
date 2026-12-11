@@ -65,13 +65,14 @@ env:
   # this, so a package signed with the wrong key -- or not signed at all --
   # fails here instead of being published. The matching keystore is stored
   # as a repository secret.
-  # 2026-12-04: pinned back to the certificate the repository secret actually
-  # holds (0e8a2779…415b, the key every published build since 2026.12.16 uses).
-  # The previous value (4bf8dfa5…) belonged to a keystore that was never
-  # uploaded as KEYSTORE_BASE64, so this step aborted with
-  # "The signing secret does not contain the expected release certificate"
-  # and the APK job died before compiling anything.
-  RELEASE_SIGNER_SHA256: '0e8a277963a0f4955b630c0949dff0bb84c15c9cb55b265331b9eae1e631415b'
+  # 2026-12-11 (12.87): rebased on the 12.79 code base, single-signed
+  # with a NEW release key (wanyuan-release-1285, 12585324…ba8125).
+  # The four RELEASE_* secrets below must hold the NEW keystore (same
+  # secret names, contents swapped); the 12.79 key (0e8a2779…415b) is
+  # retired and no rotation lineage applies. If the secrets still hold
+  # the old keystore this step aborts with "The signing secret does not
+  # contain the expected release certificate".
+  RELEASE_SIGNER_SHA256: '125853244920f7ae668c78858530c306cfc1e5e75dde9a69be60033da9ba8125'
   FQAPP_USE_MAVEN_MIRRORS: 'false'
   # workers.max / CMAKE_BUILD_PARALLEL_LEVEL stay at 2. Raising them to 4 was
   # measured and made things WORSE on the 4-vCPU / 16 GB runner: the release APK

@@ -10,6 +10,8 @@ import 'package:fqapp/cloud_drive/cloud_drive_client.dart';
 import 'package:fqapp/cloud_drive/cloud_drive_types.dart';
 import 'package:fqapp/cloud_drive/cloud_drive_models.dart';
 import 'package:fqapp/cloud_drive/cloud_multimedia_body.dart';
+import 'package:fqapp/cloud_drive/pan_scrape_auto_queue.dart';
+import 'package:fqapp/cloud_drive/pan_scrape_settings.dart';
 import 'package:fqapp/services/drama_site_content.dart';
 import 'package:fqapp/services/source_registry.dart';
 import 'package:fqapp/widgets/home/home_media_card.dart';
@@ -152,6 +154,11 @@ void main() {
   });
 
   group('网盘多媒体主体', () {
+    // 后台队列的 30 秒周期定时器在用例收尾时停掉，否则
+    // flutter_test 以 pending timer 判失败（79 底版本就有的
+    // 既有失败；resetForTest 由重启丢失批补上）。
+    tearDown(PanScrapeAutoBootstrap.resetForTest);
+
     Widget scene(CloudMultimediaBody body) {
       return MaterialApp(home: Scaffold(body: body));
     }
@@ -173,6 +180,12 @@ void main() {
         find.byKey(const ValueKey('pan-multimedia-login-button')),
         findsOneWidget,
       );
+      // 首个用例：后台队列首次装配（引擎懒建）可能在收尾时才
+      // 完成、随后建 30 秒周期定时器；先停一次、放 1 秒假时间
+      // 让在途装配跑完、再停一次，免得收尾报定时器残留。
+      PanScrapeAutoBootstrap.resetForTest();
+      await tester.pump(const Duration(seconds: 1));
+      PanScrapeAutoBootstrap.resetForTest();
     });
 
     testWidgets('登录态：海报墙出文件夹与视频、文件夹带角标', (tester) async {
@@ -271,6 +284,11 @@ void main() {
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
+            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
+            // 显式开刮削、不跟默认走。
+            scrapeSettings: PanScrapeDefaults.settings.copyWith(
+              autoScrape: true,
+            ),
             coverFetcher: (_) async => '',
             metadataFetcher:
                 ({required String title, String? year, String? typeHint}) async =>
@@ -303,6 +321,11 @@ void main() {
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
+            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
+            // 靠进页自动富集把记录写进刮削缓存，显式开刮削。
+            scrapeSettings: PanScrapeDefaults.settings.copyWith(
+              autoScrape: true,
+            ),
             coverFetcher: (_) async => '',
             metadataFetcher:
                 ({required String title, String? year, String? typeHint}) async =>
@@ -384,6 +407,11 @@ void main() {
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
+            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
+            // 验进页自动补封面，显式开刮削、不跟默认走。
+            scrapeSettings: PanScrapeDefaults.settings.copyWith(
+              autoScrape: true,
+            ),
             coverFetcher: (code) async {
               coveredCode = code;
               return 'https://img.example/ABC-123.jpg';

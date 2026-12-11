@@ -18,7 +18,6 @@ import '../cloud_drive/magnet_play.dart';
 import '../models/media_item.dart' show Chapter, MediaItem;
 import '../pages/hongguo_login_page.dart';
 import '../pages/kernel_player_page.dart' show KernelPlayerPage;
-import '../services/cultivation.dart' show CultivationCategory;
 import '../services/episode_source_cache.dart' show EpisodeSource;
 import '../services/library_store.dart' show LibraryStore;
 import '../services/shelf_store.dart' show ShelfStore;
@@ -79,10 +78,8 @@ class ActressPlayTarget {
 }
 
 /// 起播前地址加工（生产走本地代理带头，测试可注入直通）。
-typedef ActressPlayUrlPrep = Future<String> Function(
-  String url,
-  Map<String, String> headers,
-);
+typedef ActressPlayUrlPrep =
+    Future<String> Function(String url, Map<String, String> headers);
 
 enum _LineStatus { searching, ready, failed, empty }
 
@@ -632,8 +629,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       // 增量覆盖层磁力并入（2026-12-09 磁力增量入库）：
       // 导入库本体不动，增量作品磁力汇进库内磁力行可播。
       unawaited(() async {
-        final extra =
-            await MagnetImportStore.instance.magnetUrlsForCode(_code);
+        final extra = await MagnetImportStore.instance.magnetUrlsForCode(_code);
         if (!mounted || generation != _generation || extra.isEmpty) return;
         setState(() {
           _dbMagnets = {..._dbMagnets, ...extra}.toList();
@@ -2003,8 +1999,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
     // 从头播——全屏存下的进度也接不上。
     Duration? resume;
     try {
-      final saved = await PlayerHistory(LibraryStore.instance)
-          .load(_historyBookId);
+      final saved = await PlayerHistory(
+        LibraryStore.instance,
+      ).load(_historyBookId);
       resume = PlaybackResume.resumePositionFromEntry(saved);
     } catch (_) {
       // 历史读不到不挡起播：从头播。
@@ -2210,7 +2207,6 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
           // 舞台续播（下方 push 返回后的恢复逻辑接住）。
           popOnFullscreenExit: true,
           shortSeries: false,
-          cultivationCategory: CultivationCategory.video,
           contentLoader: (_) async => {'video_url': url, 'key_hex': ''},
           playerFactory: widget.playerFactory,
         ),
@@ -2341,8 +2337,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                   if (!sheetContext.mounted) return;
                   Navigator.of(sheetContext).pop();
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('番号已复制')));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('番号已复制')));
                 },
               ),
             ListTile(
@@ -2353,8 +2350,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
                 if (!sheetContext.mounted) return;
                 Navigator.of(sheetContext).pop();
                 if (!mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('标题已复制')));
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('标题已复制')));
               },
             ),
             const SizedBox(height: 8),
@@ -2983,8 +2981,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _toggleShelf() async {

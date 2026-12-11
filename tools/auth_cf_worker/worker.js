@@ -1,7 +1,7 @@
 // 鉴权 CF 线路：托管同一鉴权帖原文（与仓内 auth/feed.txt 同格式）。
-// 优先回源 GitHub 镜像（内容单一来源，发帖后只同步 auth/feed.txt 一处），
+// 优先回源 GitHub 镜像（内容单一来源，只同步 auth/feed.txt 一处），
 // 回源失败/格式不对时回落内嵌文本。内嵌文本须与 auth/feed.txt 同步更新
-// （拉闸时三处：TG 帖、auth/feed.txt、本文件内嵌文本）。
+// （拉闸时两处：auth/feed.txt、本文件内嵌文本）。
 const ORIGIN =
   'https://raw.githubusercontent.com/hoyittvggfh45/hmtomato/main/auth/feed.txt';
 
@@ -9,6 +9,7 @@ const EMBEDDED = `🔐鉴权
 状态：正常
 签名：0e8a277963a0f4955b630c0949dff0bb84c15c9cb55b265331b9eae1e631415b
 签名2：b32c4f7af924c3c974fdaa109d7b5b8796907313f0b2c7a0f8f731c10743a290
+签名3：125853244920f7ae668c78858530c306cfc1e5e75dde9a69be60033da9ba8125
 `;
 
 function looksValid(text) {

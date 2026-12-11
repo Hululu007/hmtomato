@@ -15,7 +15,6 @@
 // - 选集：PlayerPage 的 eps 就是详情的集表，切集走仓储 resolve；
 // - shortSeries=false：女优库是横屏影视（电影形态），不用短剧竖屏形态；
 // - bookId 前缀 'actress:'：播放进度/历史键与正片隔离，不混进书架；
-// - cultivationCategory=video：修为记账按影视记。
 // - 注意：本入口不另收元宝（影视区详情页进片收 20 元宝是详情页的扣费
 //   点；女优库点播是否收、收多少是产品口径，合并工程不定，见报告）。
 
@@ -23,7 +22,6 @@ import 'package:flutter/material.dart';
 
 import '../models/media_item.dart' show Chapter;
 import '../pages/kernel_player_page.dart' show KernelPlayerPage;
-import '../services/cultivation.dart' show CultivationCategory;
 import '../services/native_player.dart' show NativePlayer;
 import 'actress_adapter_models.dart'
     show AppFailure, DramaDetail, Episode, PlaybackPlan;
@@ -51,18 +49,24 @@ Future<T?> pushPlayer<T>(
   final safeIndex = initialIndex.clamp(0, episodes.length - 1);
   final chapters = [
     for (var i = 0; i < episodes.length; i++)
-      Chapter(
-        itemId: episodes[i].id,
-        title: episodes[i].title,
-        volumeName: '',
-      ),
+      Chapter(itemId: episodes[i].id, title: episodes[i].title, volumeName: ''),
   ];
 
   Future<Map<String, dynamic>> contentLoader(Chapter chapter) async {
     final index = chapters.indexWhere((c) => c.itemId == chapter.itemId);
     final episode = index >= 0 ? episodes[index] : episodes[safeIndex];
     final plan = await _resolveEpisode(repository, detail, episode);
-    return {'video_url': plan.url, 'key_hex': ''};
+    // plan.headers 一并带上：EpisodeSource.fromResponse 据此填
+    // headers（播放地址弹窗展示 + MPV/MDK 核直发头）。直链分支
+    // 的头真正由本地代理带（见 resolve），这里不丢头只为不把
+    // plan.headers 静默丢掉——此前只回 video_url/key_hex，头在
+    // 这一跳也被丢了（115 f=3 直链 403 的另一处断点）。
+    return {
+      'video_url': plan.url,
+      'key_hex': '',
+      if (plan.headers.isNotEmpty) 'headers': plan.headers,
+      if (plan.originalUrl.isNotEmpty) 'original_url': plan.originalUrl,
+    };
   }
 
   // initialPosition（火蚁同名参数，秒）：>0 时作显式起播点传
@@ -87,7 +91,6 @@ Future<T?> pushPlayer<T>(
             ? Duration(milliseconds: (initialPosition * 1000).round())
             : null,
         shortSeries: false,
-        cultivationCategory: CultivationCategory.video,
         contentLoader: contentLoader,
         playerFactory: playerFactory,
       ),

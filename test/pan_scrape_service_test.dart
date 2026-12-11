@@ -66,8 +66,10 @@ void main() {
   group('出厂默认档（用户令：设置由我们预置，逐项钉死）', () {
     final s = PanScrapeDefaults.settings;
 
-    test('总开关：自动刮开、成人链开、分类视图开、真实移动开', () {
-      expect(s.autoScrape, isTrue);
+    test('总开关：启动刮削默认关、成人链开、分类视图开、真实移动开', () {
+      // 2026-12-11 用户令「不要自动刮」：出厂默认关，刮削只由
+      // 设置页「启动刮削」开关手动启动。
+      expect(s.autoScrape, isFalse);
       expect(s.adultChainEnabled, isTrue);
       expect(s.archiveViewEnabled, isTrue);
       // 2026-11-28 补移动批：五家引擎建夹/移动点亮后，
@@ -161,9 +163,9 @@ void main() {
       expect(s.javdbImageCdnRewrite, isFalse);
     });
 
-    test('分类定稿 12 类默认全勾', () {
-      expect(panScrapeCategories.length, 12);
-      expect(s.enabledCategories.length, 12);
+    test('分类定稿 13 类默认全勾', () {
+      expect(panScrapeCategories.length, 13);
+      expect(s.enabledCategories.length, 13);
       expect(
         s.enabledCategories,
         containsAll(PanScrapeDefaults.defaultEnabledCategories),
@@ -600,8 +602,11 @@ void main() {
         total += grouped[group.id]!.length;
       }
       expect(total, panScrapeSiteSpecs.length);
-      expect(grouped['coded']!.length, 28); // MDCx 26 + r18dev + thejavdb
-      expect(grouped['uncensored']!.length, 5);
+      // 1283 演员库新增站 111：coded 组 28 + 109（zwwm/xx01
+      // 归无码组）、无码组 5 + 2（zwwm/xx01；missav 主组有码、
+      // 兼属无码，不重复计）。
+      expect(grouped['coded']!.length, 137);
+      expect(grouped['uncensored']!.length, 7);
       expect(grouped['fc2']!.length, 4);
       expect(grouped['domestic']!.length, 3);
     });

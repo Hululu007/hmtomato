@@ -1,10 +1,12 @@
 /// 网盘刮削默认设置档（出厂预置，用户 2026-11-28 20:10 令
 /// 「刮削设置你帮我设置好」）：全部取值按站点刮削开源调查
 /// （xiuxian_scraper_survey_20261128/REPORT.md）口径预置，开
-/// 箱即用——自动刮削默认开、成人链默认开、主链站点默认全
-/// 勾、冷门站默认不勾、TMDB 中文。用户在设置页的勾选/排序/
-/// 开关改动落 SharedPreferences 覆盖默认值，「恢复默认」一
-/// 键回到本档。每一项的依据写在字段注释里（调查报告条目）。
+/// 箱即用——成人链默认开、主链站点默认全勾、冷门站默认不勾、
+/// TMDB 中文。2026-12-11 用户令「不要自动刮」：自动刮削默认
+/// 关，刮削只由设置页「启动刮削」开关手动启动（打开即从头
+/// 重刮一遍）。用户在设置页的勾选/排序/开关改动落
+/// SharedPreferences 覆盖默认值，「恢复默认」一键回到本档。
+/// 每一项的依据写在字段注释里（调查报告条目）。
 ///
 /// 本文件只放「值」：站点链与启停、字段优先级、各站限速/
 /// 重试、缓存时长、成功门槛、分类文件夹与归档口径。执行逻
@@ -40,11 +42,28 @@ class PanScrapeSettings {
     required this.archiveViewEnabled,
     required this.realMoveEnabled,
     this.autoOrganize = true,
+    // 2026-12-11 手动启动批：启动开关版本标记（见
+    // [scrapeStartVersion]），新档默认 1。
+    this.scrapeStartVersion = 1,
   });
 
   /// 进文件夹后台增量自动刮（不挡浏览/播放）。调查 §4.6：
   /// 刮削与播放解耦、后台进行。
+  ///
+  /// 2026-12-11 用户令「不要自动刮」：出厂默认关（见
+  /// [PanScrapeDefaults]），设置页的开关改叫「启动刮削」——
+  /// 打开即开始刮削（从头重刮一遍），关掉即停；进网盘页不
+  /// 再自动开始。开关本身就是本字段，队列与多媒体页的门
+  /// 控口径不变（关＝只认缓存、不发新请求、不新起轮）。
   final bool autoScrape;
+
+  /// 启动开关版本标记（2026-12-11 手动启动批引入）：
+  /// 0＝老存档（没有本标记），1＝手动启动版。
+  /// 老存档一次性迁移见 [PanScrapeSettings.fromJson]：
+  /// 无标记的档自动刮削强制关掉，只动这一个开关，其余勾
+  /// 选/链序/分类原样保留；用户亲手打开开关后落盘带标记
+  /// 1，不再重复迁移。
+  final int scrapeStartVersion;
 
   /// 成人（番号）链总开关。默认开：网盘主场就是番号作品。
   final bool adultChainEnabled;
@@ -53,7 +72,8 @@ class PanScrapeSettings {
   /// 键：coded / uncensored / fc2 / cid / film / domestic。
   /// 番号主链口径＝调查 §4.3：本地女优库（零网络）→JavDB→
   /// DMM→JavBus→JavLibrary，其后接 MDCx 注册爬虫的同型站
-  /// 点（2026-11-28 20:12 追加令：MDCx 爬虫成建制进表）。
+  /// 点（2026-11-28 20:12 追加令：MDCx 爬虫成建制进表），
+  /// 链尾再接 1283 演员库新增站 111（B 层登记、默认不勾）。
   /// 设置页可上下移调序，改动落盘。
   final Map<String, List<String>> chains;
 
@@ -169,6 +189,7 @@ class PanScrapeSettings {
     bool? archiveViewEnabled,
     bool? realMoveEnabled,
     bool? autoOrganize,
+    int? scrapeStartVersion,
   }) {
     return PanScrapeSettings(
       autoScrape: autoScrape ?? this.autoScrape,
@@ -192,11 +213,13 @@ class PanScrapeSettings {
       archiveViewEnabled: archiveViewEnabled ?? this.archiveViewEnabled,
       realMoveEnabled: realMoveEnabled ?? this.realMoveEnabled,
       autoOrganize: autoOrganize ?? this.autoOrganize,
+      scrapeStartVersion: scrapeStartVersion ?? this.scrapeStartVersion,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'autoScrape': autoScrape,
+    'scrapeStartVersion': scrapeStartVersion,
     'adultChainEnabled': adultChainEnabled,
     'chains': chains,
     'enabledSites': enabledSites.toList(),
@@ -238,8 +261,18 @@ class PanScrapeSettings {
       return out;
     }
 
+    // 2026-12-11 手动启动批一次性迁移：老存档没有
+    // scrapeStartVersion 标记（读作 0），自动刮削强制关掉——
+    // 下一版起默认不自动刮，只动这一个开关，其余勾选/链序/
+    // 分类原样保留；落盘时写标记 1，之后按存档值走，不再
+    // 重复迁移。
+    final storedVersion = json['scrapeStartVersion'] as int? ?? 0;
+    final migratedAutoScrape = storedVersion < 1
+        ? false
+        : (json['autoScrape'] as bool? ?? defaults.autoScrape);
     return defaults.copyWith(
-      autoScrape: json['autoScrape'] as bool? ?? defaults.autoScrape,
+      autoScrape: migratedAutoScrape,
+      scrapeStartVersion: 1,
       adultChainEnabled:
           json['adultChainEnabled'] as bool? ?? defaults.adultChainEnabled,
       chains: chainsOf(json['chains']),
@@ -292,7 +325,10 @@ abstract final class PanScrapeDefaults {
     'mdtv',
   };
 
-  /// 默认勾选分类：定稿 12 类全开（用户可在设置里关）。
+  /// 默认勾选分类：定稿 13 类全开（用户可在设置里关）。12.85 集成补：
+  /// c83b7ce（1281 网盘页清理）在归档表加第 13 类「女优作品」时
+  /// 同步把它放进默认勾选；回退批只带了归档表、漏了这一行，
+  /// 这里按 12.84 口径补齐。
   static const Set<String> defaultEnabledCategories = {
     'movie',
     'tv',
@@ -305,11 +341,15 @@ abstract final class PanScrapeDefaults {
     'domestic_adult',
     'western',
     'amateur',
+    'actress',
     'unidentified',
   };
 
   static const PanScrapeSettings settings = PanScrapeSettings(
-    autoScrape: true,
+    // 2026-12-11 用户令「不要自动刮」：出厂默认关，刮削只由
+    // 设置页「启动刮削」开关手动启动；老存档一次性迁移同口
+    // 径（见 fromJson 的 scrapeStartVersion）。
+    autoScrape: false,
     adultChainEnabled: true,
     chains: {
       // 有码主链：本地→JavDB→DMM→JavBus→JavLibrary（调查
@@ -345,6 +385,117 @@ abstract final class PanScrapeDefaults {
         'hscangku',
         'cableav',
         'cnmdb',
+        // 1283 演员库新增站（B 层，链尾：桥接 py/jav 专站
+        // ＋MacCMS 资源站＋在线/线路源；默认不勾，勾上即生效）：
+        'abjav',
+        'aijav',
+        'avdb',
+        'avhwa',
+        'avtoday',
+        'avyanjiuyuan',
+        'insav',
+        'jav188',
+        'javdino',
+        'javfun',
+        'javgg',
+        'javhdtube',
+        'javmenu',
+        'javmit',
+        'javsiri',
+        'javtiful',
+        'javtsunami',
+        'javzw',
+        'kissjav',
+        'memojav',
+        'mythav',
+        'qinav',
+        'ssis',
+        'taiav',
+        'tinyav',
+        'topjav',
+        'vjav',
+        'xojav',
+        'yiren',
+        'hmav',
+        'javverse',
+        'av01',
+        'xszav',
+        'jav380',
+        'javher',
+        'javmap',
+        'avcnn',
+        'javwine',
+        'njav',
+        'javhd',
+        'jable',
+        '321av',
+        'supjav',
+        'javplay',
+        'javguru',
+        'javrate',
+        'jav',
+        'jav777',
+        'goodav',
+        'av6k',
+        'zggjav',
+        'go2av',
+        'netflav',
+        'avbigplat',
+        'aosikazy',
+        'baofengzy',
+        'changzhangzy',
+        'ckzy',
+        'dadizy',
+        'danaizizy',
+        'doudouzy',
+        'dyttzy',
+        'fanhaozy',
+        'feifanzy',
+        'guangsuzy',
+        'haohuazy',
+        'heiheizy',
+        'heiliaozy',
+        'honglouzy',
+        'hongniuzy',
+        'huosuzy',
+        'huyazy',
+        'ikunzy',
+        'jipinzy',
+        'jisuzy',
+        'jjzy',
+        'jkunzy',
+        'jp98zy',
+        'juliangzy',
+        'kuaichezy',
+        'laosepzy',
+        'lebozy',
+        'mangguozy',
+        'maoyanzy',
+        'moduzy',
+        'naixxzy',
+        'niuniuzy',
+        'okzy',
+        'souavzy',
+        'subozy',
+        'suonizy',
+        'taohuazy',
+        'tianyazy',
+        'wsyzy',
+        'wujinzy',
+        'xiguazy',
+        'xingbazy',
+        'xingyezy',
+        'yayazy',
+        'yinghuazy',
+        'yuanlibzy',
+        'yutuzy',
+        'zuidazy',
+        'zy360',
+        'av123',
+        'av18',
+        'missav',
+        'chaoliu',
+        'ltxlib',
       ],
       // 无码专链：本地→JavDB（App 接口免 Cookie）→AVSOX→
       // avsex→JavBus 无码区→freejavbt→kin8→theporndb→
@@ -360,6 +511,10 @@ abstract final class PanScrapeDefaults {
         'theporndb',
         'cableav',
         'lulubar',
+        // 1283 演员库新增站（B 层，链尾）：
+        'zwwm',
+        'xx01',
+        'missav',
       ],
       // FC2 专链：本地→JavDB→fc2ppvdb→fc2club→fc2hub→
       // fc2 官网（调查 §4.3＋MDCx FC2 四爬虫）。

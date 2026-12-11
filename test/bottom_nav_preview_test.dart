@@ -155,15 +155,12 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('预览1：默认态（7 页签，演员库未解锁显锁）', (tester) async {
+  testWidgets('预览1：默认态（6 页签）', (tester) async {
     barViewport(tester);
     await loadPreviewFonts(tester, lucide: true);
     await tester.pumpWidget(
       _dockScene(
-        tabs: bottomNavTabDefs(
-          kBottomNavDefaultOrder,
-          actressUnlocked: false,
-        ),
+        tabs: bottomNavTabDefs(kBottomNavDefaultOrder),
         selectedId: 'home',
         editing: false,
       ),
@@ -178,10 +175,7 @@ void main() {
     await loadPreviewFonts(tester, lucide: true);
     await tester.pumpWidget(
       _dockScene(
-        tabs: bottomNavTabDefs(
-          kBottomNavDefaultOrder,
-          actressUnlocked: false,
-        ),
+        tabs: bottomNavTabDefs(kBottomNavDefaultOrder),
         selectedId: 'home',
         editing: true,
         showToolbar: true,
@@ -198,7 +192,7 @@ void main() {
     final order = List<String>.of(kBottomNavDefaultOrder);
     await tester.pumpWidget(
       _dockScene(
-        tabs: bottomNavTabDefs(order, actressUnlocked: true),
+        tabs: bottomNavTabDefs(order),
         selectedId: 'home',
         editing: true,
         showToolbar: true,
@@ -230,10 +224,7 @@ void main() {
     await loadPreviewFonts(tester, lucide: true);
     await tester.pumpWidget(
       _dockScene(
-        tabs: bottomNavTabDefs(
-          const ['home', 'live', 'library', 'mine'],
-          actressUnlocked: true,
-        ),
+        tabs: bottomNavTabDefs(const ['home', 'live', 'library', 'mine']),
         selectedId: 'live',
         editing: false,
       ),
@@ -248,7 +239,7 @@ void main() {
     addTearDown(tester.view.reset);
     await loadPreviewFonts(tester, lucide: true);
     SharedPreferences.setMockInitialValues(<String, Object>{
-      kBottomNavHiddenKey: ['game', 'drama'],
+      kBottomNavHiddenKey: ['drama'],
     });
     final prefs = BottomNavPrefs();
     await prefs.load();
@@ -257,7 +248,7 @@ void main() {
         theme: ThemeData(brightness: Brightness.dark, fontFamily: 'NotoSansCJK'),
         home: RepaintBoundary(
           key: _boundaryKey,
-          child: BottomNavManagePage(prefs: prefs, actressUnlocked: false),
+          child: BottomNavManagePage(prefs: prefs),
         ),
       ),
     );

@@ -10,6 +10,7 @@ import 'package:fqapp/cloud_drive/cloud_drive_client.dart';
 import 'package:fqapp/cloud_drive/cloud_drive_types.dart';
 import 'package:fqapp/cloud_drive/cloud_drive_models.dart';
 import 'package:fqapp/cloud_drive/cloud_multimedia_body.dart';
+import 'package:fqapp/cloud_drive/pan_scrape_adapter.dart';
 import 'package:fqapp/cloud_drive/pan_scrape_settings.dart';
 import 'package:fqapp/cloud_drive/pan_scrape_settings_page.dart';
 import 'package:fqapp/services/source_registry.dart';
@@ -76,6 +77,11 @@ void main() {
               driveEntries: () => [_drive('pan115', '115网盘')],
               clientFactory: (id) =>
                   CloudDriveContentClient(providerId: id, gateway: gateway),
+              // 2026-12-11 手动启动批：生产默认不自动刮，本用例
+              // 验进页自动补封面/标题，显式开刮削、不跟默认走。
+              scrapeSettings: PanScrapeDefaults.settings.copyWith(
+                autoScrape: true,
+              ),
               coverFetcher: (code) async =>
                   code == 'ABC-123' ? 'https://img.example/ABC-123.jpg' : '',
               metadataFetcher:
@@ -188,8 +194,8 @@ void main() {
 
   group('刮削设置页', () {
     testWidgets('打开即预置值：主链勾选、冷门未勾、分类全勾', (tester) async {
-      // 超高视口让整页一次建完，免滚动断言（列表懒构建）。
-      tester.view.physicalSize = const Size(390, 9000);
+      // 超高视口让整页一次建完，免滚动断言（列表懒构建；1283 站点扩到 160+，9000 不够一次建完，提到 20000）。
+      tester.view.physicalSize = const Size(390, 20000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
@@ -201,7 +207,9 @@ void main() {
       await _settle(tester);
       CheckboxListTile tileOf(String key) =>
           tester.widget<CheckboxListTile>(find.byKey(ValueKey(key)));
-      expect(tileOf('pan-setting-auto').value, isTrue);
+      // 2026-12-11 手动启动批：启动刮削默认关（原「自动刮削」
+      // 改名，生产默认关）。
+      expect(tileOf('pan-setting-start-scrape').value, isFalse);
       expect(tileOf('pan-setting-adult').value, isTrue);
       // 2026-11-28 补移动批：五家引擎建夹/移动点亮后默认开。
       expect(tileOf('pan-setting-real-move').value, isTrue);
@@ -219,7 +227,7 @@ void main() {
     });
 
     testWidgets('组级勾选：整组关/开一并落盘', (tester) async {
-      tester.view.physicalSize = const Size(390, 9000);
+      tester.view.physicalSize = const Size(390, 20000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
@@ -253,8 +261,101 @@ void main() {
       expect(loaded.enabledSites, isNot(contains('fc2ppvdb')));
     });
 
+    testWidgets('全选：一点全勾、再点全不勾，均落盘', (tester) async {
+      tester.view.physicalSize = const Size(390, 20000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final store = PanScrapeSettingsStore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PanScrapeSettingsPage(
+            initial: PanScrapeDefaults.settings,
+            store: store,
+          ),
+        ),
+      );
+      await _settle(tester);
+      final allIds = panGroupedSiteSpecs().values
+          .expand((specs) => specs)
+          .map((spec) => spec.id)
+          .toSet();
+      expect(allIds.length, greaterThan(100));
+      CheckboxListTile selectAll() => tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('pan-setting-site-select-all')),
+      );
+      CheckboxListTile tileOf(String key) =>
+          tester.widget<CheckboxListTile>(find.byKey(ValueKey(key)));
+      // 默认有冷门站未勾，全选框不勾。
+      expect(selectAll().value, isFalse);
+      expect(tileOf('pan-setting-site-xcity').value, isFalse);
+      // 点全选：全部站点勾上并落盘。
+      await tester.tap(
+        find.byKey(const ValueKey('pan-setting-site-select-all')),
+      );
+      await _settle(tester);
+      expect(selectAll().value, isTrue);
+      expect(tileOf('pan-setting-site-xcity').value, isTrue);
+      var loaded = await store.load();
+      expect(loaded.enabledSites, containsAll(allIds));
+      // 再点取消全选：全部站点不勾并落盘。
+      await tester.tap(
+        find.byKey(const ValueKey('pan-setting-site-select-all')),
+      );
+      await _settle(tester);
+      expect(selectAll().value, isFalse);
+      expect(tileOf('pan-setting-site-xcity').value, isFalse);
+      expect(tileOf('pan-setting-site-local').value, isFalse);
+      loaded = await store.load();
+      expect(
+        loaded.enabledSites.intersection(allIds),
+        isEmpty,
+      );
+    });
+
+    testWidgets('全选双向同步：逐个勾满自动变勾、取消一个自动变不勾', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 20000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final store = PanScrapeSettingsStore();
+      final allIds = panGroupedSiteSpecs().values
+          .expand((specs) => specs)
+          .map((spec) => spec.id)
+          .toSet();
+      // 只差 xcity 一站未勾。
+      final initial = PanScrapeDefaults.settings.copyWith(
+        enabledSites: allIds.difference({'xcity'}),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PanScrapeSettingsPage(initial: initial, store: store),
+        ),
+      );
+      await _settle(tester);
+      CheckboxListTile selectAll() => tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('pan-setting-site-select-all')),
+      );
+      expect(selectAll().value, isFalse);
+      // 勾上最后一站，全选框自动变勾。
+      await tester.tap(find.byKey(const ValueKey('pan-setting-site-xcity')));
+      await _settle(tester);
+      expect(selectAll().value, isTrue);
+      var loaded = await store.load();
+      expect(loaded.enabledSites, containsAll(allIds));
+      // 取消其中一站，全选框自动变不勾。
+      await tester.tap(find.byKey(const ValueKey('pan-setting-site-local')));
+      await _settle(tester);
+      expect(selectAll().value, isFalse);
+      loaded = await store.load();
+      expect(loaded.enabledSites, isNot(contains('local')));
+      expect(loaded.enabledSites, contains('xcity'));
+    });
+
     testWidgets('勾选改动落盘、恢复默认回到预置档', (tester) async {
-      tester.view.physicalSize = const Size(390, 9000);
+      tester.view.physicalSize = const Size(390, 20000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
@@ -276,7 +377,8 @@ void main() {
       await _settle(tester);
       loaded = await store.load();
       expect(loaded.enabledSites, isNot(contains('xcity')));
-      expect(loaded.autoScrape, isTrue);
+      // 2026-12-11 手动启动批：恢复默认后启动刮削仍是关。
+      expect(loaded.autoScrape, isFalse);
     });
   });
 }

@@ -1264,6 +1264,17 @@ class CloudDriveEngine {
     final visible = <CloudDriveFile>[];
     for (final file in rest) {
       if (!isListableDriveFile(file)) continue;
+      // 确定性广告（2026-12-11 xuu62.com.mp4 / vip1129 报障、
+      // mp4 小于 80MB / 时长 ≤30 秒硬口径）：关键词、品牌域名、
+      // 裸域名文件、小 mp4、短 mp4，不进目录列表；与 _folderDetail
+      // 同一过滤。
+      if (panNameHasAdKeyword(file.name) ||
+          panNameHasAdBrandDomain(file.name) ||
+          panNameIsAdDomainFile(file.name) ||
+          panFileIsSmallOrShortMp4Ad(file)) {
+        hiddenAds++;
+        continue;
+      }
       if (isSuspectedAdVideo(file) && !_showSuspectedAds()) {
         hiddenAds++;
         continue;
@@ -1566,7 +1577,9 @@ class CloudDriveEngine {
     }
     final file = entry.file;
     if (file.isFolder) {
-      return DramaDetail(drama, const [], warning: '文件夹请点卡片下钻浏览');
+      // 文件夹详情（2026-12-11 报障：BAB-188 夹详情「暂无剧集」）：
+      // 现取夹内视频当剧集列出来，可播；取不到如实报原因，不编集。
+      return _folderDetail(drama, file, providerIdOf(drama.source));
     }
     final tags = <DetailTag>[
       DetailTag(id: 'kind', name: _kindLabel(file.kind)),
@@ -1595,6 +1608,77 @@ class CloudDriveEngine {
           tags: tags,
         );
     }
+  }
+
+  /// 文件夹详情：现取夹内第一页，把可见视频当剧集列出来（与
+  /// 目录页同一过滤：非视频/推广文件不进、疑似广告默认藏）。
+  /// 子项逐条记进卡片缓存，选集点开直接能播；夹里没有视频、
+  /// 取数失败都如实报，不编集。
+  Future<DramaDetail> _folderDetail(
+    Drama drama,
+    CloudDriveFile folder,
+    String providerId,
+  ) async {
+    final provider = _provider(providerId);
+    if (provider == null) {
+      return DramaDetail(drama, const [], warning: '文件夹请点卡片下钻浏览');
+    }
+    CloudFolderPage page;
+    try {
+      page = await provider.listFolder(
+        _httpClient,
+        _credentials(providerId),
+        folder.id,
+        1,
+      );
+    } on CloudDriveException catch (e) {
+      return DramaDetail(drama, const [], warning: '文件夹内容取不到：${e.message}');
+    } on AppFailure catch (e) {
+      return DramaDetail(drama, const [], warning: '文件夹内容取不到：${e.message}');
+    } catch (e) {
+      return DramaDetail(drama, const [], warning: '文件夹内容取不到：$e');
+    }
+    final videos = <CloudDriveFile>[];
+    for (final child in page.files) {
+      if (child.isFolder) continue;
+      if (child.kind != CloudFileKind.video) continue;
+      if (!isListableDriveFile(child)) continue;
+      // 确定性广告（2026-12-11 xuu62.com.mp4 / vip1129 报障、
+      // mp4 小于 80MB / 时长 ≤30 秒硬口径）：关键词、品牌域名、
+      // 裸域名文件、小 mp4、短 mp4，不进剧集；不走「疑似广告」
+      // 开关（那是启发式评分的藏显，确定性广告不需要第二信号
+      // 也不用放回）。
+      if (panNameHasAdKeyword(child.name) ||
+          panNameHasAdBrandDomain(child.name) ||
+          panNameIsAdDomainFile(child.name) ||
+          panFileIsSmallOrShortMp4Ad(child)) {
+        continue;
+      }
+      if (isSuspectedAdVideo(child) && !_showSuspectedAds()) continue;
+      videos.add(child);
+    }
+    if (videos.isEmpty) {
+      return DramaDetail(drama, const [], warning: '文件夹里没有视频');
+    }
+    for (final video in videos) {
+      _remember(
+        dramaId(providerId, video.id),
+        video,
+        CloudCoverSource.placeholder,
+      );
+    }
+    return DramaDetail(
+      drama,
+      [
+        for (var i = 0; i < videos.length; i++)
+          Episode({'id': videos[i].id, 'title': videos[i].name}, i + 1),
+      ],
+      backdrop: drama.cover,
+      tags: const [
+        DetailTag(id: 'kind', name: '视频'),
+        DetailTag(id: 'group', name: '文件夹'),
+      ],
+    );
   }
 
   /// 光盘详情：现取光盘文件夹内容找正片文件。

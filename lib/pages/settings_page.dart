@@ -35,7 +35,6 @@ import 'bytevc2_verify_page.dart';
 import 'cached_books_page.dart';
 import 'cached_dramas_page.dart';
 import 'content_filter_page.dart';
-import 'cultivation_titles_page.dart';
 import 'hongguo_device_page.dart';
 import 'hongguo_login_page.dart';
 import 'hongguo_route_status_page.dart';
@@ -182,22 +181,6 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
           if (!isWindowsDesktop) _audioOutputItem(),
-        ],
-      ),
-      SettingsCategory(
-        icon: LucideIcons.sparkles,
-        title: '修仙',
-        subtitle: '修为与境界',
-        items: [
-          SettingsItem(
-            icon: LucideIcons.trophy,
-            title: '称号排行',
-            subtitle: '按修为排的 14 档称号，前三是特效称号',
-            onTap: (context, _) => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const CultivationTitlesPage()),
-            ),
-          ),
         ],
       ),
       SettingsCategory(
@@ -372,8 +355,6 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
-
-  // ── 修仙 ──────────────────────────────────────────────────────────────
 
   // ── 书源 ──────────────────────────────────────────────────────────────
 

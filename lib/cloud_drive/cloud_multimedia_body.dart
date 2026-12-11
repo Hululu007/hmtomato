@@ -46,6 +46,8 @@ import 'cloud_cover_scrape.dart';
 import 'cloud_drive_client.dart';
 import 'cloud_drive_engine.dart';
 import 'cloud_drive_factory.dart';
+import 'cloud_drive_types.dart';
+import 'pan_scrape_actress.dart';
 import 'pan_scrape_adapter.dart';
 import 'pan_scrape_ad_disposal.dart';
 import 'pan_scrape_archiver.dart';
@@ -214,6 +216,12 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
               spec.id: PanSpecOnlyAdapter(spec),
         },
         cache: PanScrapeMemoryCache(),
+        // 假管线不许碰真网络/真库（2026-12-11 女优名匹配批后：
+        // 裸名刮削先走生产匹配器，本地 sqflite 与 JavDB 请求
+        // 在 widget 测试里永不返回，刮削挂死、墙不出卡、拆
+        // 树时还留 180 秒站锁定时器；生产管线仍走缺省生产
+        // 匹配器，这里只改假管线）。
+        actressMatcher: PanActressNameMatcher.none(),
         sleeper: (_) async {},
       );
     } else {
@@ -252,7 +260,23 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
     }
     if (_drives.isNotEmpty) unawaited(_load());
     if (_drives.isNotEmpty) unawaited(_loadWall());
-    if (!_fakePipeline) unawaited(_attachAutoQueue());
+    if (!_fakePipeline) {
+      // 2026-12-11 重启丢失批：initState 时 drives 为空（注册表
+      // 刷新还没填表）就先不读墙／不读列表，等后台队列挂上后再复
+      // 核一次——由空变非空就补调 _load() 与 _loadWall()，不另起
+      // 定时器轮询。_load() 与 _loadWall() 开头都自带 _syncDrives()。
+      final drivesWereEmpty = _drives.isEmpty;
+      unawaited(
+        _attachAutoQueue().then((_) {
+          if (!mounted || !drivesWereEmpty) return;
+          _syncDrives();
+          if (_drives.isNotEmpty) {
+            unawaited(_load());
+            unawaited(_loadWall());
+          }
+        }),
+      );
+    }
   }
 
   /// 挂上后台自动队列：起单例（首开本页时装配）、订阅处置
@@ -428,9 +452,10 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
       setState(() {
         _loading = false;
         if (isScrapeRateLimitError(error)) {
-          // 限流不是故障（镜像批件①）：友好文案＋普通色，
-          // 不许显成故障红字；其余失败原样不动。
-          _error = '${_currentDriveName()} 请求太频繁，已自动放慢，稍后继续';
+          // 限流不是故障：友好文案＋普通色，不许显成故障
+          // 红字；其余失败原样不动。2026-12-11 起限流停下
+          // 不再自动续跑，文案不许再写「自动放慢/稍后继续」。
+          _error = '${_currentDriveName()} 请求太频繁，已停下，请稍后手动刷新重试';
           _errorIsNotice = true;
         } else {
           _error = _errorText(error);
@@ -592,6 +617,13 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
     _PanEntry entry, {
     required bool force,
   }) async {
+    // 广告类扩展名（2026-12-11：txt/html/apk/exe 刮出来基本是
+    // 游戏推广广告）：不发刮削请求、不写缓存记录，与自动队列
+    // 入队筛同一口径。文件夹不拦（夹名可能带点，刮名补封面）。
+    if (!entry.item.id.startsWith('folder:') &&
+        panAutoAdExtensions.contains(fileExtension(entry.item.title))) {
+      return;
+    }
     final identity = panIdentify(entry.item.title);
     final PanScrapeOutcome outcome;
     if (!_scrapeSettings.autoScrape && !force) {
@@ -731,7 +763,12 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
   /// 读刮削缓存组墙：范围＝选中网盘（或全部已登录盘），
   /// 虚拟集中键摘去广告组。缓存读不到时保留旧墙、不报错
   /// （墙是呈现层，失败静默与全页补数口径一致）。
+  /// 2026-12-11 重启丢失批：先重同步 drives 再读——冷启动
+  /// 时注册表刷新还没填表，墙开头就因 drives 为空 return、
+  /// 之后又没有任何路径补读，刮好的视频一直在缓存里、墙
+  /// 就是不显示。_syncDrives 是同步纯函数，调用成本可忽略。
   Future<void> _loadWall() async {
+    _syncDrives();
     if (_drives.isEmpty) return;
     if (mounted) setState(() => _wallLoading = true);
     try {
