@@ -30,6 +30,28 @@ extension _ReaderPageProgress on _ReaderPageState {
         _layoutIdeasRevision == _ideasRevision &&
         _layoutUnderlineRevision == _underlineRevision &&
         _layoutBubblesVisible == bubblesVisible;
+    // 页脚高度变化时保留已露半行的像素余数，避免正文跳行。上游另比
+    // scene/display 两个修订号，hmtomato 没有这两路，这里用自有 reusable
+    // 的三路（段评/划线/气泡）判定“除高度外无他变”。
+    final previous = _chapterLayout;
+    double? heightChangeRemainder;
+    if (!_paged &&
+        !_needsRestore &&
+        previous != null &&
+        previous.spec != spec &&
+        previous.spec.hasSameLayoutExceptHeight(spec) &&
+        _layoutIdeasRevision == _ideasRevision &&
+        _layoutUnderlineRevision == _underlineRevision &&
+        _layoutBubblesVisible == bubblesVisible) {
+      final joinedPosition = _joinedKey.currentState?.position;
+      final scroll = _joined
+          ? (joinedPosition?.index == _index ? joinedPosition?.scroll : null)
+          : (_scrollController.hasClients ? _scrollController.offset : null);
+      if (scroll != null) {
+        heightChangeRemainder =
+            scroll - previous.scrollForTextOffset(_textOffset);
+      }
+    }
     final layoutChapter = _chapter;
     final layoutIdeas = _ideas;
     final layout = reusable
@@ -76,7 +98,7 @@ extension _ReaderPageProgress on _ReaderPageState {
             textOffset: _textOffset,
             scroll:
                 layout.scrollForTextOffset(_textOffset) +
-                _joinedScrollRemainder(spec),
+                (heightChangeRemainder ?? _joinedScrollRemainder(spec)),
           );
     _chapterLayout = layout;
     // 阅读页可能在起播之后才打开：会话的结构性通知早于这份排版到达，若只等
