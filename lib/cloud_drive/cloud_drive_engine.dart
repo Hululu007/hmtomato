@@ -32,6 +32,7 @@ import 'cloud_115_offline.dart';
 import 'cloud_credential_store.dart';
 import 'cloud_drive_types.dart';
 import 'cloud_filename.dart';
+import 'cloud_provider_pikpak.dart';
 import 'cloud_providers.dart';
 
 /// “全部”聚合视图的遍历上限（与 TVBox_Web 的 maxDepth 3 口径一致，
@@ -284,6 +285,25 @@ class CloudDriveEngine {
     final cookie = creds?.fields['cookie'] ?? '';
     if (cookie.isEmpty) return null;
     return Pan115OfflineClient(client: _httpClient, cookie: cookie);
+  }
+
+  /// PikPak 是否已登录（存有 refresh_token 凭证）。
+  bool get pikPakLoggedIn {
+    final creds = _credentialStore.load('pikpak');
+    return (creds?.fields['refresh_token'] ?? '').isNotEmpty;
+  }
+
+  /// PikPak 磁力/直链离线提交（额度与 115 分开记）。未登录
+  /// 抛 [AppFailure]，调用方按未登录引导处理。
+  Future<String> submitPikPakOffline(String url, {String? name}) async {
+    final provider = _provider('pikpak');
+    if (provider is! PikPakProvider) throw AppFailure('PikPak 网盘不可用');
+    return provider.submitOffline(
+      _httpClient,
+      _credentials('pikpak'),
+      url,
+      name: name,
+    );
   }
 
   /// 115 按关键词搜文件（根目录搜索即全盘范围）。

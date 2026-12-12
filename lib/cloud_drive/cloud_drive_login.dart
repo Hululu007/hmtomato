@@ -29,6 +29,7 @@ import 'cloud_credential_store.dart';
 import 'cloud_drive_factory.dart';
 import 'cloud_drive_stations.dart';
 import 'cloud_provider_139.dart';
+import 'cloud_provider_pikpak.dart';
 import 'cloud_providers.dart';
 import 'qr_code_widget.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
@@ -43,7 +44,14 @@ Future<bool> startCloudDriveLogin(
   void Function(String message)? onError,
 }) async {
   CloudCredentials? credentials;
-  if (provider is Yun139Provider) {
+  if (provider is PikPakProvider) {
+    credentials = await showDialog<CloudCredentials>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) =>
+          PikPakLoginDialog(provider: provider, client: client),
+    );
+  } else if (provider is Yun139Provider) {
     credentials = await showDialog<CloudCredentials>(
       context: context,
       barrierDismissible: false,
@@ -87,6 +95,7 @@ Future<bool> startCloudDriveManualLogin(
 }) async {
   final controller = TextEditingController();
   final isAliyun = provider.id == 'aliyun';
+  final isPikPak = provider is PikPakProvider;
   final pasted = await showDialog<String>(
     context: context,
     builder: (context) => XpAlertDialog(
@@ -98,6 +107,8 @@ Future<bool> startCloudDriveManualLogin(
           Text(
             isAliyun
                 ? '粘贴 refresh_token（从阿里云盘网页版登录态里取）。'
+                : isPikPak
+                ? '粘贴 refresh_token（PikPak 网页版登录后从浏览器存储里取；邮箱登录触发滑块时用这个兜底）。'
                 : '粘贴登录后的 Cookie（从浏览器/抓包里取整串 Cookie）。',
           ),
           const SizedBox(height: 12),
@@ -125,7 +136,13 @@ Future<bool> startCloudDriveManualLogin(
   );
   if (pasted == null || pasted.isEmpty) return false;
   try {
-    if (isAliyun) {
+    if (isPikPak) {
+      final credentials = await provider.credentialsFromRefreshToken(
+        client,
+        pasted,
+      );
+      await store.save(provider.id, credentials);
+    } else if (isAliyun) {
       final aliyun = provider as AliyunProvider;
       final credentials = await aliyun.credentialsFromRefreshToken(
         client,
@@ -1678,7 +1695,7 @@ class CloudCaptchaWebViewPageState extends State<CloudCaptchaWebViewPage> {
   }
 }
 
-/// 登入中心的网盘账号区：五家各一行（显示名 + 状态 + 登录/退出钮）。
+/// 登入中心的网盘账号区：六家各一行（显示名 + 状态 + 登录/退出钮）。
 ///
 /// 状态现读凭证存储：未登录 / 已登录（凭证带 label 昵称时显示
 /// 昵称）。登录走 [startCloudDriveLogin] 共享入口，退出走
@@ -1697,7 +1714,7 @@ class CloudDriveAccountSection extends StatefulWidget {
   /// 注入凭证存储（单测用）；为空时走 [CloudDriveFactory] 单例。
   final CloudCredentialStore? store;
 
-  /// 注入网盘列表（单测用）；为空时用五家真实 provider。
+  /// 注入网盘列表（单测用）；为空时用六家真实 provider。
   final List<CloudDriveProvider>? providers;
 
   final TextStyle? titleStyle;
@@ -1856,6 +1873,114 @@ class _CloudDriveAccountSectionState extends State<CloudDriveAccountSection> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// PikPak 邮箱登录弹窗：邮箱+密码（用户在 PikPak 绑定邮箱设
+/// 密码后自己输，密码只发一次请求、不落盘）。触发滑块时弹窗
+/// 内诚实报错，引导关掉后用「手动粘贴凭证」refresh_token 兜底。
+class PikPakLoginDialog extends StatefulWidget {
+  const PikPakLoginDialog({
+    super.key,
+    required this.provider,
+    required this.client,
+  });
+
+  final PikPakProvider provider;
+  final http.Client client;
+
+  @override
+  State<PikPakLoginDialog> createState() => _PikPakLoginDialogState();
+}
+
+class _PikPakLoginDialogState extends State<PikPakLoginDialog> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String _status = '';
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = '正在登录…';
+    });
+    try {
+      final credentials = await widget.provider.loginWithEmail(
+        widget.client,
+        email: _email.text,
+        password: _password.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(credentials);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = cloudDriveErrorMessage(e, '登录失败，请检查网络后重试');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return XpAlertDialog(
+      title: const Text('邮箱登录PikPak网盘'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '用 PikPak 绑定的邮箱和密码登录（Telegram 登录的账号'
+            '先在 PikPak 里绑定邮箱并设密码）。密码只用于这次登录，'
+            '不保存；登录后靠令牌保持。免费账号空间小、限速，'
+            '播放和离线都可能受限。',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: '邮箱',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autofillHints: const [AutofillHints.password],
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: '密码',
+            ),
+            onSubmitted: (_) => _login(),
+          ),
+          if (_status.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(_status, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _login,
+          child: Text(_busy ? '登录中…' : '登录'),
+        ),
+      ],
     );
   }
 }

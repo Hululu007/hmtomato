@@ -171,7 +171,7 @@ PanArchivePlan panArchivePlanFor({
   );
 }
 
-/// 五家引擎的建夹/移动能力账：2026-11-28 补移动批逐家
+/// 六家引擎的建夹/移动能力账：2026-11-28 补移动批逐家
 /// 给 provider 补上 createFolder/moveFile 后**五家全部
 /// 点亮**（键是 provider 真实 id；上一批误写成 cloud139
 /// 的键已订正为 yun139）。真账号实移未验（本机无五家账
@@ -182,6 +182,7 @@ const panDriveMoveCapability = <String, bool>{
   'aliyun': true,
   'baidu': true,
   'yun139': true,
+  'pikpak': true,
 };
 
 /// 真实移动执行器接口。树内实现是

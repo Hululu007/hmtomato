@@ -1,4 +1,4 @@
-/// 网盘页（修仙版）：五家网盘登录 + 凭证管理。
+/// 网盘页（修仙版）：六家网盘登录 + 凭证管理。
 /// 115 登录后另有账号信息位（昵称/ID/会员/容量，接口真返回才显示）
 /// 与上传入口（选本地文件流式上传到根目录，进度弹窗如实反馈）。
 ///
@@ -32,7 +32,9 @@ import 'cloud_pan115_offline_page.dart';
 import 'cloud_drive_login.dart';
 import 'cloud_drive_settings.dart';
 import 'cloud_drive_stations.dart';
+import 'cloud_pikpak_share_page.dart';
 import 'cloud_provider_139.dart';
+import 'cloud_provider_pikpak.dart';
 import 'cloud_providers.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 
@@ -43,6 +45,7 @@ const _verifyNotes = <String, String>{
   'aliyun': '扫码接口已实测；文件浏览与播放需真账号验证',
   'baidu': '扫码接口已实测；文件浏览与播放需真账号验证',
   'yun139': '短信登录；文件浏览与播放需真账号验证',
+  'pikpak': '邮箱登录/分享解析；免登录分享列文件已实测，登录与播放需真账号验证。免费账号空间小、限速',
 };
 
 /// 115 上传的选文件结果：本地路径 + 显示名（路径拿不到时为空串）。
@@ -55,7 +58,7 @@ class CloudDriveScreen extends StatelessWidget {
   /// 注入设置（单测用）；为空时主体自己按 [CloudDriveSettings.load] 取。
   final CloudDriveSettings? settings;
 
-  /// 注入网盘列表（单测用）；为空时用五家真实 provider。
+  /// 注入网盘列表（单测用）；为空时用六家真实 provider。
   final List<CloudDriveProvider>? providers;
 
   @override
@@ -84,7 +87,7 @@ class CloudDriveBody extends StatefulWidget {
   /// 注入设置（单测用）；为空时按 [CloudDriveSettings.load] 取单例。
   final CloudDriveSettings? settings;
 
-  /// 注入网盘列表（单测用假 provider；不传则用五家真实 provider）。
+  /// 注入网盘列表（单测用假 provider；不传则用六家真实 provider）。
   final List<CloudDriveProvider>? providers;
 
   /// 注入 115 上传的选文件动作（单测/预览用；不传走系统文件选择器）。
@@ -328,6 +331,70 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
     }
   }
 
+  /// PikPak 磁力/直链离线提交（额度与 115 分开记，免费账号
+  /// 空间小/额度有限，失败原因如实上屏）。
+  Future<void> _startPikPakOffline(PikPakProvider provider) async {
+    final store = _credentialStore;
+    if (store == null) return;
+    final credentials = store.load(provider.id);
+    if (credentials == null) return;
+    final controller = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (context) => XpAlertDialog(
+        title: const Text('PikPak 离线下载'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '粘贴磁力链/种子链接/直链，提交到 PikPak 离线下载'
+              '（与 115 离线额度分开）。免费账号空间小，'
+              '大文件可能存不下。',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: 'magnet:?xt=urn:btih:…',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('提交'),
+          ),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+    try {
+      await provider.submitOffline(_client, credentials, url);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已提交到 PikPak 离线下载，完成后在网盘里看')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is CloudDriveException ? e.message : 'PikPak 离线提交失败',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _refreshYun139(Yun139Provider provider) async {
     final store = _credentialStore;
     if (store == null) return;
@@ -412,6 +479,8 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
   Widget _providerCard(CloudDriveProvider provider) {
     final loggedIn = _loggedIn.contains(provider.id);
     final yun139 = provider is Yun139Provider;
+    final pikpakProvider = provider is PikPakProvider ? provider : null;
+    final pikpak = pikpakProvider != null;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -451,7 +520,12 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
                     onPressed: () => _startLogin(provider),
                     child: const Text('短信登录'),
                   ),
-                if (!loggedIn && !yun139)
+                if (!loggedIn && pikpak)
+                  FilledButton(
+                    onPressed: () => _startLogin(provider),
+                    child: const Text('邮箱登录'),
+                  ),
+                if (!loggedIn && !yun139 && !pikpak)
                   FilledButton(
                     onPressed: () => _startLogin(provider),
                     child: const Text('扫码登录'),
@@ -557,6 +631,20 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
                       ),
                     ),
                     child: const Text('离线任务'),
+                  ),
+                if (pikpak)
+                  OutlinedButton(
+                    onPressed: () => openPikPakShare(
+                      context,
+                      provider: pikpakProvider,
+                    ),
+                    child: const Text('打开分享链接'),
+                  ),
+                if (loggedIn && pikpak)
+                  OutlinedButton(
+                    onPressed: () =>
+                        _startPikPakOffline(pikpakProvider),
+                    child: const Text('磁力离线下载'),
                   ),
                 if (loggedIn)
                   OutlinedButton(

@@ -36,6 +36,7 @@ import 'cloud_credential_store.dart';
 import 'cloud_drive_types.dart';
 import 'cloud_m115_crypto.dart';
 import 'cloud_provider_139.dart';
+import 'cloud_provider_pikpak.dart';
 
 /// 网盘侧的错误（面向用户的中文消息，由引擎转成 AppFailure）。
 class CloudDriveException implements Exception {
@@ -300,10 +301,10 @@ CloudDirectLink buildPan115TranscodeLink(
 
 /// 网盘客户端的统一接口。
 abstract class CloudDriveProvider {
-  /// 网盘 id：pan115 / quark / aliyun / baidu / yun139。
+  /// 网盘 id：pan115 / quark / aliyun / baidu / yun139 / pikpak。
   String get id;
 
-  /// 显示名：115网盘 / 夸克网盘 / 阿里云盘 / 百度网盘 / 移动云盘。
+  /// 显示名：115网盘 / 夸克网盘 / 阿里云盘 / 百度网盘 / 移动云盘 / PikPak网盘。
   String get displayName;
 
   /// 扫码用的 App 名（提示文案用）。
@@ -4226,14 +4227,16 @@ class AliyunProvider implements CloudDriveProvider {
 // 注册表
 // ---------------------------------------------------------------------------
 
-/// 五家网盘客户端（每次调用新建实例；阿里实例带分页 marker 缓存，
-/// 移动云盘实例带短信通道记忆与分页游标缓存，引擎内只建一次、复用到底）。
+/// 六家网盘客户端（每次调用新建实例；阿里实例带分页 marker 缓存，
+/// 移动云盘实例带短信通道记忆与分页游标缓存，PikPak 实例带
+/// captcha/分页/直链缓存，引擎内只建一次、复用到底）。
 List<CloudDriveProvider> createCloudDriveProviders() => [
   Pan115Provider(),
   QuarkProvider(),
   AliyunProvider(),
   BaiduProvider(),
   Yun139Provider(),
+  PikPakProvider(),
 ];
 
 /// 网盘 id → 显示名（界面与站点注册共用）。
@@ -4243,4 +4246,5 @@ const cloudDriveDisplayNames = <String, String>{
   'aliyun': '阿里云盘',
   'baidu': '百度网盘',
   'yun139': '移动云盘',
+  'pikpak': 'PikPak网盘',
 };
