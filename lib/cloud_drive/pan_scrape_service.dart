@@ -193,6 +193,7 @@ class PanScrapeService {
     required String itemKey,
     bool force = false,
     String? parentActressName,
+    String parentFolderName = '',
     int sizeBytes = 0,
     int? durationSeconds,
   }) async {
@@ -202,11 +203,16 @@ class PanScrapeService {
         itemKey: itemKey,
         force: force,
         parentActressName: parentActressName,
+        parentFolderName: parentFolderName,
         sizeBytes: sizeBytes,
         durationSeconds: durationSeconds,
       );
-      unawaited(_recordLog(identity, itemKey, outcome,
-          sizeBytes: sizeBytes, durationSeconds: durationSeconds));
+      // 缓存命中不重复记账（12.92：同一条目日志出现 9 次，
+      // 多是墙重建反复读缓存）——只记真跑链/手动强刮。
+      if (!outcome.fromCache) {
+        unawaited(_recordLog(identity, itemKey, outcome,
+            sizeBytes: sizeBytes, durationSeconds: durationSeconds));
+      }
       return outcome;
     } catch (error) {
       unawaited(_scrapeLog.record(
@@ -292,6 +298,7 @@ class PanScrapeService {
     // 父文件夹是纯女优名时传该女优名（自动队列从文件夹名识别后
     // 传入）：链查不到时据此关联，不编造。
     String? parentActressName,
+    String parentFolderName = '',
     // 原始文件的大小/时长（自动队列手里有原始文件时传入）：
     // 写缓存时随记录落盘，墙上 mp4 大小/时长广告口径用；
     // 没给时（多媒体页手动重刮手里没有原始文件）put 按旧值
@@ -323,13 +330,32 @@ class PanScrapeService {
         // 变→force 进来）或用户手动重刮（force），时间
         // 流逝本身不作废已刮成果。
         if (!cached.isNegative) {
-          return _outcome(
-            identity,
-            cached.meta,
-            fromCache: true,
-            visited: const [],
-          );
-        }
+          final meta = cached.meta!;
+          final isFallback = meta.fieldSources['fallback'] == 'file';
+          final staleFallback =
+              isFallback &&
+              _nowMs() - cached.atMs >=
+                  settings.negativeCacheTtl.inMilliseconds;
+          // 识别口径变了的旧正记录不认（12.92 日期番号旧记录
+          // kind=coded、actresses=云下载）：厂商钥匙对不上或
+          // 女优是系统夹名时重刮。
+          final staleIdentity =
+              (identity.studio != null &&
+                  cached.identityKey != identity.stableKey) ||
+              meta.actresses.any(panIsSystemFolderName);
+          if (!staleFallback && !staleIdentity) {
+            return _outcome(
+              identity,
+              meta,
+              fromCache: true,
+              visited: const [],
+            );
+          }
+        } else if (cached.identityKey != identity.stableKey &&
+            identity.studio != null) {
+          // 日期番号旧负记录是裸日期钥匙（同号串厂商），不认，
+          // 按新厂商钥匙重跑无码链。
+        } else {
         // 负记录只是「上次没刮到」：仍按负缓存时长到期
         // 重试，新片入库/站点恢复后能补上。
         final age = _nowMs() - cached.atMs;
@@ -372,6 +398,7 @@ class PanScrapeService {
             );
           }
           return _outcome(identity, null, fromCache: true, visited: const [], reason: cached.reason);
+        }
         }
       }
     }
@@ -453,6 +480,10 @@ class PanScrapeService {
     for (final siteId in chain) {
       final adapter = adapters[siteId];
       if (adapter == null) continue;
+      // B 层登记站只有规格无真取数（12.92）：逐个走只占站锁
+      // 与限速间隔、全链 139 站耗时主因——直接跳过，不记
+      // visited、不占锁。真取数站全走完仍查不到即终局。
+      if (adapter is PanSpecOnlyAdapter) continue;
       visited.add(siteId);
       final fetched = await _fetchWithRateLimit(adapter, effective);
       if (fetched.errored) chainErrored = true;
@@ -469,7 +500,9 @@ class PanScrapeService {
     // 父文件夹是纯女优名（2026-12-11 报障）：文件夹名是用户
     // 自己分的归属，不是编的数据——链查不到 / 查到了没女优
     // 时按文件夹归属关联，不让它掉进「未识别」。
-    final parentName = (parentActressName ?? '').trim();
+    var parentName = (parentActressName ?? '').trim();
+    // 系统/分类夹名不许当女优（12.92：云下载当女优）。
+    if (panIsSystemFolderName(parentName)) parentName = '';
     if (parentName.isNotEmpty) {
       if (merged == null) {
         merged = PanScrapedMeta(
@@ -503,6 +536,30 @@ class PanScrapeService {
             'actresses': 'folder',
           },
         );
+      }
+    }
+
+    // 文件名兜底进墙（12.92）：链全落空但条目本身可归类时，
+    // 用文件名当标题、按分型/文件名特征归类，partial 正常进
+    // 墙可点播，不永久挂未识别。fieldSources 标记 fallback，
+    // 负缓存周期后可重刮补真资料（见缓存读口径）。
+    if (merged == null && !chainErrored) {
+      merged = _fallbackMeta(
+        effective,
+        parentFolderName: parentFolderName,
+        actressMissed: actressMissed,
+        originalIdentity: identity,
+        sizeBytes: sizeBytes,
+        durationSeconds: durationSeconds,
+      );
+    } else if (merged != null &&
+        panClassify(effective, merged) == 'unidentified') {
+      final category = panFallbackCategory(
+        rawName: effective.rawName,
+        parentFolderName: parentFolderName,
+      );
+      if (category != null) {
+        merged = _withFallbackCategory(merged, category);
       }
     }
 
@@ -584,6 +641,115 @@ class PanScrapeService {
       visited: visited,
       chainErrored: chainErrored,
       reason: reason,
+    );
+  }
+
+  PanScrapedMeta _withFallbackCategory(
+    PanScrapedMeta meta,
+    String category,
+  ) => PanScrapedMeta(
+    title: meta.title.isNotEmpty ? meta.title : '',
+    originalTitle: meta.originalTitle,
+    cover: meta.cover,
+    poster: meta.poster,
+    coverNoWatermark: meta.coverNoWatermark,
+    stills: meta.stills,
+    overview: meta.overview,
+    actresses: meta.actresses,
+    actressAvatars: meta.actressAvatars,
+    rating: meta.rating,
+    releaseDate: meta.releaseDate,
+    series: meta.series,
+    maker: meta.maker,
+    director: meta.director,
+    durationMinutes: meta.durationMinutes,
+    code: meta.code,
+    tmdbId: meta.tmdbId,
+    sourceSite: meta.sourceSite,
+    fieldSources: {...meta.fieldSources, 'fallbackCategory': category},
+  );
+
+  /// 链落空的文件名兜底（见调用处注释）。非视频文件、广告
+  /// 形、真判不出类别的回 null 留未识别。
+  PanScrapedMeta? _fallbackMeta(
+    PanScrapeIdentity effective, {
+    required String parentFolderName,
+    required bool actressMissed,
+    required PanScrapeIdentity originalIdentity,
+    int sizeBytes = 0,
+    int? durationSeconds,
+  }) {
+    final name = effective.rawName.trim();
+    if (name.isEmpty || panIsSystemFolderName(name)) return null;
+    final ext = fileExtension(name);
+    if (panIsKnownNonVideoFile(name)) return null;
+    if (panNameHasAdKeyword(name) ||
+        panNameHasAdBrandDomain(name) ||
+        panNameIsAdDomainFile(name) ||
+        panMp4IsSmallOrShortAd(
+          name: name,
+          sizeBytes: sizeBytes,
+          durationSeconds: durationSeconds,
+        )) {
+      return null;
+    }
+    final title = ext.isEmpty
+        ? name
+        : name.substring(0, name.length - ext.length - 1);
+    if (title.trim().length < 2) return null;
+    String? category;
+    var actresses = const <String>[];
+    switch (effective.kind) {
+      case PanScrapeKind.coded:
+        category = 'coded';
+      case PanScrapeKind.uncensored:
+        category = 'uncensored';
+      case PanScrapeKind.fc2:
+        category = 'fc2';
+      case PanScrapeKind.cid:
+        category = 'amateur';
+      case PanScrapeKind.domestic:
+        category = 'domestic_adult';
+      case PanScrapeKind.actress:
+        category = 'actress';
+      case PanScrapeKind.film:
+        if (actressMissed) {
+          final person = originalIdentity.actressName ?? name;
+          // 欧美演员名（Parker Ambrose 类）归欧美；日文/中文
+          // 人名库里查不到不编造女优，留未识别（旧口径）。
+          if (RegExp(r'^[A-Za-z ]+$').hasMatch(person)) {
+            actresses = [person];
+            category = 'western';
+          }
+        } else {
+          category = panFallbackCategory(
+            rawName: name,
+            parentFolderName: parentFolderName,
+          );
+          // 视频文件且标题像真片名（非乱码串）时归电影进墙；
+          // 无扩展名裸串（BTRGFJF 类）判不出留未识别。
+          if (category == null &&
+              ext.isNotEmpty &&
+              title.trim().length >= 4 &&
+              RegExp(r'[A-Za-z\u4E00-\u9FFF\u3040-\u30FF]{4}')
+                  .hasMatch(title)) {
+            category = 'movie';
+          }
+        }
+    }
+    if (category == null) return null;
+    return PanScrapedMeta(
+      title: title,
+      actresses: actresses,
+      maker: panStudioLabels[effective.studio] ?? '',
+      code: effective.code ?? effective.cid ?? '',
+      sourceSite: 'file',
+      fieldSources: {
+        'title': 'file',
+        'fallback': 'file',
+        'fallbackCategory': category,
+        if (actresses.isNotEmpty) 'actresses': 'file',
+      },
     );
   }
 

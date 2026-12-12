@@ -14,6 +14,51 @@ import 'pan_scrape_adapter.dart';
 import 'pan_scrape_identify.dart';
 import 'pan_scrape_models.dart';
 
+
+/// 在线查询变体（12.92 日期番号）：JavDB 番号带厂商全名
+/// （CARIBBEANCOM-092926-001 / 1PONDO-092226_001 /
+/// PACOPACOMAMA-092926_100），裸日期搜不到；JavBus/AVSOX
+/// 等也试厂商形。非日期番号只回原番号。
+List<String> panCodeQueryVariants(PanScrapeIdentity identity) {
+  final code = identity.code ?? '';
+  if (code.isEmpty) return const [];
+  final studio = identity.studio;
+  if (studio == null) return [code];
+  final parts = code.split('-');
+  if (parts.length != 2) return [code];
+  final d = parts[0], n = parts[1];
+  return switch (studio) {
+    'carib' => ['CARIBBEANCOM-$d-$n', 'CARIB-$d-$n', code],
+    '1pon' => ['1PONDO-${d}_$n', '1PON-${d}_$n', code],
+    'paco' => ['PACOPACOMAMA-${d}_$n', 'PACO-${d}_$n', code],
+    'heyzo' => ['HEYZO-$n', code],
+    '10musume' => ['10MUSUME-${d}_$n', code],
+    'kin8' => ['KIN8-${d}_$n', code],
+    _ => [code],
+  };
+}
+
+/// 番号归一比对键：大写、剥分隔符（厂商形与裸日期形同键
+/// 时靠厂商词区分，见 [panNumberMatches]）。
+String panNumberKey(String number) =>
+    number.toUpperCase().replaceAll(RegExp(r'[-_\s]'), '');
+
+/// 站点回的 number 是否就是要找的作品：归一后与任一查询
+/// 变体相等；日期番号还要求厂商词对得上（裸日期 number
+/// 不认——同号不同厂商会串片，12.92 日志实据）。
+bool panNumberMatches(PanScrapeIdentity identity, String number) {
+  final key = panNumberKey(number);
+  if (key.isEmpty) return false;
+  final variants = panCodeQueryVariants(identity);
+  if (identity.studio == null) {
+    return variants.any((v) => panNumberKey(v) == key);
+  }
+  // 日期番号：只认带厂商词的变体（最后一个是裸日期，不认）。
+  return variants
+      .take(variants.length - 1)
+      .any((v) => panNumberKey(v) == key);
+}
+
 /// 本地女优库适配器：零网络，entriesForCodes 按番号直查，
 /// 行字段全量映射（封面/标题/女优/简介/日期/头像）。
 class PanLocalAdapter extends PanScrapeAdapter {
@@ -42,11 +87,37 @@ class PanLocalAdapter extends PanScrapeAdapter {
       return null;
     }
     final slug = filmSlugCode(code);
-    for (final entry in entries) {
-      if (filmSlugCode(entry.vodId) != slug &&
-          filmSlugCode(entry.vodCode) != slug) {
-        continue;
-      }
+    final matches = [
+      for (final entry in entries)
+        if (filmSlugCode(entry.vodId) == slug ||
+            filmSlugCode(entry.vodCode) == slug)
+          entry,
+    ];
+    // 日期番号同号防串（12.92）：裸日期键同号不同厂商在库里
+    // 撞车（092226_001 一本道拿到加勒比标题）。能按 typeName/
+    // site/remarks 里的厂商词筛出唯一一条才认；筛不出且多条
+    // 时宁可落空走在线/partial，不拿错片资料。
+    var pool = matches;
+    final studio = ctx.identity.studio;
+    if (studio != null && matches.length > 1) {
+      final words = switch (studio) {
+        'carib' => ['carib', '加勒比'],
+        '1pon' => ['1pon', '一本道'],
+        'paco' => ['paco'],
+        _ => [studio],
+      };
+      pool = [
+        for (final e in matches)
+          if (words.any(
+            (w) => '${e.typeName} ${e.site} ${e.vodRemarks} ${e.vodName}'
+                .toLowerCase()
+                .contains(w),
+          ))
+            e,
+      ];
+      if (pool.length != 1) return null;
+    }
+    for (final entry in pool) {
       final actresses = [
         for (final name in entry.vodActor.split(RegExp(r'[,，、/]')))
           if (name.trim().isNotEmpty) name.trim(),
@@ -95,14 +166,16 @@ class PanJavdbAdapter extends PanScrapeAdapter {
       }
       final code = identity.code;
       if (code == null || code.isEmpty) return null;
-      final movies = await client.searchMovies(code);
-      final wanted = code.trim().toUpperCase();
       JavdbMovie? hit;
-      for (final movie in movies) {
-        if (movie.number.trim().toUpperCase() == wanted) {
-          hit = movie;
-          break;
+      for (final variant in panCodeQueryVariants(identity)) {
+        final movies = await client.searchMovies(variant);
+        for (final movie in movies) {
+          if (panNumberMatches(identity, movie.number)) {
+            hit = movie;
+            break;
+          }
         }
+        if (hit != null) break;
       }
       if (hit == null) return null;
       return await _toMeta(client, hit, ctx, code: code);
@@ -287,8 +360,19 @@ class PanJavbusAdapter extends PanScrapeAdapter {
     final code = ctx.identity.code;
     if (code == null || code.isEmpty) return null;
     try {
-      final html = await ctx.deps.get('https://www.javbus.com/$code');
-      final title = panHtmlAttr(html, r'<h3>(.*?)</h3>');
+      var html = '';
+      var title = '';
+      for (final variant in panCodeQueryVariants(ctx.identity)) {
+        html = await ctx.deps.get('https://www.javbus.com/$variant');
+        title = panHtmlAttr(html, r'<h3>(.*?)</h3>');
+        // 日期番号要求标题带厂商形番号，防裸日期串片。
+        if (title.isNotEmpty &&
+            (ctx.identity.studio == null ||
+                panNumberKey(title).contains(panNumberKey(variant)))) {
+          break;
+        }
+        title = '';
+      }
       if (title.isEmpty) return null;
       final cover = panHtmlAttr(
         html,
@@ -325,9 +409,16 @@ class PanJavlibraryAdapter extends PanScrapeAdapter {
     final code = ctx.identity.code;
     if (code == null || code.isEmpty) return null;
     try {
-      final html = await ctx.deps.get(
-        'http://www.javlibrary.com/cn/vl_searchbyid.php?keyword=$code',
-      );
+      var html = '';
+      for (final variant in panCodeQueryVariants(ctx.identity)) {
+        html = await ctx.deps.get(
+          'http://www.javlibrary.com/cn/vl_searchbyid.php?keyword=$variant',
+        );
+        if (html.contains('video_jacket_img') ||
+            html.contains('video_title')) {
+          break;
+        }
+      }
       final cover = panHtmlAttr(
         html,
         r'id="video_jacket_img"[^>]*src="([^"]+)"',
@@ -369,13 +460,17 @@ class PanAvsoxAdapter extends PanScrapeAdapter {
     final code = ctx.identity.code;
     if (code == null || code.isEmpty) return null;
     try {
-      final search = await ctx.deps.get(
-        'https://avsox.click/cn/search/${Uri.encodeComponent(code)}',
-      );
-      final detailPath = panHtmlAttr(
-        search,
-        r'href="(https://avsox\.click/cn/movie/[a-z0-9]+)"',
-      );
+      var detailPath = '';
+      for (final variant in panCodeQueryVariants(ctx.identity)) {
+        final search = await ctx.deps.get(
+          'https://avsox.click/cn/search/${Uri.encodeComponent(variant)}',
+        );
+        detailPath = panHtmlAttr(
+          search,
+          r'href="(https://avsox\.click/cn/movie/[a-z0-9]+)"',
+        );
+        if (detailPath.isNotEmpty) break;
+      }
       if (detailPath.isEmpty) return null;
       final html = await ctx.deps.get(detailPath);
       final cover = panHtmlAttr(

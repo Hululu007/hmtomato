@@ -168,6 +168,20 @@ String fileExtension(String name) {
   return name.substring(dot + 1).toLowerCase();
 }
 
+/// 已知非视频扩展名（12.92）：图片/字幕/音频/网址/文档/压缩
+/// 包等不入刮削队列。只认已知表——域名形文件名（odnbt.com@
+/// OFJE588）的点后不是扩展名，不能误跳正片。
+const panKnownNonVideoExtensions = <String>{
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif',
+  'srt', 'ass', 'ssa', 'vtt', 'sub', 'smi', 'sbv', 'lrc',
+  'mp3', 'flac', 'wav', 'aac', 'm4a', 'ogg', 'opus', 'wma', 'ape',
+  'url', 'lnk', 'nfo', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt',
+  'zip', 'rar', '7z', 'tar', 'gz', 'torrent', 'json', 'xml', 'csv',
+};
+
+bool panIsKnownNonVideoFile(String name) =>
+    panKnownNonVideoExtensions.contains(fileExtension(name));
+
 /// 是否 STRM 指针文件。
 bool isStrmFile(String name) => fileExtension(name) == 'strm';
 

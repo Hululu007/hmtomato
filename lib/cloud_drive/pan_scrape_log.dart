@@ -37,6 +37,10 @@ class PanScrapeLog {
   Future<void> _pending = Future<void>.value();
   File? _file;
 
+  /// 本进程内已记签名（12.92 去重）：同条目同结果重复记账
+  /// 直接跳过——墙重建/队列重试不该把日志刷成 9 条一样。
+  final _seenSignatures = <String>{};
+
   static Future<Directory> _defaultDirectory() async {
     final support = await getApplicationSupportDirectory();
     return Directory('${support.path}/${AppLog.logDirName}');
@@ -67,6 +71,9 @@ class PanScrapeLog {
     bool complete = false,
     String reason = '',
   }) {
+    final signature = '$itemKey|$result|$code|$title|$reason';
+    if (!_seenSignatures.add(signature)) return Future<void>.value();
+    if (_seenSignatures.length > 20000) _seenSignatures.clear();
     final line = formatRecord(
       time: _now(),
       providerId: providerId,
@@ -105,7 +112,11 @@ class PanScrapeLog {
     String reason = '',
   }) {
     String field(String key, Object? value) {
+      // 乱码清洗（12.92）：替换字符/控制字符不进日志，
+      // reason=� 这类导出乱码在源头堵住。
       final text = '${value ?? ''}'
+          .replaceAll('\uFFFD', '')
+          .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '')
           .replaceAll('\\', r'\\')
           .replaceAll('\r', r'\r')
           .replaceAll('\n', r'\n')
@@ -141,7 +152,9 @@ class PanScrapeLog {
     if (!file.existsSync()) return;
     final size = file.lengthSync();
     if (size <= maxBytes) {
-      // 条数上限也要守：短行很多时字节可能还没到上限。
+      // 条数上限也要守；每行至少 60+ 字节，文件还小就不必
+      // 每追加一条全量读行数（旧版 O(n²) 拖慢刮削记账）。
+      if (size < maxEntries * 48) return;
       final lines = await file.readAsLines();
       if (lines.length <= maxEntries) return;
       await _rewrite(file, lines.sublist(lines.length - maxEntries));
@@ -181,7 +194,7 @@ class PanScrapeLog {
     try {
       final file = await _resolveFile();
       if (!file.existsSync()) return '';
-      return await file.readAsString();
+      return utf8.decode(await file.readAsBytes(), allowMalformed: true);
     } catch (_) {
       return '';
     }

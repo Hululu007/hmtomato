@@ -252,7 +252,7 @@ void main() {
       expect(outcome.meta!.fieldSources['stills'], 'dmm');
     });
 
-    test('全链落空：meta 为 null、分类未识别、不编造', () async {
+    test('全链落空 coded：文件名兜底 partial 进墙有码（12.92）', () async {
       final adapters = <String, PanScrapeAdapter>{
         'local': _FakeAdapter('local', (_) async => null),
         'javdb': _FakeAdapter('javdb', (_) async => null),
@@ -265,9 +265,12 @@ void main() {
         panIdentify('ZZZ-999 某片.mkv'),
         itemKey: 'pan115|f3',
       );
-      expect(outcome.meta, isNull);
+      // 12.92 新口径：番号提到但全链查不到，用文件名标题
+      // partial 进墙（不编造封面/女优），不永久挂未识别。
+      expect(outcome.meta, isNotNull);
+      expect(outcome.meta!.cover, isEmpty);
       expect(outcome.complete, isFalse);
-      expect(outcome.categoryId, 'unidentified');
+      expect(outcome.categoryId, 'coded');
     });
 
     test('未勾选的站被跳过（勾选式启停生效）', () async {

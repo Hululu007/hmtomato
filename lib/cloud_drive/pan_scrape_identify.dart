@@ -50,6 +50,7 @@ class PanScrapeIdentity {
     this.cid,
     this.parsed,
     this.actressName,
+    this.studio,
   });
 
   final PanScrapeKind kind;
@@ -72,6 +73,12 @@ class PanScrapeIdentity {
 
   final String? actressName;
 
+  /// 日期番号厂商（carib/1pon/paco/heyzo/10musume/kin8）：
+  /// 092926-001-CARIB 这类后缀/前缀厂商词（12.92）。裸日期
+  /// 番号同号不同厂商是不同作品，稳定钥匙与在线查询都靠它
+  /// 区分；非日期番号为 null。
+  final String? studio;
+
   /// 链键（对 PanScrapeSettings.chains 的键；actress 型不走
   /// 站点链——服务层先跑女优名匹配，匹配不上才转 film 链，
   /// 故本键只作标记，不对应 settings 里的链）。
@@ -92,7 +99,9 @@ class PanScrapeIdentity {
       case PanScrapeKind.coded:
       case PanScrapeKind.uncensored:
       case PanScrapeKind.fc2:
-        return 'code:${code ?? ''}';
+        return studio == null
+            ? 'code:${code ?? ''}'
+            : 'code:${code ?? ''}@$studio';
       case PanScrapeKind.cid:
         return 'cid:${cid ?? ''}';
       case PanScrapeKind.domestic:
@@ -261,6 +270,69 @@ String? _prefixedCanonicalRescue(String stripped) {
   return null;
 }
 
+
+/// 系统/分类文件夹名（12.92）：云下载/全部/最近接收这类是网盘
+/// 系统夹或分类夹，绝不是女优名——日志里 partial 的
+/// actresses=云下载 就是父夹名被当女优。识别与父夹兜底共用。
+const panSystemFolderNames = {
+  '云下载', '全部', '最近接收', '影音娱乐', '有码', '无码', '欧美',
+  '国产', '合辑', '合集', '电影', '电视剧', '动漫', '综艺', '纪录片',
+  '短剧', '直播', '我的收藏', '收藏', '最近观看', '继续观看',
+  '最近加入', '未识别', '广告', '其他', '文件夹', '下载', '云盘',
+  '网盘', '视频', '影视', '素人', '女优', '女优作品', 'fc2',
+  'all', 'downloads', 'download', 'movies', 'movie', 'videos',
+  'video', 'recent', 'favorites', 'favorite',
+};
+
+bool panIsSystemFolderName(String name) =>
+    panSystemFolderNames.contains(name.trim().toLowerCase());
+
+/// 日期番号厂商词 → 厂商键（12.92 加勒比/一本道/Paco）：
+/// 文件名后缀（092926-001-CARIB）或前缀（1PONDO-092226_001、
+/// Carib-072915-932）都认。JavDB 番号形态带厂商全名
+/// （CARIBBEANCOM-092926-001 / 1PONDO-092226_001 /
+/// PACOPACOMAMA-092926_100），查询变体见适配器。
+const panDateCodeStudios = <String, String>{
+  'CARIBBEANCOM': 'carib',
+  'CARIBBEAN': 'carib',
+  'CARIB': 'carib',
+  '1PONDO': '1pon',
+  '1PON': '1pon',
+  'PACOPACOMAMA': 'paco',
+  'PACO': 'paco',
+  'HEYZO': 'heyzo',
+  '10MUSUME': '10musume',
+  'KIN8': 'kin8',
+};
+
+/// 厂商键 → 显示名（partial 进墙的 maker 字段）。
+const panStudioLabels = <String, String>{
+  'carib': '加勒比',
+  '1pon': '一本道',
+  'paco': 'Paco',
+  'heyzo': 'HEYZO',
+  '10musume': '天然むすめ',
+  'kin8': '金8天国',
+};
+
+/// 日期番号形态：MMDDYY-XXX 或 MMDDYY_XXX（6 位日期+3 位序号）。
+final panDateCodePattern = RegExp(r'(\d{6})[-_](\d{3})(?!\d)');
+
+/// 从文件名认日期番号厂商：必须同时有日期番号形态与厂商词
+/// （独立成词，前缀/后缀均可），只有日期没厂商不猜。
+String? panDateCodeStudio(String rawName) {
+  if (!panDateCodePattern.hasMatch(rawName)) return null;
+  final upper = rawName.toUpperCase();
+  for (final entry in panDateCodeStudios.entries) {
+    if (RegExp(
+      '(?<![A-Z0-9])${entry.key}(?![A-Z0-9])',
+    ).hasMatch(upper)) {
+      return entry.value;
+    }
+  }
+  return null;
+}
+
 /// 主识别：文件名/文件夹名 → 分型与钥匙。
 PanScrapeIdentity panIdentify(String rawName) {
   final stripped = panStripNoise(rawName);
@@ -274,6 +346,20 @@ PanScrapeIdentity panIdentify(String rawName) {
   // 001HMNF071 提取器不认）。连写 cid 文法（259luxu 等数字
   // 厂牌本体）不经此口——其判别在下方 panExtractCid，不受
   // 归一影响（与番号归一批报告 §三⑦ 口径一致）。
+  // 0) 日期番号＋厂商词（12.92）：092926-001-CARIB /
+  // 092226_001-1PON / 092926_100-PACO。后缀厂商以前被剥掉、
+  // 只剩裸日期走有码链 139 站全落空；现认厂商、走无码链，
+  // code 保留裸日期形（本地库键），厂商进 studio 区分同号。
+  final studio = panDateCodeStudio(rawName);
+  if (studio != null) {
+    final m = panDateCodePattern.firstMatch(rawName)!;
+    return PanScrapeIdentity(
+      kind: PanScrapeKind.uncensored,
+      rawName: rawName,
+      code: '${m.group(1)}-${m.group(2)}',
+      studio: studio,
+    );
+  }
   var code = panCoverExtractCode(rawName);
   if (code != null && code.isNotEmpty) {
     code = actressCanonicalCode(code);
@@ -353,7 +439,8 @@ PanScrapeIdentity panIdentify(String rawName) {
   // 名走影视链。文件夹名是人名的报障（2026-12-10）就卡在
   // 这里：以前没有这一型，人名直接掉进下面的 film。
   final parsed = parseCloudFileName(rawName);
-  if (panLooksLikeBarePersonName(stripped, parsed)) {
+  if (!panIsSystemFolderName(stripped) &&
+      panLooksLikeBarePersonName(stripped, parsed)) {
     return PanScrapeIdentity(
       kind: PanScrapeKind.actress,
       rawName: rawName,

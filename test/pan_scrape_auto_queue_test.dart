@@ -264,7 +264,8 @@ void main() {
         panIdentify('IPX-123.mp4'),
         itemKey: 'pan115|pan115:f1',
       );
-      expect(outcome.meta, isNull);
+      // 12.92：coded 查不到文件名兜底 partial，chainErrored 仍假。
+      expect(outcome.meta, isNotNull);
       expect(outcome.chainErrored, isFalse);
     });
 

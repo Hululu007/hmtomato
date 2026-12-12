@@ -265,7 +265,18 @@ PanScrapeIdentity panIdentityFromStableKey(
   PanScrapedMeta? meta,
 }) {
   if (identityKey.startsWith('code:')) {
-    return panIdentify(identityKey.substring(5));
+    final body = identityKey.substring(5);
+    final at = body.lastIndexOf('@');
+    if (at > 0) {
+      // 日期番号厂商钥匙（12.92）：code:092926-001@carib
+      return PanScrapeIdentity(
+        kind: PanScrapeKind.uncensored,
+        rawName: meta?.title ?? body.substring(0, at),
+        code: body.substring(0, at),
+        studio: body.substring(at + 1),
+      );
+    }
+    return panIdentify(body);
   }
   if (identityKey.startsWith('cid:')) {
     // cid 钥匙本身已把分型钉死：直接构造，不再喂回识别
@@ -528,15 +539,22 @@ PanMediaWallData buildPanMediaWall({
       );
       continue;
     }
-    if (ext.isNotEmpty &&
-        kindFromExtension(record.fileName) != CloudFileKind.video) {
+    if (panIsKnownNonVideoFile(record.fileName)) {
       // 影视分组只收视频类（2026-12-11）：字幕/音频/图片等已知
       // 非视频类不是广告、也不是影片，进其他组。字幕附件与音频
       // 自有去处（字幕按文件名配对挂播、音频走听书/音频区），
       // 不删文件。无扩展名（文件夹、裸名文件）走原口径，不动。
       if (record.meta == null) {
-        negatives.add(
-          toEntry(itemKey, providerId, itemId, record, 'unidentified'),
+        // 非视频负记录（旧版把图片当影视刮的存量）进其他组，
+        // 不再挂未识别（12.92）。
+        positives.add(
+          toEntry(
+            itemKey,
+            providerId,
+            itemId,
+            record,
+            panMediaWallOtherGroupId,
+          ),
         );
       } else {
         positives.add(
@@ -572,11 +590,17 @@ PanMediaWallData buildPanMediaWall({
   negatives.sort(byRecent);
   ads.sort(byRecent);
 
+  bool isVideoEntry(PanMediaWallEntry e) =>
+      e.fileName.isEmpty ||
+      fileExtension(e.fileName).isEmpty ||
+      kindFromExtension(e.fileName) == CloudFileKind.video;
   final hero = [
     for (final entry in positives)
-      if (entry.backdrop.isNotEmpty || entry.cover.isNotEmpty) entry,
+      if (isVideoEntry(entry) &&
+          (entry.backdrop.isNotEmpty || entry.cover.isNotEmpty))
+        entry,
   ].take(heroLimit).toList();
-  final recent = positives.take(recentLimit).toList();
+  final recent = positives.where(isVideoEntry).take(recentLimit).toList();
 
   final groups = <PanMediaWallGroup>[];
   for (final category in panScrapeCategories) {

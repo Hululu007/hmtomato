@@ -74,6 +74,13 @@ final _varietyWords = RegExp(r'综艺|真人秀|脱口秀|variety', caseSensitiv
 /// - 刮削完全失败（meta 为 null）→ 未识别。
 String panClassify(PanScrapeIdentity identity, PanScrapedMeta? meta) {
   if (meta == null) return 'unidentified';
+  // 文件名兜底归类（12.92）：链查不到时按文件名/父夹归类进墙，
+  // 分类写在 fieldSources 里，墙重建时照此归组。
+  final fallback = meta.fieldSources['fallbackCategory'] ?? '';
+  if (fallback.isNotEmpty &&
+      panScrapeCategories.any((c) => c.id == fallback)) {
+    return fallback;
+  }
   switch (identity.kind) {
     case PanScrapeKind.fc2:
       return 'fc2';
@@ -218,4 +225,45 @@ Future<({bool moved, String reason})> panTryRealMove({
     folderName: plan.folderName,
   );
   return (moved: ok, reason: ok ? '已移动' : '引擎移动失败');
+}
+
+/// 文件名兜底归类（12.92 刮削日志批）：无番号合辑/国产/欧美
+/// 视频链上查不到时，按文件名与父文件夹名归类进墙（文件名当
+/// 标题可点播），不再永久挂未识别。判不出回 null（真识别不
+/// 了才留未识别）。口径以日志真实样本为准：
+/// - 合辑/合集/福利姬/国产词、中文长标题 → 国产成人；
+/// - 欧美厂牌词、父夹欧美、拉丁人名 → 欧美；
+/// - 假名标题 → 无码；父夹国产/合辑 → 国产成人。
+String? panFallbackCategory({
+  required String rawName,
+  String parentFolderName = '',
+}) {
+  final name = rawName.trim();
+  final parent = parentFolderName.trim();
+  if (name.isEmpty) return null;
+  if (RegExp(r'宣传|宣傳|网址|網址|发布器|發布器|游戏|遊戲|礼包|禮包')
+      .hasMatch(name)) {
+    return null;
+  }
+  final lower = name.toLowerCase();
+  if (RegExp(
+    r'blacked|brazzers|bangbros|realitykings|naughtyamerica|evilangel|digitalplayground|wicked|vixen|tushy|deeper|slayed|onlyfans|fansly',
+  ).hasMatch(lower)) {
+    return 'western';
+  }
+  if (parent.contains('欧美') || parent.toLowerCase() == 'western') {
+    return 'western';
+  }
+  if (RegExp(r'合辑|合集|福利姬|国产|國產|国语|國語|中文').hasMatch(name) ||
+      RegExp(r'合辑|合集|国产|國產').hasMatch(parent)) {
+    return 'domestic_adult';
+  }
+  if (RegExp(r'[\u3040-\u30FF]').hasMatch(name)) return 'uncensored';
+  final cjk = RegExp(r'[\u4E00-\u9FFF]').allMatches(name).length;
+  if (cjk >= 6) return 'domestic_adult';
+  if (RegExp(r'^[A-Za-z][A-Za-z .-]{3,40}$').hasMatch(name) &&
+      name.trim().split(RegExp(r'\s+')).length >= 2) {
+    return 'western';
+  }
+  return null;
 }

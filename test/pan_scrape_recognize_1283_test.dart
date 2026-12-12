@@ -217,12 +217,13 @@ void main() {
       expect(outcome.categoryId, 'actress');
     });
 
-    test('没有父女优时仍是未识别（不编造关联）', () async {
+    test('没有父女优时不编造关联（12.92 coded 兜底进墙）', () async {
       final outcome = await _service().scrape(
         panIdentify('odnbt.com@OFJE588'),
         itemKey: 'stub|v1',
       );
-      expect(outcome.categoryId, 'unidentified');
+      expect(outcome.categoryId, 'coded');
+      expect(outcome.meta!.actresses, isEmpty);
     });
   });
 

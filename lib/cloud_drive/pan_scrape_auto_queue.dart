@@ -62,7 +62,9 @@ String panAutoFingerprint(String providerId, CloudDriveFile file) =>
 /// 账整批失效、下一轮重喂一次（刮削缓存本身不动：正记录走缓存不打站；
 /// 负记录按现行逻辑重判）。识别／分型／匹配逻辑再改时把这个数 +1。
 /// 代际：0 = 12.79 及以前（没写过代际戳的旧账）；1 = 刮削识别代际。
-const int kPanScrapeRecognitionEpoch = 1;
+// 代际 2（12.92）：日期番号厂商识别＋文件名兜底归类＋非视频
+// 不入队，旧已办账整批重喂一次。
+const int kPanScrapeRecognitionEpoch = 2;
 
 /// 限流判定（2026-11-30 镜像批件①，火蚁定版口径）：错误
 /// 文案含「太频繁」/「429」/「rate limit」/「too many
@@ -1301,6 +1303,13 @@ class PanScrapeAutoQueue {
         }
         continue;
       }
+      // 非视频文件不入刮削队列（12.92 日志：未识别 751 里
+      // 459 条是 jpg/png/url 图片网址文件被当影视刮）。广告
+      // 扩展名已在上面处置；字幕/音频/图片等已知非视频类
+      // 直接跳过，不刮、不记账、不计未识别。文件夹照刮。
+      if (!file.isFolder) {
+        if (panIsKnownNonVideoFile(file.name)) continue;
+      }
       if (_doneFp[itemKey] == fingerprint) {
         // 指纹增量跳过（识别代际见 kPanScrapeRecognitionEpoch：
         // 代际变了时旧已办账在 restore 里已整批丢掉，不会走到这里）。
@@ -1468,6 +1477,7 @@ class PanScrapeAutoQueue {
             identity,
             itemKey: job.itemKey,
             parentActressName: parentActressName,
+            parentFolderName: job.folderName,
             // 大小/时长随任务带入服务层写缓存（墙上 mp4 大小/
             // 时长广告口径用）；小 mp4 不在入队时跳过——用户令
             // 是“判广告、归广告组”，得有记录墙才能归组，跳过
@@ -1536,7 +1546,12 @@ class PanScrapeAutoQueue {
       job.attempts++;
       job.errorStreak = 0;
       job.waitStreak = 0;
-      if (job.attempts >= maxAttempts) {
+      // 全链真跑一遍即终局（12.92）：真取数站都查过还查不
+      // 到，再跑两遍全链只是重复刮+重复记账（日志同条目
+      // 3 次）。链上真站不足 3 个（用户只勾一两站）时仍按
+      // maxAttempts 给足机会。抛错走 chainErrored 另一路。
+      if (job.attempts >= maxAttempts ||
+          outcome.visitedSites.length >= 3) {
         _markDone(job);
         _enqueueDisposal(
           PanAutoDisposalJob(
