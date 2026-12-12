@@ -24,6 +24,9 @@ import 'package:flutter/material.dart';
 import 'pan_scrape_adapter.dart';
 import 'pan_scrape_archive.dart';
 import 'pan_scrape_auto_queue.dart';
+import '../services/book_txt_export.dart';
+import '../services/playlet_share.dart';
+import 'pan_scrape_log.dart';
 import 'pan_scrape_settings.dart';
 
 class PanScrapeSettingsPage extends StatefulWidget {
@@ -33,6 +36,8 @@ class PanScrapeSettingsPage extends StatefulWidget {
     this.store,
     this.onStartScrape,
     this.progressOverride,
+    this.scrapeLog,
+    this.exportSink = const PlatformTxtSink(),
   });
 
   final PanScrapeSettings initial;
@@ -47,6 +52,12 @@ class PanScrapeSettingsPage extends StatefulWidget {
   /// 列还没启动时为空，副标题只显示静态说明）。测试可注入
   /// 假进度断言「刮削中」副标题。
   final ValueListenable<PanScrapeProgressSnapshot>? progressOverride;
+
+  /// 刮削日志（测试注入；缺省生产单例）。
+  final PanScrapeLog? scrapeLog;
+
+  /// TXT 导出通道（复用日志页/书籍导出同一路）。
+  final TxtSink exportSink;
 
   @override
   State<PanScrapeSettingsPage> createState() => _PanScrapeSettingsPageState();
@@ -63,6 +74,7 @@ class _PanScrapeSettingsPageState extends State<PanScrapeSettingsPage> {
   /// 打开后才启动（设置页从全局设置进、不经过网盘页时），
   /// 每次落盘后都重新解析一次。
   ValueListenable<PanScrapeProgressSnapshot>? _progress;
+  var _exportingLog = false;
 
   @override
   void initState() {
@@ -111,8 +123,15 @@ class _PanScrapeSettingsPageState extends State<PanScrapeSettingsPage> {
     await _store.save(next);
     _refreshProgress();
     if (next.autoScrape && !wasOn) {
-      // 由关变开：发起全量重刮（默认走后台队列启动点）。
+      // 由关变开：先把新设置喂给队列（否则队列服务还拿着旧
+      // 的关档、重刮请求会被吞），再发起全量重刮并起前台服务。
+      await PanScrapeAutoBootstrap.reloadSettings(next);
       await (widget.onStartScrape ?? PanScrapeAutoBootstrap.startScrape)();
+      _refreshProgress();
+    } else if (!next.autoScrape && wasOn) {
+      // 关掉即停：立刻喂新设置，泵停取新任务、前台服务撤掉，
+      // 不等返回设置页才生效。
+      await PanScrapeAutoBootstrap.reloadSettings(next);
       _refreshProgress();
     }
   }
@@ -126,12 +145,63 @@ class _PanScrapeSettingsPageState extends State<PanScrapeSettingsPage> {
     'domestic': '国产成人链',
   };
 
+  PanScrapeLog get _log => widget.scrapeLog ?? PanScrapeLog.instance;
+
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _exportScrapeLog() async {
+    if (_exportingLog) return;
+    setState(() => _exportingLog = true);
+    try {
+      final text = await _log.exportText();
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-'
+          '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final target = await widget.exportSink.saveText(
+        fileName: 'pan-scrape-log-$stamp.txt',
+        text: text,
+      );
+      _message(
+        '刮削日志已导出${target.isPublic ? '到 Downloads' : '到应用目录'}：${target.path}',
+      );
+    } on ExportWriteException catch (error) {
+      _message('导出失败：${error.message}');
+    } catch (_) {
+      _message('导出失败，请重试');
+    } finally {
+      if (mounted) setState(() => _exportingLog = false);
+    }
+  }
+
+  Future<void> _shareScrapeLog() async {
+    final text = await _log.exportText();
+    if (text.length > 100000) {
+      _message('刮削日志内容较多，请使用 TXT 导出');
+      return;
+    }
+    final outcome = await SharePlusLite.share(title: '网盘刮削日志', text: text);
+    _message(
+      outcome == ShareLaunchOutcome.launched ? '已调起分享' : '没有可用的分享应用，请使用 TXT 导出',
+    );
+  }
+
   Future<void> _resetDefaults() async {
+    final wasOn = _settings.autoScrape;
     await _store.reset();
     setState(() {
       _settings = PanScrapeDefaults.settings;
       _cookieController.text = '';
     });
+    if (wasOn) {
+      await PanScrapeAutoBootstrap.reloadSettings(_settings);
+      _refreshProgress();
+    }
   }
 
   @override
@@ -244,6 +314,31 @@ class _PanScrapeSettingsPageState extends State<PanScrapeSettingsPage> {
             _sectionTitle('站点链顺序（展开调序）'),
             for (final entry in _settings.chains.entries)
               _chainTile(entry.key, entry.value),
+            _sectionTitle('刮削日志'),
+            ListTile(
+              key: const ValueKey('pan-setting-export-log'),
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('导出刮削日志'),
+              subtitle: const Text(
+                '每条刮削结果都记日志；未识别带文件名与原因。导出为 TXT 到 Downloads',
+              ),
+              trailing: _exportingLog
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.chevron_right),
+              onTap: _exportingLog ? null : () => _exportScrapeLog(),
+            ),
+            ListTile(
+              key: const ValueKey('pan-setting-share-log'),
+              leading: const Icon(Icons.share_outlined),
+              title: const Text('分享刮削日志'),
+              subtitle: const Text('日志较多时请用上面的 TXT 导出'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _shareScrapeLog(),
+            ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: OutlinedButton(

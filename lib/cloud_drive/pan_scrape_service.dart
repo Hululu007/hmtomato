@@ -26,7 +26,9 @@ import 'pan_scrape_adapters_impl.dart';
 import 'pan_scrape_archive.dart';
 import 'pan_scrape_cache.dart';
 import 'pan_scrape_actress.dart';
+import 'cloud_drive_types.dart';
 import 'pan_scrape_identify.dart';
+import 'pan_scrape_log.dart';
 import 'pan_scrape_models.dart';
 import 'pan_scrape_settings.dart';
 
@@ -49,6 +51,7 @@ class PanScrapeOutcome {
     required this.fromCache,
     required this.visitedSites,
     this.chainErrored = false,
+    this.reason = '',
   });
 
   final PanScrapeIdentity identity;
@@ -71,6 +74,9 @@ class PanScrapeOutcome {
   /// 后台队列判「终局未识别」时用——抛错不算链走完，
   /// 不能据此判广告（2026-11-29 广告处置口径）。
   final bool chainErrored;
+
+  /// 未识别/失败原因（负缓存与刮削日志共用；成功为空）。
+  final String reason;
 }
 
 class PanScrapeService {
@@ -82,6 +88,7 @@ class PanScrapeService {
     PanAvatarFiller? avatarFiller,
     PanActressNameMatcher? actressMatcher,
     PanLocalDbChangedSince? localDbChangedSince,
+    PanScrapeLog? scrapeLog,
     Future<void> Function(Duration)? sleeper,
     int Function()? nowMs,
     // 等站锁放行的上限：站锁是 Completer 链，holder 悬住
@@ -97,6 +104,7 @@ class PanScrapeService {
        _actressMatcher = actressMatcher,
        _localDbChangedSince =
            localDbChangedSince ?? _defaultLocalDbChangedSince,
+       _scrapeLog = scrapeLog ?? PanScrapeLog.instance,
        _sleeper = sleeper ?? ((d) => Future<void>.delayed(d)),
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
@@ -127,6 +135,7 @@ class PanScrapeService {
   final PanAvatarFiller? _avatarFiller;
   final PanActressNameMatcher? _actressMatcher;
   final PanLocalDbChangedSince _localDbChangedSince;
+  final PanScrapeLog _scrapeLog;
   final Future<void> Function(Duration) _sleeper;
   final int Function() _nowMs;
 
@@ -183,6 +192,103 @@ class PanScrapeService {
     PanScrapeIdentity identity, {
     required String itemKey,
     bool force = false,
+    String? parentActressName,
+    int sizeBytes = 0,
+    int? durationSeconds,
+  }) async {
+    try {
+      final outcome = await _scrapeInternal(
+        identity,
+        itemKey: itemKey,
+        force: force,
+        parentActressName: parentActressName,
+        sizeBytes: sizeBytes,
+        durationSeconds: durationSeconds,
+      );
+      unawaited(_recordLog(identity, itemKey, outcome,
+          sizeBytes: sizeBytes, durationSeconds: durationSeconds));
+      return outcome;
+    } catch (error) {
+      unawaited(_scrapeLog.record(
+        providerId: _providerOf(itemKey),
+        itemKey: itemKey,
+        rawName: identity.rawName,
+        result: 'error',
+        kind: identity.kind.name,
+        code: identity.code ?? '',
+        reason: '刮削异常：$error',
+      ));
+      rethrow;
+    }
+  }
+
+  static String _providerOf(String itemKey) {
+    final split = itemKey.indexOf('|');
+    return split > 0 ? itemKey.substring(0, split) : '';
+  }
+
+  Future<void> _recordLog(
+    PanScrapeIdentity identity,
+    String itemKey,
+    PanScrapeOutcome outcome, {
+    required int sizeBytes,
+    required int? durationSeconds,
+  }) async {
+    final name = identity.rawName;
+    final isAd = panNameHasAdKeyword(name) ||
+        panNameHasAdBrandDomain(name) ||
+        panNameIsAdDomainFile(name) ||
+        panAutoAdExtensions.contains(fileExtension(name)) ||
+        panMp4IsSmallOrShortAd(
+          name: name,
+          sizeBytes: sizeBytes,
+          durationSeconds: durationSeconds,
+        );
+    final meta = outcome.meta;
+    final result = isAd
+        ? 'ad'
+        : meta == null
+            ? (outcome.chainErrored ? 'error' : 'unidentified')
+            : (outcome.complete ? 'identified' : 'partial');
+    var reason = outcome.reason;
+    if (result == 'ad' && reason.isEmpty) {
+      reason = '命中广告判定（关键词/品牌域名/裸域名/广告扩展名/小或短 mp4）';
+    } else if (result == 'unidentified' && reason.isEmpty) {
+      reason = outcome.fromCache
+          ? '负缓存记录：此前刮削未识别（旧记录未带原因）'
+          : _unidentifiedReason(
+              identity: outcome.identity,
+              visited: outcome.visitedSites,
+              chainErrored: outcome.chainErrored,
+              actressMissed: false,
+              actressName: identity.actressName ?? identity.rawName,
+            );
+    } else if (result == 'error' && reason.isEmpty) {
+      reason = '站点请求失败（网络或限流），后台会重试';
+    }
+    await _scrapeLog.record(
+      providerId: _providerOf(itemKey),
+      itemKey: itemKey,
+      rawName: name,
+      result: result,
+      kind: outcome.identity.kind.name,
+      code: meta?.code.isNotEmpty == true
+          ? meta!.code
+          : (outcome.identity.code ?? ''),
+      title: meta?.title ?? '',
+      actresses: meta?.actresses ?? const [],
+      categoryId: outcome.categoryId,
+      visitedSites: outcome.visitedSites,
+      fromCache: outcome.fromCache,
+      complete: outcome.complete,
+      reason: reason,
+    );
+  }
+
+  Future<PanScrapeOutcome> _scrapeInternal(
+    PanScrapeIdentity identity, {
+    required String itemKey,
+    bool force = false,
     // 父文件夹是纯女优名时传该女优名（自动队列从文件夹名识别后
     // 传入）：链查不到时据此关联，不编造。
     String? parentActressName,
@@ -203,6 +309,7 @@ class PanScrapeService {
         categoryId: 'unidentified',
         fromCache: false,
         visitedSites: const [],
+        reason: '成人（番号）链开关关闭，未刮削',
       );
     }
 
@@ -264,7 +371,7 @@ class PanScrapeService {
               ],
             );
           }
-          return _outcome(identity, null, fromCache: true, visited: const []);
+          return _outcome(identity, null, fromCache: true, visited: const [], reason: cached.reason);
         }
       }
     }
@@ -310,7 +417,7 @@ class PanScrapeService {
               visited: ['actress:${localMeta.sourceSite}'],
             );
           }
-          return _outcome(identity, null, fromCache: true, visited: const []);
+          return _outcome(identity, null, fromCache: true, visited: const [], reason: actressNeg.reason);
         }
       }
       final matched = await _matchActress(name);
@@ -476,6 +583,7 @@ class PanScrapeService {
       fromCache: false,
       visited: visited,
       chainErrored: chainErrored,
+      reason: reason,
     );
   }
 
@@ -596,6 +704,7 @@ class PanScrapeService {
     required bool fromCache,
     required List<String> visited,
     bool chainErrored = false,
+    String reason = '',
   }) {
     return PanScrapeOutcome(
       identity: identity,
@@ -605,6 +714,7 @@ class PanScrapeService {
       fromCache: fromCache,
       visitedSites: visited,
       chainErrored: chainErrored,
+      reason: reason,
     );
   }
 

@@ -20,10 +20,10 @@
 /// seriesId 字符串。本客户端在 [catalog]/[search] 时把引擎给的
 /// Drama 原样缓存进 [_seen]，detail 先查这份缓存；查不到（进程
 /// 重启后直接打开旧详情）就按引擎的 dramaId 约定拼一个最小
-/// Drama（id + source + 文件名占位标题）交给引擎——引擎自己的
-/// 条目缓存若还在（同一引擎实例刚拉过目录）就能取回真详情，
-/// 不在时引擎如实回「文件信息已过期」提示，本客户端把提示放进
-/// synopsis、选集为空，不编数据。
+/// Drama（id + source + 文件名占位标题）交给引擎——引擎会按
+/// 落盘缓存 → 内存目录页 → 父目录重列三路找回文件信息，
+/// 三路都找不回来才回「找不到该文件的信息」提示，本客户端把
+/// 提示放进 synopsis、选集为空，不编数据。
 ///
 /// 播放：engine.resolve 的 PlaybackPlan 映射成 [DramaPlaySource]
 /// （url + headers + forceMpv）。PlaybackPlan.forceMpv（光盘/ISO
@@ -236,6 +236,7 @@ class CloudDriveContentClient implements DramaSiteContentClient {
   Future<bool> seedFileEntry({
     required String fileId,
     required String fileName,
+    bool isFolder = false,
   }) async {
     if (fileId.isEmpty || fileName.isEmpty) return false;
     try {
@@ -244,8 +245,8 @@ class CloudDriveContentClient implements DramaSiteContentClient {
         file: CloudDriveFile(
           id: fileId,
           name: fileName,
-          isFolder: false,
-          kind: classifyCloudFile(name: fileName, isFolder: false),
+          isFolder: isFolder,
+          kind: classifyCloudFile(name: fileName, isFolder: isFolder),
         ),
       );
     } catch (_) {
@@ -268,7 +269,7 @@ class CloudDriveContentClient implements DramaSiteContentClient {
   @override
   Future<DramaSiteDetail> detail(String seriesId) async {
     if (isFolderItemId(seriesId)) {
-      throw StateError('这是文件夹，请在网盘页里打开它下钻浏览');
+      throw StateError('这是文件夹条目，无法直接打开详情');
     }
     final drama = _dramaFor(seriesId);
     final result = await _gateway.detail(drama);

@@ -39,6 +39,7 @@ import 'pan_scrape_ad_disposal.dart';
 import 'pan_scrape_adapters_impl.dart';
 import 'pan_scrape_cache.dart';
 import 'pan_scrape_identify.dart';
+import 'pan_scrape_foreground.dart';
 import 'pan_scrape_move_executor.dart';
 import 'pan_scrape_organize.dart';
 import 'pan_scrape_service.dart';
@@ -1915,6 +1916,10 @@ class PanScrapeAutoBootstrap {
   static Future<PanScrapeAutoQueue>? _starting;
   static PanScrapeAutoQueue? _queue;
   static Timer? _tickTimer;
+  static PanScrapeForegroundBridge _foreground =
+      MethodChannelPanScrapeForegroundBridge();
+  static bool _foregroundRunning = false;
+  static void Function()? _progressListener;
 
   static PanScrapeAutoQueue? get queueOrNull => _queue;
 
@@ -1928,7 +1933,62 @@ class PanScrapeAutoBootstrap {
     try {
       final queue = await start();
       queue.requestRescrape();
+      _syncForeground(queue);
     } catch (_) {}
+  }
+
+  /// 应用启动时调：刮削开关开着才装配队列续刮（进程被杀后
+  /// 重进不用先进网盘页）；关着什么都不做。
+  static Future<void> startIfEnabled() async {
+    try {
+      final settings = await PanScrapeSettingsStore().load();
+      if (!settings.autoScrape) return;
+      await start();
+    } catch (_) {}
+  }
+
+  /// 前台服务同步：开关开且队列在跑 → 常驻通知保活；
+  /// 刮完 → 完成通知撤服务；撞限流停下 → 停下通知撤服务
+  /// （等用户回应用手动继续，不无限保活）；关开关 → 直接撤。
+  static void _syncForeground(PanScrapeAutoQueue queue) {
+    final settings = queue.service.settings;
+    final snapshot = queue.progress.value;
+    final aggregate = snapshot.aggregate;
+    // 混合限流：一家撞限流停下、另一家还在刮时继续保活，
+    // 不能因汇总 rateLimited 把前台服务撤掉。
+    final anyRunning = snapshot.byProvider.values
+        .any((p) => p.active && !p.rateLimited);
+    final running = settings.autoScrape && anyRunning;
+    if (running) {
+      final text = aggregate.discovering
+          ? '正在发现网盘视频，已发现 ${aggregate.discovered} 条'
+          : '已刮 ${aggregate.scrapeDone}/${aggregate.scrapeTotal}';
+      final fraction = aggregate.scrapeTotal > 0
+          ? aggregate.scrapeDone / aggregate.scrapeTotal
+          : -1.0;
+      if (!_foregroundRunning) {
+        _foregroundRunning = true;
+        unawaited(_foreground.start(text));
+      } else {
+        unawaited(_foreground.update(text, fraction));
+      }
+      return;
+    }
+    if (!_foregroundRunning) return;
+    _foregroundRunning = false;
+    if (!settings.autoScrape) {
+      unawaited(_foreground.stop(success: true, text: '刮削开关已关闭'));
+    } else if (aggregate.rateLimited && !anyRunning) {
+      unawaited(_foreground.stop(
+        success: false,
+        text: '请求太频繁已停下，请回应用在刮削设置里继续',
+      ));
+    } else {
+      unawaited(_foreground.stop(
+        success: true,
+        text: '共刮 ${aggregate.scrapeDone} 条，结果已保存',
+      ));
+    }
   }
 
   /// 测试复位：停 30 秒定时器、清单例（下次 start 重建）。
@@ -1938,8 +1998,20 @@ class PanScrapeAutoBootstrap {
   static void resetForTest() {
     _tickTimer?.cancel();
     _tickTimer = null;
+    final listener = _progressListener;
+    if (listener != null) _queue?.progress.removeListener(listener);
+    _progressListener = null;
+    if (_foregroundRunning) {
+      _foregroundRunning = false;
+      unawaited(_foreground.stop(success: true, text: '刮削已停止'));
+    }
     _queue = null;
     _starting = null;
+  }
+
+  /// 测试注入前台服务桥（断言启停口径，不碰真通道）。
+  static void setForegroundBridgeForTest(PanScrapeForegroundBridge bridge) {
+    _foreground = bridge;
   }
 
   static Future<PanScrapeAutoQueue> _start() async {
@@ -2009,8 +2081,12 @@ class PanScrapeAutoBootstrap {
       queue.offerRefreshedFiles(providerId, folderId, newFiles);
     };
     _queue = queue;
+    void listener() => _syncForeground(queue);
+    _progressListener = listener;
+    queue.progress.addListener(listener);
     await queue.restore();
     queue.onLoggedInProviders(engine.loggedInDriveIds().toSet());
+    _syncForeground(queue);
     // 退避到点的任务靠定时器催泵（30 秒一档，队列空转无开销）。
     // 掉队／撞顶的活没轮可续时同档起新轮自愈，不用等用户回页。
     _tickTimer ??= Timer.periodic(
@@ -2039,6 +2115,7 @@ class PanScrapeAutoBootstrap {
     // 不用等 30 秒定时器或回页；关着时两调用都是空操作。
     queue.pumpNow();
     queue.resumeUnfinished();
+    _syncForeground(queue);
   }
 
   static Future<PanScrapeService> _buildService(

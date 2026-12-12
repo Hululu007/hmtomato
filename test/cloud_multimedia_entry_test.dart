@@ -14,7 +14,6 @@ import 'package:fqapp/cloud_drive/pan_scrape_auto_queue.dart';
 import 'package:fqapp/cloud_drive/pan_scrape_settings.dart';
 import 'package:fqapp/services/drama_site_content.dart';
 import 'package:fqapp/services/source_registry.dart';
-import 'package:fqapp/widgets/home/home_media_card.dart';
 import 'package:fqapp/widgets/home/home_tab_bar.dart';
 
 /// 假网关：按 (source, category, query) 记账并回夹具页。
@@ -169,207 +168,35 @@ void main() {
       }
     }
 
-    testWidgets('未登录：空态 + 去网盘登录钮', (tester) async {
+    testWidgets('未登录：空态提示去设置登录，首页无登入口', (tester) async {
       await tester.pumpWidget(
         scene(CloudMultimediaBody(driveEntries: () => const [])),
       );
       await settle(tester);
       expect(find.byKey(const ValueKey('pan-multimedia-empty')), findsOneWidget);
       expect(find.text('还没有登录任何网盘'), findsOneWidget);
+      expect(find.textContaining('设置 → 网盘'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('pan-multimedia-login-button')),
-        findsOneWidget,
+        findsNothing,
       );
-      // 首个用例：后台队列首次装配（引擎懒建）可能在收尾时才
-      // 完成、随后建 30 秒周期定时器；先停一次、放 1 秒假时间
-      // 让在途装配跑完、再停一次，免得收尾报定时器残留。
       PanScrapeAutoBootstrap.resetForTest();
       await tester.pump(const Duration(seconds: 1));
       PanScrapeAutoBootstrap.resetForTest();
     });
 
-    testWidgets('登录态：海报墙出文件夹与视频、文件夹带角标', (tester) async {
-      final gateway = _FakeGateway({
-        'cloud:pan115||': CatalogPage([
-          _folder('cloud:pan115', 'fld1', '电影收藏'),
-          _video('cloud:pan115', 'f1', '某部电影.mkv'),
-        ]),
-      });
-      await tester.pumpWidget(
-        scene(
-          CloudMultimediaBody(
-            driveEntries: () => [_drive('pan115', '115网盘')],
-            clientFactory: (id) =>
-                CloudDriveContentClient(providerId: id, gateway: gateway),
-            coverFetcher: (_) async => '',
-            metadataFetcher:
-                ({required String title, String? year, String? typeHint}) async =>
-                    null,
-          ),
-        ),
-      );
-      await settle(tester);
-      // 2026-11-30 起默认媒体库墙：本用例验文件夹网格，先切过去。
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-      await settle(tester);
-      expect(find.text('电影收藏'), findsOneWidget);
-      expect(find.text('某部电影.mkv'), findsOneWidget);
-      // 「文件夹」三字有两处同名：视图切换 chip 的标签与文件夹卡的
-      // 角标。本用例验的是角标，查找收窄到「电影收藏」卡内部，
-      // 不再全树裸找（裸找会撞 chip、期望 1 实际 2）。
-      expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('电影收藏'),
-            matching: find.byType(HomeMediaCard),
-          ),
-          matching: find.text('文件夹'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.widgetWithText(ChoiceChip, '全部网盘'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, '115网盘'), findsOneWidget);
-    });
-
-    testWidgets('点文件夹下钻、面包屑出现、返回回根', (tester) async {
-      final gateway = _FakeGateway({
-        'cloud:pan115||': CatalogPage([
-          _folder('cloud:pan115', 'fld1', '电影收藏'),
-        ]),
-        'cloud:pan115|fld1|': CatalogPage([
-          _video('cloud:pan115', 'f9', '夹中片.mp4'),
-        ]),
-      });
-      await tester.pumpWidget(
-        scene(
-          CloudMultimediaBody(
-            driveEntries: () => [_drive('pan115', '115网盘')],
-            clientFactory: (id) =>
-                CloudDriveContentClient(providerId: id, gateway: gateway),
-            coverFetcher: (_) async => '',
-            metadataFetcher:
-                ({required String title, String? year, String? typeHint}) async =>
-                    null,
-          ),
-        ),
-      );
-      await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-      await settle(tester);
-      await tester.tap(find.text('电影收藏'));
-      await settle(tester);
-      expect(find.text('夹中片.mp4'), findsOneWidget);
-      expect(
-        gateway.calls.any(
-          (c) => c.source == 'cloud:pan115' && c.category == 'fld1',
-        ),
-        isTrue,
-      );
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-back')));
-      await settle(tester);
-      expect(find.text('电影收藏'), findsOneWidget);
-      expect(find.text('夹中片.mp4'), findsNothing);
-    });
-
-    testWidgets('点视频走打开链（站号 + 条目）', (tester) async {
+    testWidgets('网盘首页只留轮播：无进度/chip/搜索/切换/最近加入/分类', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
           _video('cloud:pan115', 'f1', '某部电影.mkv'),
         ]),
       });
-      final opened = <({String siteId, DramaSiteItem item})>[];
       await tester.pumpWidget(
         scene(
           CloudMultimediaBody(
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
-            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
-            // 显式开刮削、不跟默认走。
-            scrapeSettings: PanScrapeDefaults.settings.copyWith(
-              autoScrape: true,
-            ),
-            coverFetcher: (_) async => '',
-            metadataFetcher:
-                ({required String title, String? year, String? typeHint}) async =>
-                    null,
-            onOpenItem: (context, siteId, item) =>
-                opened.add((siteId: siteId, item: item)),
-          ),
-        ),
-      );
-      await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-      await settle(tester);
-      await tester.tap(find.text('某部电影.mkv'));
-      await settle(tester);
-      expect(opened, hasLength(1));
-      expect(opened.single.siteId, 'cloud:pan115');
-      expect(opened.single.item.id, 'cloud:pan115:f1');
-    });
-
-    testWidgets('海报墙点卡（镜像批件①）：有文件名记录直达打开链、不弹文件夹视图', (tester) async {
-      final gateway = _FakeGateway({
-        'cloud:pan115||': CatalogPage([
-          _video('cloud:pan115', 'f1', '某部电影.mkv'),
-        ]),
-      });
-      final opened = <({String siteId, DramaSiteItem item})>[];
-      await tester.pumpWidget(
-        scene(
-          CloudMultimediaBody(
-            driveEntries: () => [_drive('pan115', '115网盘')],
-            clientFactory: (id) =>
-                CloudDriveContentClient(providerId: id, gateway: gateway),
-            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
-            // 靠进页自动富集把记录写进刮削缓存，显式开刮削。
-            scrapeSettings: PanScrapeDefaults.settings.copyWith(
-              autoScrape: true,
-            ),
-            coverFetcher: (_) async => '',
-            metadataFetcher:
-                ({required String title, String? year, String? typeHint}) async =>
-                    null,
-            onOpenItem: (context, siteId, item) =>
-                opened.add((siteId: siteId, item: item)),
-          ),
-        ),
-      );
-      await settle(tester);
-      // 先切文件夹视图让富集把记录写进刮削缓存（带文件名），
-      // 再切回墙：墙上应有这条卡。
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-      await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-wall')));
-      await settle(tester);
-      final wallCard = find.byType(HomeMediaCard);
-      expect(wallCard, findsWidgets);
-      await tester.tap(wallCard.first);
-      await settle(tester);
-      // 直达：走了打开链、没被弹去文件夹视图。
-      expect(opened, hasLength(1));
-      expect(opened.single.siteId, 'cloud:pan115');
-      expect(opened.single.item.id, 'cloud:pan115:f1');
-    });
-
-    testWidgets('切网盘源：只拉被选中的盘', (tester) async {
-      final gateway = _FakeGateway({
-        'cloud:pan115||': CatalogPage([
-          _video('cloud:pan115', 'f1', '115的片.mkv'),
-        ]),
-        'cloud:quark||': CatalogPage([
-          _video('cloud:quark', 'f2', '夸克的片.mkv'),
-        ]),
-      });
-      await tester.pumpWidget(
-        scene(
-          CloudMultimediaBody(
-            driveEntries: () => [
-              _drive('pan115', '115网盘'),
-              _drive('quark', '夸克网盘'),
-            ],
-            clientFactory: (id) =>
-                CloudDriveContentClient(providerId: id, gateway: gateway),
             coverFetcher: (_) async => '',
             metadataFetcher:
                 ({required String title, String? year, String? typeHint}) async =>
@@ -378,94 +205,85 @@ void main() {
         ),
       );
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-      await settle(tester);
-      // 全部网盘聚合：两家的片都在。
-      expect(find.text('115的片.mkv'), findsOneWidget);
-      expect(find.text('夸克的片.mkv'), findsOneWidget);
-      gateway.calls.clear();
-      await tester.tap(find.widgetWithText(ChoiceChip, '夸克网盘'));
-      await settle(tester);
-      expect(find.text('夸克的片.mkv'), findsOneWidget);
-      expect(find.text('115的片.mkv'), findsNothing);
-      expect(
-        gateway.calls.every((c) => c.source == 'cloud:quark'),
-        isTrue,
-      );
+      expect(find.byKey(const ValueKey('pan-multimedia-search')), findsNothing);
+      expect(find.byKey(const ValueKey('pan-multimedia-view-folder')), findsNothing);
+      expect(find.byKey(const ValueKey('pan-multimedia-view-wall')), findsNothing);
+      expect(find.byKey(const ValueKey('pan-multimedia-scrape-settings')), findsNothing);
+      expect(find.byKey(const ValueKey('pan-multimedia-manage')), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, '全部网盘'), findsNothing);
+      expect(find.text('最近加入'), findsNothing);
+      expect(find.text('搜索网盘视频'), findsNothing);
     });
 
-    testWidgets('番号封面补刮：无封面番号条目补上真封面', (tester) async {
+    testWidgets('轮播点视频直达打开链，不跳文件夹', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
           _video('cloud:pan115', 'f1', 'ABC-123 某作品.mkv'),
         ]),
       });
-      String? coveredCode;
+      final opened = <({String siteId, DramaSiteItem item})>[];
       await tester.pumpWidget(
         scene(
           CloudMultimediaBody(
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
-            // 2026-12-11 手动启动批：生产默认不自动刮，本用例
-            // 验进页自动补封面，显式开刮削、不跟默认走。
             scrapeSettings: PanScrapeDefaults.settings.copyWith(
               autoScrape: true,
             ),
-            coverFetcher: (code) async {
-              coveredCode = code;
-              return 'https://img.example/ABC-123.jpg';
-            },
+            coverFetcher: (_) async => 'https://img.example/ABC-123.jpg',
             metadataFetcher:
                 ({required String title, String? year, String? typeHint}) async =>
                     null,
+            onOpenItem: (context, siteId, item) =>
+                opened.add((siteId: siteId, item: item)),
           ),
         ),
       );
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
+      expect(find.text('ABC-123 某作品.mkv'), findsWidgets);
+      await tester.tap(find.text('ABC-123 某作品.mkv').first);
       await settle(tester);
-      expect(coveredCode, 'ABC-123');
-      final card = tester.widget<HomeMediaCard>(
-        find.byType(HomeMediaCard).first,
-      );
-      expect(card.item.cover, 'https://img.example/ABC-123.jpg');
+      expect(opened, hasLength(1));
+      expect(opened.single.siteId, 'cloud:pan115');
+      expect(opened.single.item.id, 'cloud:pan115:f1');
+      expect(find.byKey(const ValueKey('pan-multimedia-back')), findsNothing);
     });
 
-    testWidgets('搜索：提交后按关键词拉当前盘', (tester) async {
+    testWidgets('轮播点刮削文件夹直达详情，不下钻文件夹浏览', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
-          _video('cloud:pan115', 'f1', '根目录片.mkv'),
-        ]),
-        'cloud:pan115||关键词': CatalogPage([
-          _video('cloud:pan115', 'f2', '命中的片.mkv'),
+          _folder('cloud:pan115', 'fld1', 'ABC-123 作品夹'),
         ]),
       });
+      final opened = <({String siteId, DramaSiteItem item})>[];
       await tester.pumpWidget(
         scene(
           CloudMultimediaBody(
             driveEntries: () => [_drive('pan115', '115网盘')],
             clientFactory: (id) =>
                 CloudDriveContentClient(providerId: id, gateway: gateway),
-            coverFetcher: (_) async => '',
+            scrapeSettings: PanScrapeDefaults.settings.copyWith(
+              autoScrape: true,
+            ),
+            coverFetcher: (_) async => 'https://img.example/ABC-123.jpg',
             metadataFetcher:
                 ({required String title, String? year, String? typeHint}) async =>
                     null,
+            onOpenItem: (context, siteId, item) =>
+                opened.add((siteId: siteId, item: item)),
           ),
         ),
       );
       await settle(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey('pan-multimedia-search')),
-        '关键词',
-      );
-      await tester.testTextInput.receiveAction(TextInputAction.search);
+      expect(find.text('ABC-123 作品夹'), findsWidgets);
+      await tester.tap(find.text('ABC-123 作品夹').first);
       await settle(tester);
-      expect(find.text('命中的片.mkv'), findsOneWidget);
-      expect(
-        gateway.calls.any((c) => c.query == '关键词'),
-        isTrue,
-      );
+      expect(opened, hasLength(1));
+      expect(opened.single.siteId, 'cloud:pan115');
+      // 详情 id 是引擎 dramaId 形，不是 folder: 下钻形。
+      expect(opened.single.item.id, 'pan115:fld1');
+      expect(find.byKey(const ValueKey('pan-multimedia-back')), findsNothing);
     });
   });
 }

@@ -342,31 +342,28 @@ void main() {
         );
   });
 
-  testWidgets('01 刮前：原文件名海报墙、无分类行', (tester) async {
+  testWidgets('01 刮前：网盘首页空态/轮播、无搜索', (tester) async {
     await loadPreviewFonts(tester, lucide: true);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_scene(_body(scraped: false)));
     await _settle(tester);
-    // 2026-11-30 起默认媒体库墙：本预览拍文件夹视图，先切过去。
-    await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-    await _settle(tester);
-    expect(find.text('SSIS-001 某作品 1080p.mkv'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pan-multimedia-search')), findsNothing);
+    expect(find.byKey(const ValueKey('pan-multimedia-view-folder')), findsNothing);
     await _capture(tester, '01_before_scrape');
   });
 
-  testWidgets('02 刮后：刮后标题与分类筛选行', (tester) async {
+  testWidgets('02 刮后：刮后标题进轮播', (tester) async {
     await loadPreviewFonts(tester, lucide: true);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_scene(_body(scraped: true)));
     await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-    await _settle(tester);
-    expect(find.text('流浪地球2'), findsOneWidget);
-    expect(find.text('庆余年 第二季'), findsOneWidget);
+    // 只留轮播：刮后成果进 hero 轮播（无封面的条目不在轮播露面）。
+    expect(find.byKey(const ValueKey('pan-media-hero')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pan-multimedia-search')), findsNothing);
     await _capture(tester, '02_after_scrape');
     // 封面走网络图缓存，其内部一次性定时器用假时钟推完，
     // 避免测试收尾的 pending timer 断言（图已出）。

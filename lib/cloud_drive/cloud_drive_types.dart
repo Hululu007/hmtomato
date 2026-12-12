@@ -101,6 +101,44 @@ class CloudDriveFile {
     thumbnailUrl: thumbnailUrl,
     extra: extra,
   );
+
+  /// 落盘用：文件信息缓存（进程重启后恢复）只存这些字段，不含凭证。
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'isFolder': isFolder,
+    'kind': kind.name,
+    'sizeBytes': sizeBytes,
+    'modifiedMs': modifiedMs,
+    if (durationSeconds != null) 'durationSeconds': durationSeconds,
+    'thumbnailUrl': thumbnailUrl,
+    'extra': extra,
+  };
+
+  factory CloudDriveFile.fromJson(Map<String, dynamic> json) {
+    final kindName = json['kind'] as String? ?? 'other';
+    final kind = CloudFileKind.values.firstWhere(
+      (v) => v.name == kindName,
+      orElse: () => CloudFileKind.other,
+    );
+    final extraRaw = json['extra'];
+    return CloudDriveFile(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      isFolder: json['isFolder'] == true,
+      kind: kind,
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      modifiedMs: (json['modifiedMs'] as num?)?.toInt() ?? 0,
+      durationSeconds: (json['durationSeconds'] as num?)?.toInt(),
+      thumbnailUrl: json['thumbnailUrl'] as String? ?? '',
+      extra: extraRaw is Map
+          ? {
+              for (final e in extraRaw.entries)
+                e.key as String: (e.value ?? '').toString(),
+            }
+          : const {},
+    );
+  }
 }
 
 /// 扩展名 → 类型映射（小写比较，不带点）。
@@ -155,30 +193,67 @@ String? discTypeOfFolder(String name) {
   return null;
 }
 
-/// 解析 STRM 文件内容：取第一个非空行作为流地址。
+/// STRM 解析结果：流地址 + 文件里自带的请求头（Kodi 式
+/// `网址|User-Agent=...&Referer=...` 后缀）。
+class StrmTarget {
+  const StrmTarget(this.url, [this.headers = const {}]);
+  final String url;
+  final Map<String, String> headers;
+}
+
+/// 解析 STRM 文件内容：取第一个 http(s) 行作为流地址。
 ///
-/// 容错：开头的 BOM、空行、前后空白一律跳过/去掉；只有解析出
-/// http(s) 地址且带 host 时才返回，其余（空文件、相对地址、磁力
-/// 链等）一律返回 null，调用方按“内容不是有效的流地址”诚实报错，
-/// 不假播。只取第一行：多行内容不作播放列表。
-String? parseStrmContent(String content) {
+/// 容错：BOM、空行、`#` 注释行（含 #EXTM3U/#EXTINF 播放列表
+/// 式写法）一律跳过；地址后可带 Kodi 式请求头后缀
+/// `|User-Agent=...&Referer=...&Cookie=...`（值可 URL 编码）。
+/// 只有解析出带 host 的 http(s) 地址才返回，其余（空文件、
+/// 相对地址、磁力链等）返回 null，调用方诚实报错、不假播。
+/// 只取第一个地址行，多行不作播放列表。
+StrmTarget? parseStrmTarget(String content) {
   for (final rawLine in content.split('\n')) {
     var line = rawLine.trim();
-    // 行首 BOM（文件开头或空行后都可能出现）去掉再判。
     while (line.startsWith('\uFEFF')) {
       line = line.substring(1).trimLeft();
     }
-    if (line.isEmpty) continue;
-    final uri = Uri.tryParse(line);
+    if (line.isEmpty || line.startsWith('#')) continue;
+    var url = line;
+    var headers = const <String, String>{};
+    final pipe = line.indexOf('|');
+    if (pipe > 0) {
+      url = line.substring(0, pipe).trim();
+      headers = _parseStrmHeaders(line.substring(pipe + 1));
+    }
+    final uri = Uri.tryParse(url);
     if (uri == null) return null;
     if ((uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host.isNotEmpty) {
-      return line;
+      return StrmTarget(url, headers);
     }
     return null;
   }
   return null;
 }
+
+Map<String, String> _parseStrmHeaders(String text) {
+  final headers = <String, String>{};
+  for (final part in text.split('&')) {
+    final eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    final name = part.substring(0, eq).trim();
+    if (!RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name)) continue;
+    var value = part.substring(eq + 1).trim();
+    try {
+      value = Uri.decodeComponent(value);
+    } catch (_) {
+      // 解码失败就用原文，不因编码问题丢整条头。
+    }
+    if (value.isNotEmpty) headers[name] = value;
+  }
+  return headers;
+}
+
+/// 兼容旧调用：只取流地址。
+String? parseStrmContent(String content) => parseStrmTarget(content)?.url;
 
 /// 推广/说明类文件扩展名：网盘里常见的“点击进入”“地址发布页”都
 /// 是这类文件，不进列表。只排除这张表：视频/音频/图片/字幕/光盘
@@ -217,6 +292,9 @@ CloudFileKind classifyCloudFile({
   CloudFileKind? providerHint,
 }) {
   if (isFolder) return CloudFileKind.folder;
+  // .strm 是流指针视频：网盘 category 可能把它标成文本/其它，
+  // 扩展名优先，永远按视频进多媒体墙与刮削。
+  if (isStrmFile(name)) return CloudFileKind.video;
   if (providerHint != null && providerHint != CloudFileKind.other) {
     return providerHint;
   }

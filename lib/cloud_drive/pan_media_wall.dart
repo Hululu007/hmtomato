@@ -654,6 +654,7 @@ class PanMediaWallView extends StatelessWidget {
     this.onSeeAllGroup,
     this.onTapContinue,
     this.providerNameOf,
+    this.heroOnly = false,
   });
 
   final PanMediaWallData data;
@@ -669,6 +670,11 @@ class PanMediaWallView extends StatelessWidget {
 
   /// 网盘 id → 显示名（多盘同墙时卡面标注来源盘用）。
   final String Function(String providerId)? providerNameOf;
+
+  /// 网盘首页口径（12.88 用户令）：只留轮播，不画继续观看/
+  /// 最近加入/分类/未识别/广告组；hero 为空时用最近刮到的
+  /// 正记录兜底进轮播，刮削库不因缺封面整页空白。
+  final bool heroOnly;
 
   /// 墙里是否跨多个网盘（全部网盘聚合时卡面带来源标注）。
   bool get _multiProvider {
@@ -694,6 +700,15 @@ class PanMediaWallView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (heroOnly) {
+      final entries = data.hero.isNotEmpty ? data.hero : data.recent;
+      return SingleChildScrollView(
+        key: const ValueKey('pan-media-wall'),
+        child: entries.isEmpty
+            ? const SizedBox.shrink()
+            : PanMediaHeroCarousel(entries: entries, onTapEntry: onTapEntry),
+      );
+    }
     // 段序照 Yumilo 三段式：hero → 继续观看 → 最近加入
     // → 按库（分型）分组 → 未识别兜底 → 广告组。
     return SingleChildScrollView(

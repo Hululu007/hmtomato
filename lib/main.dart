@@ -40,6 +40,7 @@ import 'actress/actress_adapter_repository.dart';
 import 'actress/actress_adapter_store.dart';
 import 'actress/actress_mytv_bind.dart';
 import 'actress/import_job_service.dart';
+import 'cloud_drive/pan_scrape_auto_queue.dart';
 import 'widgets/xp/import_progress_mini_bar.dart';
 import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
@@ -123,6 +124,9 @@ Future<void> main() async {
         AppLog.e('main', '启动装配失败，继续挂载界面', error: error, stack: stack);
       }
       unawaited(ImportJobService.instance.ensureStartupChecked());
+      // 刮削开关开着时应用一启动就装配队列续刮（12.88 后台刮削：
+      // 进程被杀/退出后重进不用先进网盘页；关着不装配、不刮）。
+      unawaited(PanScrapeAutoBootstrap.startIfEnabled());
       runApp(const ProviderScope(child: FqApp()));
     }
 

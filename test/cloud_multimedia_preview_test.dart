@@ -91,7 +91,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('01 网盘多媒体页：海报墙', (tester) async {
+  testWidgets('01 网盘多媒体页：只留轮播', (tester) async {
     await loadPreviewFonts(tester, lucide: true);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -156,10 +156,9 @@ void main() {
       ),
     );
     await _settle(tester);
-    // 2026-11-30 起默认媒体库墙：本预览拍文件夹海报墙版式，先切过去。
-    await tester.tap(find.byKey(const ValueKey('pan-multimedia-view-folder')));
-    await _settle(tester);
-    expect(find.text('电影收藏'), findsOneWidget);
+    // 12.88：网盘首页只留轮播，无搜索/切换/chip。
+    expect(find.byKey(const ValueKey('pan-multimedia-search')), findsNothing);
+    expect(find.byKey(const ValueKey('pan-multimedia-view-folder')), findsNothing);
     await _capture(tester, 'preview_pan_multimedia_body');
   });
   testWidgets('02 首页分类行：右侧固定网盘入口', (tester) async {

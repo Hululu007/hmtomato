@@ -26,6 +26,10 @@ import '../services/midnight_gate.dart';
 import '../services/player_menu_preferences.dart';
 import '../services/subtitle_online.dart';
 import '../services/site_health.dart';
+import '../cloud_drive/cloud_drive_screen.dart';
+import '../cloud_drive/pan_scrape_auto_queue.dart';
+import '../cloud_drive/pan_scrape_settings.dart';
+import '../cloud_drive/pan_scrape_settings_page.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'api_service_page.dart';
@@ -209,6 +213,28 @@ class SettingsPage extends StatelessWidget {
         ],
       ),
       SettingsCategory(
+        icon: LucideIcons.cloud,
+        title: '网盘',
+        subtitle: '网盘登录与管理、刮削设置与刮削日志导出',
+        items: [
+          SettingsItem(
+            icon: LucideIcons.cloud,
+            title: '网盘登录与管理',
+            subtitle: '115 / 夸克 / 阿里 / 百度 / 移动云盘统一在这里登录',
+            onTap: (context, _) => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CloudDriveScreen()),
+            ),
+          ),
+          SettingsItem(
+            icon: LucideIcons.settings_2,
+            title: '网盘刮削设置',
+            subtitle: '启动刮削、站点勾选、刮削日志导出',
+            onTap: (context, _) => unawaited(_openPanScrapeSettings(context)),
+          ),
+        ],
+      ),
+      SettingsCategory(
         icon: LucideIcons.list,
         title: '站源',
         subtitle: '内置短剧、自定义与导入站源的开关与检测',
@@ -338,6 +364,20 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
     );
+  }
+
+  static Future<void> _openPanScrapeSettings(BuildContext context) async {
+    final initial = await PanScrapeSettingsStore().load();
+    if (!context.mounted) return;
+    final next = await Navigator.push<PanScrapeSettings>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PanScrapeSettingsPage(initial: initial),
+      ),
+    );
+    if (next != null) {
+      await PanScrapeAutoBootstrap.reloadSettings(next);
+    }
   }
 
   static void _openCategory(BuildContext context, SettingsCategory cat) {
