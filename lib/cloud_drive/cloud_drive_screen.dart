@@ -24,8 +24,10 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'clipboard_magnet.dart';
 import 'cloud_credential_store.dart';
 import 'cloud_drive_factory.dart';
 import 'cloud_pan115_offline_page.dart';
@@ -339,6 +341,19 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
     final credentials = store.load(provider.id);
     if (credentials == null) return;
     final controller = TextEditingController();
+    // 与 115 离线页同口径：剪贴板有没处理过的磁力自动预填，
+    // 读不到/无磁力静默不打扰。弹窗取消不记已处理（下次
+    // 打开还能填），提交成功才记。
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final fill = clipboardMagnetFill(
+        clipboardText: clip?.text,
+        currentInput: controller.text,
+        handledSignature: await ClipboardMagnetHandled.read(),
+      );
+      if (fill != null) controller.text = fill.links.join('\n');
+    } catch (_) {}
+    if (!mounted) return;
     final url = await showDialog<String>(
       context: context,
       builder: (context) => XpAlertDialog(
@@ -377,11 +392,27 @@ class _CloudDriveBodyState extends State<CloudDriveBody> {
       ),
     );
     if (url == null || url.isEmpty || !mounted) return;
+    // 剪贴板预填可能是多条：一行一条逐个提交，不整坨交。
+    final urls = url
+        .split(RegExp(r'\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
     try {
-      await provider.submitOffline(_client, credentials, url);
+      for (final item in urls) {
+        await provider.submitOffline(_client, credentials, item);
+      }
+      // 交过的磁力记已处理签名，剪贴板同一批不再自动填。
+      unawaited(ClipboardMagnetHandled.recordLinks(urls));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已提交到 PikPak 离线下载，完成后在网盘里看')),
+        SnackBar(
+          content: Text(
+            urls.length > 1
+                ? '已提交 ${urls.length} 条到 PikPak 离线下载，完成后在网盘里看'
+                : '已提交到 PikPak 离线下载，完成后在网盘里看',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
