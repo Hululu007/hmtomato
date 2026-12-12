@@ -82,8 +82,19 @@ class WatchRoomSession {
     return '${100000 + random.nextInt(900000)}';
   }
 
+  Future<bool>? _connecting;
+
   /// 依次尝试 broker，任意一个 CONNACK 成功就算连上。
-  Future<bool> connect() async {
+  /// 重入保护：自动重连定时器和界面手动重试可能同时调进来，
+  /// 不能起两个客户端互相顶掉。
+  Future<bool> connect() {
+    if (connected) return Future<bool>.value(true);
+    return _connecting ??= _connectOnce().whenComplete(() {
+      _connecting = null;
+    });
+  }
+
+  Future<bool> _connectOnce() async {
     _closing = false;
     for (var attempt = 0; attempt < brokers.length; attempt++) {
       final uri = brokers[(_brokerIndex + attempt) % brokers.length];

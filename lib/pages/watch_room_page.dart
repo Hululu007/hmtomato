@@ -27,6 +27,7 @@ class WatchRoomPage extends StatefulWidget {
     required this.startIndex,
     required this.resolver,
     this.password = '',
+    this.session,
   });
 
   final String roomId;
@@ -39,6 +40,9 @@ class WatchRoomPage extends StatefulWidget {
 
   /// 房主侧取流（客人不取流，直接播房主给的地址）。
   final Future<EpisodeSource> Function(Chapter episode) resolver;
+
+  /// 测试注入用；正常入口不传，页面自己建会话。
+  final WatchRoomSession? session;
 
   @override
   State<WatchRoomPage> createState() => _WatchRoomPageState();
@@ -58,6 +62,9 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   bool _connected = false;
   bool _loadingVideo = false;
   String? _error;
+
+  /// 开播代际：切集/重试时旧的那次取流回来不能覆盖新状态。
+  int _loadGeneration = 0;
   int _currentIndex = 0;
   String _currentTitle = '';
   String _playingUrl = '';
@@ -106,15 +113,30 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     super.initState();
     _currentIndex = widget.startIndex;
     _currentTitle = widget.title;
-    _session = WatchRoomSession(
-      roomId: widget.roomId,
-      nickname: widget.nickname,
-      isHost: widget.isHost,
-      password: widget.password,
-    );
+    _session =
+        widget.session ??
+        WatchRoomSession(
+          roomId: widget.roomId,
+          nickname: widget.nickname,
+          isHost: widget.isHost,
+          password: widget.password,
+        );
     _session.onConnectionChanged = (connected) {
       if (!mounted) return;
       setState(() => _connected = connected);
+      if (!connected) return;
+      // 首连失败后靠会话自己重连上来的：_boot 已经 return 了，没人
+      // 再触发开播/要状态，房主会卡在黑屏、客人永远等不到地址。
+      // 重连成功在这里补上这一步。
+      if (widget.isHost) {
+        if (_controller == null && !_loadingVideo) {
+          setState(() => _error = null);
+          unawaited(_loadEpisode(_currentIndex, announce: true));
+          _startHostSync();
+        }
+      } else if (_controller == null) {
+        _session.requestState();
+      }
     };
     _session.onMembersChanged = (members) {
       if (!mounted) return;
@@ -166,7 +188,11 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     });
     if (!ok) return;
     if (widget.isHost) {
-      await _loadEpisode(_currentIndex, announce: true);
+      // connect() 内部已回调 onConnectionChanged(true)，那边可能已经
+      // 触发开播；这里别再重复开一次。
+      if (_controller == null && !_loadingVideo) {
+        await _loadEpisode(_currentIndex, announce: true);
+      }
       _startHostSync();
     } else {
       _session.requestState();
@@ -216,7 +242,14 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
           positionMs,
           autoplay: playing,
         );
-        if (!mounted || !ok) return;
+        if (!mounted) return;
+        if (!ok) {
+          setState(() {
+            _loadingVideo = false;
+            _error = '这一集开播失败，地址可能已失效，点重新开播再试';
+          });
+          return;
+        }
       }
       _playingUrl = source.url;
       _playingUrlAt = DateTime.now();
@@ -232,8 +265,18 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     }
   }
 
-  Future<void> _loadEpisode(int index, {bool announce = false}) async {
-    if (index < 0 || index >= widget.eps.length) return;
+  Future<void> _loadEpisode(
+    int index, {
+    bool announce = false,
+    bool isRetry = false,
+  }) async {
+    if (index < 0 || index >= widget.eps.length) {
+      if (mounted) {
+        setState(() => _error = '这一集不在目录里，换一集试试');
+      }
+      return;
+    }
+    final generation = ++_loadGeneration;
     final episode = widget.eps[index];
     setState(() {
       _loadingVideo = true;
@@ -244,9 +287,25 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     _endHandled = false;
     try {
       final source = await widget.resolver(episode);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       final ok = await _startPlayer(source, index, episode.title, 0);
-      if (!mounted || !ok) return;
+      if (!mounted || generation != _loadGeneration) return;
+      if (!ok) {
+        // 起播失败（地址被 CDN 拒/初始化超时）：以前这里静默 return，
+        // 房主黑屏卡在「等待房主开播…」还没有任何按钮。先自动重取
+        // 一次新地址再试，还不行就诚实报错 + 给重新开播按钮。
+        if (!isRetry) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          if (!mounted || generation != _loadGeneration) return;
+          await _loadEpisode(index, announce: announce, isRetry: true);
+          return;
+        }
+        setState(() {
+          _loadingVideo = false;
+          _error = '这一集开播失败，地址可能已失效，点重新开播再试';
+        });
+        return;
+      }
       _playingUrl = source.url;
       _playingUrlAt = DateTime.now();
       if (announce) {
@@ -259,12 +318,33 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
         );
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loadingVideo = false;
         _error = '这一集取不到播放地址：$error';
       });
     }
+  }
+
+  /// 房主重新开播：没连上房间先重连，连上了直接重取当前集开播。
+  Future<void> _retryHostStart() async {
+    if (_loadingVideo) return;
+    if (!_connected) {
+      setState(() {
+        _connecting = true;
+        _error = null;
+      });
+      final ok = await _session.connect();
+      if (!mounted) return;
+      setState(() {
+        _connecting = false;
+        _connected = ok;
+        if (!ok) _error = '连不上房间服务器，检查一下网络再重试';
+      });
+      if (!ok) return;
+    }
+    await _loadEpisode(_currentIndex, announce: widget.isHost);
+    if (widget.isHost) _startHostSync();
   }
 
   /// 起播一集。返回是否真的初始化成功——客人侧要拿这个结果决定
@@ -279,7 +359,8 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     final old = _controller;
     _controller = null;
     try {
-      await old?.dispose();
+      // dispose 也可能挂住（旧核卡死）：超时就放着不管，不能堵开播。
+      await old?.dispose().timeout(const Duration(seconds: 3));
     } catch (_) {
       // 旧核已经烂掉了，dispose 报错不影响新的。
     }
@@ -288,10 +369,11 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
       httpHeaders: source.headers,
     );
     try {
-      await controller.initialize();
+      // 初始化挂住不能无限等：超时按起播失败走，界面才有报错和重试。
+      await controller.initialize().timeout(const Duration(seconds: 25));
     } catch (_) {
       try {
-        await controller.dispose();
+        await controller.dispose().timeout(const Duration(seconds: 3));
       } catch (_) {}
       if (!mounted) return false;
       setState(() {
@@ -301,7 +383,7 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
     }
     if (!mounted) {
       try {
-        await controller.dispose();
+        await controller.dispose().timeout(const Duration(seconds: 3));
       } catch (_) {}
       return false;
     }
@@ -898,6 +980,13 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
   void _retryGuestSource() {
     if (widget.isHost) return;
     _guestFailCount = 0;
+    if (!_connected) {
+      // 没连上房间时「重新要地址」发不出去，先重连；连上后
+      // onConnectionChanged 会自动 requestState。
+      setState(() => _error = '正在重新连接房间…');
+      unawaited(_session.connect());
+      return;
+    }
     _session.sendUrlFail();
     _session.requestState();
     if (_guestUrl.isEmpty) {
@@ -1020,6 +1109,27 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                 child: CircularProgressIndicator(strokeWidth: 2.4),
               ),
             )
+          else if (_canControl)
+            // 房主（或房主走了接管的客人）没起播时不能写「等待房主
+            // 开播」——自己就是房主，要给明确的开播入口。
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text(
+                    '还没开播',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    key: const ValueKey('watch-room-host-start'),
+                    onPressed: () => unawaited(_retryHostStart()),
+                    icon: const Icon(Icons.play_arrow, size: 16),
+                    label: const Text('开播', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            )
           else
             const Center(
               child: Text(
@@ -1039,7 +1149,18 @@ class _WatchRoomPageState extends State<WatchRoomPage> {
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
-                  if (!widget.isHost) ...<Widget>[
+                  if (_canControl) ...<Widget>[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: const ValueKey('watch-room-host-retry'),
+                      onPressed: () => unawaited(_retryHostStart()),
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text(
+                        '重新开播',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ] else ...<Widget>[
                     const SizedBox(height: 8),
                     TextButton.icon(
                       key: const ValueKey('watch-room-retry-url'),
