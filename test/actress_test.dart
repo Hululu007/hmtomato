@@ -4,7 +4,6 @@ import 'package:fqapp/actress/actress_database.dart';
 import 'package:fqapp/actress/actress_list_page.dart';
 import 'package:fqapp/actress/actress_models.dart';
 import 'package:fqapp/actress/actress_play.dart';
-import 'package:fqapp/actress/actress_ranking_page.dart';
 import 'package:fqapp/actress/actress_widgets.dart';
 import 'package:fqapp/actress/actress_crosssite_probe.dart';
 import 'package:fqapp/actress/actress_adapter_http.dart';
@@ -939,65 +938,11 @@ void main() {
       expect(find.byIcon(Icons.person_rounded), findsNothing);
     });
 
-    testWidgets('列表页奖杯钮进排行榜', (tester) async {
-      await seedPerson('女演员甲', works: 30);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ActressListPage(
-            repository: repository,
-            store: store,
-            database: db,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-actress-ranking')));
-      await tester.pumpAndSettle();
-      expect(find.text('演员排行榜'), findsOneWidget);
-    });
-
     // 用例「详情页作品按卡片网格展示」已删除（2026-11-30 整搬批测试处置）：整搬后人物详情页作品区是移植版自有卡片（不再是 DramaTile），此断言随旧页退役。
 
 
     // 用例「详情页点卡库里无地址报库里暂无播放地址」已删除（2026-11-30 整搬批测试处置）：整搬后点卡落作品详情页（ActressWorkDetailPage），无地址的全灭中文原因在作品详情页出（其自有全灭用例覆盖），页内直报形态随旧页退役。
 
-
-    testWidgets('排行榜按综合分排序', (tester) async {
-      await seedPerson('演员甲', works: 500, rank: 500);
-      await seedPerson('演员乙', works: 100, rank: 1);
-      await seedPerson('演员丙', works: 10);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ActressRankingPage(
-            repository: repository,
-            store: store,
-            database: db,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('actress-rank-1')),
-          matching: find.text('演员乙'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('actress-rank-2')),
-          matching: find.text('演员甲'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('actress-rank-3')),
-          matching: find.text('演员丙'),
-        ),
-        findsOneWidget,
-      );
-    });
 
   });
 }

@@ -21,7 +21,6 @@ import 'actress_magnet_import.dart';
 import 'actress_mjv_mapping.dart';
 import 'actress_models.dart';
 import 'actress_nvku_cache.dart';
-import 'actress_ranking_page.dart';
 import 'javdb_actress_merge.dart';
 import 'actress_json_fallback.dart' show normalizeActressJsonName;
 import 'missav_categories.dart';
@@ -217,8 +216,8 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     unmatchedBrands: [],
   );
 
-  /// 女优入口框头像轮播（2026-11-29 用户令）：排行榜合并
-  /// 名单（本地榜 + JavDB 榜、同排行榜页口径）前十里有真
+  /// 女优入口框头像轮播（2026-11-29 用户令）：人气合并
+  /// 名单（本地榜 + JavDB 榜）前十里有真
   /// 头像的女优（名字 + 头像地址）；取不到就为空，入口框
   /// 回落人像图标。「素人」这类占位名与没真头像的一律不
   /// 进轮播（见 _loadRankAvatars）。每张的实际加载走共用
@@ -413,7 +412,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     // 库名标题、分类胶囊随后补齐，不挡列表。切
     // 库/导入完成回首页走的也是本方法（refresh），同理。
     await _loadWorks(reset: true);
-    // 女优框头像轮播的数据（排行榜前十头像）：不挡首屏，
+    // 女优框头像轮播的数据（人气前十头像）：不挡首屏，
     // 回来后自己刷新入口行。
     unawaited(_loadRankAvatars());
     // 影视库随后开（库名标题要用）；库打不开时这里直接
@@ -1629,18 +1628,19 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   }
 
   /// 快捷入口行（2026-11-26 照 AvPlay 首页入口排的摆法）：
-  /// 圆角方块（魔蚁卡片装饰）里图标在上、文字在下，一排四件：
-  /// 全部 / 女优 / 排行榜 / 本地数据库（收藏随游戏摘除，
-  /// 2026-12-10）。AvPlay 那排第四个是「磁力」，我们没有磁力
-  /// 功能，不编——换成排行榜（与女优页签内工具栏奖杯钮打开的
-  /// 是同一个页）；「全部」回首页最新上架。除排行榜是推页外
-  /// 其余三件都是本页内切页签：
-  /// 本地数据库 2026-12-04 起也改本页内切换（原是推独立页）。
+  /// 圆角方块（魔蚁卡片装饰）里图标在上、文字在下，一排三件：
+  /// 全部 / 女优 / 本地数据库（收藏随游戏摘除，2026-12-10；
+  /// 排行榜 2026-12-12 用户令删除——胶卷轮播已替代排行榜
+  /// 作用，排行榜页与入口一并摘除）。「全部」回首页最新
+  /// 上架，三件都是本页内切页签：本地数据库 2026-12-04 起
+  /// 也改本页内切换（原是推独立页）。
   /// 2026-11-29 再缩小一档（用户令「框框还要缩小」）：内边
   /// 距 10→6、图标 23→20、图标与文字间隔 5→3、字号 12→11，
-  /// 整框高约 65dp → 约 52dp。女优框的图标位改成排行榜前
-  /// 十头像轮播（见 _ActressAvatarCarousel），没数据时回落
-  /// 原人像图标。
+  /// 整框高约 65dp → 约 52dp。2026-12-12 再往上缩一点
+  /// （用户令）：内边距 6→4、图标 20→18、间隔 3→2、女优框
+  /// 头像轮播 22→20，整框高约 52dp → 约 44dp。女优框的
+  /// 图标位是人气前十头像轮播（见 _ActressAvatarCarousel），
+  /// 没数据时回落原人像图标。
   Widget _entranceRow() {
     Widget item({
       required String keyName,
@@ -1654,7 +1654,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           onTap: onTap,
           borderRadius: BorderRadius.circular(14),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             // 2026-12-01 背景同款化：入口卡改用 App 现成的魔蚁
             // 卡片装饰（白 alpha 填充 + 紫描边），替原浅色白卡 +
             // 浅边 + 黑影。
@@ -1663,7 +1663,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 iconSlot,
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   label,
                   style: TextStyle(color: AvStyle.text, fontSize: 11),
@@ -1675,7 +1675,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       );
     }
 
-    Widget iconOf(IconData icon) => Icon(icon, color: AvStyle.text, size: 20);
+    Widget iconOf(IconData icon) => Icon(icon, color: AvStyle.text, size: 18);
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 6, 2, 2),
       child: Row(
@@ -1702,13 +1702,6 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
           ),
           const SizedBox(width: 8),
           item(
-            keyName: 'nvku-entrance-ranking',
-            iconSlot: iconOf(Icons.emoji_events_outlined),
-            label: '排行榜',
-            onTap: _openRanking,
-          ),
-          const SizedBox(width: 8),
-          item(
             keyName: 'nvku-entrance-local-db',
             iconSlot: iconOf(Icons.storage_rounded),
             label: '本地数据库',
@@ -1719,8 +1712,8 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     );
   }
 
-  /// 女优框头像轮播的数据（2026-11-29 用户令）：与排行榜
-  /// 页同源同序——本地榜（allPersonsForRanking）在前、
+  /// 女优框头像轮播的数据（2026-11-29 用户令）：本地榜
+  /// （allPersonsForRanking）在前、
   /// JavDB 演员榜（actors 三页）按名去重接后；只收有真头
   /// 像的，「素人」这类占位名直接跳过（它没有真头像），顺
   /// 延补位，凑满十张为止。全程吞错：取不到就留空，入口
@@ -1770,23 +1763,8 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     }
   }
 
-  /// 排行榜页（演员排行）：与女优列表页工具栏的奖杯钮同一个页、
-  /// 同一套构造参数。
-  void _openRanking() {
-    Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ActressRankingPage(
-          repository: widget.repository,
-          store: widget.store,
-          database: widget.database ?? SqfliteActressDatabase.instance,
-        ),
-      ),
-    );
-  }
-
-  /// 本地数据库页签（2026-12-04 用户令改本页内切换）：排行
-  /// 榜旁边那颗入口不再跳页——把本机库页（ActressLocalDbPage）
+  /// 本地数据库页签（2026-12-04 用户令改本页内切换）：入口
+  /// 不再跳页——把本机库页（ActressLocalDbPage）
   /// 以内嵌形态当第四个页签摆进 IndexedStack，点入口只切
   /// 下方列表成本地数据库的视频列表（已挂载库的分类条＋封
   /// 面卡网格，点卡进挂载库详情页），点其他功能件切回去。
@@ -2239,8 +2217,8 @@ class _ActressAvatarCarouselState extends State<_ActressAvatarCarousel>
     final entry = widget.entries[_index % widget.entries.length];
     return SizedBox(
       key: const ValueKey('nvku-actress-carousel'),
-      width: 22,
-      height: 22,
+      width: 20,
+      height: 20,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 600),
         child: ClipOval(
@@ -2251,7 +2229,7 @@ class _ActressAvatarCarouselState extends State<_ActressAvatarCarousel>
             placeholder: Icon(
               Icons.face_retouching_natural_outlined,
               color: AvStyle.text,
-              size: 20,
+              size: 18,
             ),
           ),
         ),
