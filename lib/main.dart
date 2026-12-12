@@ -46,6 +46,7 @@ import 'cloud_drive/pan_scrape_auto_queue.dart';
 import 'widgets/xp/import_progress_mini_bar.dart';
 import 'pages/bottom_nav_manage_page.dart';
 import 'services/app_log.dart';
+import 'services/logging/application_exit_info.dart';
 import 'services/bottom_nav_prefs.dart';
 import 'services/app_skin.dart';
 import 'services/page_purify.dart';
@@ -185,6 +186,11 @@ Future<void> _prepareRuntime() async {
   // [main] 的 runZonedGuarded 捕获；文件持久化异步开启，失败只退回内存模式。
   AppLog.instance.install();
   unawaited(AppLog.instance.startPersistence());
+  unawaited(
+    ApplicationExitDiagnostics().collect().then(
+      AppLog.instance.restoreExitHistory,
+    ),
+  );
   // 书架/收藏点开站内条目要用的目录落盘缓存：冷启动读回内存，
   // 之后点开立刻能开页（上游刷新退到后台）。文件读失败不影响启动。
   try {

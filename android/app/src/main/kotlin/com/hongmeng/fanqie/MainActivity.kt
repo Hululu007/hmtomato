@@ -39,6 +39,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         // Native ExoPlayer host for DRM short dramas (CENC streaming decrypt).
+        // Android 11+ 最近进程退出原因诊断（ApplicationExitInfo，上游 413d2ba0）。
+        flutterEngine.plugins.add(ApplicationExitInfoPlugin())
         flutterEngine.plugins.add(NativePlayerPlugin())
         flutterEngine.plugins.add(ReaderDevicePlugin())
         // 全屏播放用 WindowInsetsController 隐藏系统栏；immersiveSticky 在
