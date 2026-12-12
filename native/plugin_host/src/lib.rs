@@ -161,6 +161,7 @@ pub struct HostState {
     http_hosts: HashSet<String>,
     signed_hosts: HashSet<String>,
     storage_allowed: bool,
+    http_calls: u32,
     kv: HashMap<String, String>,
     signed_bucket: TokenBucket,
     pub logs: Vec<String>,
@@ -212,6 +213,128 @@ fn read_from_guest(caller: &Caller<'_, HostState>, ptr: i32, len: i32) -> String
     mem.read(caller, ptr as usize, &mut buf)
         .expect("read guest memory");
     String::from_utf8_lossy(&buf).into_owned()
+}
+
+
+/// httpHosts 白名单匹配（规格 3.2）：精确主机名或单级通配
+/// `*.example.com`（只匹配一层子域，不匹配裸域与多层）。
+fn host_allowed(allowed: &HashSet<String>, host: &str) -> bool {
+    if allowed.contains(host) {
+        return true;
+    }
+    for pattern in allowed {
+        if let Some(suffix) = pattern.strip_prefix("*.") {
+            if let Some(prefix) = host.strip_suffix(suffix) {
+                // prefix 形如 "api."，单级子域才放行。
+                if prefix.ends_with('.')
+                    && !prefix[..prefix.len() - 1].contains('.')
+                    && prefix.len() > 1
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 私网/回环/链路本地 IP 字面量拦截（规格 5.2 防 SSRF）。
+fn is_private_ip_literal(host: &str) -> bool {
+    if host == "localhost" || host.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_private()
+                    || v4.is_loopback()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00
+            }
+        };
+    }
+    false
+}
+
+/// 普通 HTTP 请求补实（12.93，规格 5/6）：仅 https + 白名单
+/// 主机，单次 invoke 最多 8 次、单请求 10 秒、响应体上限
+/// 4 MiB；不跟随跨域名重定向（ureq 关自动重定向，3xx 原样
+/// 回状态码给插件）。敏感请求头（cookie/authorization/host）
+/// 不许插件自带，防借宿主身份发请求。
+fn perform_http_request(v: &serde_json::Value) -> String {
+    let url = v["url"].as_str().unwrap_or("");
+    let method = v["method"].as_str().unwrap_or("GET").to_ascii_uppercase();
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+        return serde_json::json!({"ok": false, "data": null, "error": {"code": "INVALID_ARGUMENT", "message": format!("unsupported method {method}"), "retryable": false}}).to_string();
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(10))
+        .redirects(0)
+        .build();
+    let mut req = agent.request(&method, url);
+    if let Some(headers) = v["headers"].as_object() {
+        for (name, value) in headers {
+            let lower = name.to_ascii_lowercase();
+            if matches!(lower.as_str(), "cookie" | "authorization" | "host" | "content-length") {
+                continue;
+            }
+            if let Some(text) = value.as_str() {
+                req = req.set(name, text);
+            }
+        }
+    }
+    let body = v["body"].as_str().unwrap_or("");
+    let result = if body.is_empty() && method == "GET" {
+        req.call()
+    } else {
+        req.send_string(body)
+    };
+    let (status, resp_headers, resp_body) = match result {
+        Ok(resp) => {
+            let status = resp.status();
+            let headers: serde_json::Map<String, serde_json::Value> = resp
+                .headers_names()
+                .iter()
+                .filter(|name| !name.eq_ignore_ascii_case("set-cookie"))
+                .filter_map(|name| {
+                    resp.header(name)
+                        .map(|value| (name.clone(), serde_json::Value::String(value.to_string())))
+                })
+                .collect();
+            let mut buf = Vec::new();
+            let read = resp
+                .into_reader()
+                .take(4 * 1024 * 1024 + 1)
+                .read_to_end(&mut buf);
+            match read {
+                Ok(_) if buf.len() > 4 * 1024 * 1024 => {
+                    return serde_json::json!({"ok": false, "data": null, "error": {"code": "RESPONSE_TOO_LARGE", "message": "response body exceeds 4 MiB", "retryable": false}}).to_string();
+                }
+                Ok(_) => (status, headers, String::from_utf8_lossy(&buf).into_owned()),
+                Err(e) => {
+                    return serde_json::json!({"ok": false, "data": null, "error": {"code": "UPSTREAM_ERROR", "message": format!("read body: {e}"), "retryable": true}}).to_string();
+                }
+            }
+        }
+        Err(ureq::Error::Status(status, resp)) => {
+            let mut buf = Vec::new();
+            let _ = resp.into_reader().take(4 * 1024 * 1024).read_to_end(&mut buf);
+            (status, serde_json::Map::new(), String::from_utf8_lossy(&buf).into_owned())
+        }
+        Err(e) => {
+            return serde_json::json!({"ok": false, "data": null, "error": {"code": "UPSTREAM_ERROR", "message": format!("{e}"), "retryable": true}}).to_string();
+        }
+    };
+    serde_json::json!({
+        "ok": status >= 200 && status < 400,
+        "data": { "status": status, "headers": resp_headers, "body": resp_body },
+        "error": if status >= 200 && status < 400 { serde_json::Value::Null } else { serde_json::json!({"code": "UPSTREAM_ERROR", "message": format!("HTTP {status}"), "retryable": true}) }
+    })
+    .to_string()
 }
 
 pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
@@ -297,6 +420,7 @@ pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
         http_hosts: manifest.permissions.http_hosts.iter().map(|h| h.to_ascii_lowercase()).collect(),
         signed_hosts: manifest.permissions.signed_request_hosts.iter().map(|h| h.to_ascii_lowercase()).collect(),
         storage_allowed: manifest.permissions.storage,
+        http_calls: 0,
         kv: HashMap::new(),
         signed_bucket: TokenBucket::new(),
         logs: Vec::new(),
@@ -334,15 +458,23 @@ pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
         .func_wrap("fq_host", "http_request", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> i64 {
             let req = read_from_guest(&caller, ptr, len);
             let v: serde_json::Value = serde_json::from_str(&req).unwrap_or_default();
-            let url = v["url"].as_str().unwrap_or("");
-            let allowed = extract_https_host(url)
-                .map(|h| caller.data().http_hosts.contains(&h))
+            let url = v["url"].as_str().unwrap_or("").to_string();
+            let host = extract_https_host(&url);
+            let allowed = host
+                .as_ref()
+                .map(|h| {
+                    !is_private_ip_literal(h) && host_allowed(&caller.data().http_hosts, h)
+                })
                 .unwrap_or(false);
-            let resp = if allowed {
-                r#"{"ok":true,"data":{"status":200,"body":"{}"},"error":null}"#
-            } else {
+            let resp = if !allowed {
                 caller.data_mut().logs.push(format!("[BLOCKED] http_request denied: {url}"));
-                r#"{"ok":false,"data":null,"error":{"code":"HOST_NOT_ALLOWED","message":"Host not in httpHosts whitelist","retryable":false}}"#
+                r#"{"ok":false,"data":null,"error":{"code":"HOST_NOT_ALLOWED","message":"Host not in httpHosts whitelist","retryable":false}}"#.to_string()
+            } else if caller.data().http_calls >= 8 {
+                caller.data_mut().logs.push(format!("[RATE_LIMIT] http_request over 8 per invoke: {url}"));
+                r#"{"ok":false,"data":null,"error":{"code":"RATE_LIMITED","message":"http_request limit 8 per invoke","retryable":true}}"#.to_string()
+            } else {
+                caller.data_mut().http_calls += 1;
+                perform_http_request(&v)
             };
             write_to_guest(&mut caller, resp.as_bytes())
         })
@@ -410,6 +542,17 @@ pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
         })
         .map_err(|e| e.to_string())?;
 
+    linker
+        .func_wrap("fq_host", "storage_delete", |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> i32 {
+            if !caller.data().storage_allowed || len > 128 {
+                return 1;
+            }
+            let key = read_from_guest(&caller, ptr, len);
+            caller.data_mut().kv.remove(&key);
+            0
+        })
+        .map_err(|e| e.to_string())?;
+
     let instance = linker
         .instantiate(&mut store, &module)
         .map_err(|e| format!("instantiate: {e}"))?
@@ -427,6 +570,7 @@ pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
 impl LoadedPlugin {
     pub fn invoke(&mut self, op: &str, req_json: &str, fuel: u64) -> Result<(String, u64, Duration), String> {
         let t0 = Instant::now();
+        self.store.data_mut().http_calls = 0;
         self.store.set_fuel(fuel).map_err(|e| e.to_string())?;
         let alloc = self
             .instance

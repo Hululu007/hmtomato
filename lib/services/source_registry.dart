@@ -31,6 +31,8 @@ import 'js_bridge.dart';
 import 'js_spider_package.dart';
 import 'py_bridge.dart';
 import 'legado_content.dart';
+import 'plugin_content_client.dart';
+import 'plugin_manager.dart';
 import 'tvbox_config.dart';
 import 'xbpq_content.dart';
 
@@ -53,6 +55,11 @@ enum SourceKind {
   // 内存（见 SourceRegistry.cloudDriveEntries），不落盘、不进
   // _custom 持久化，登录/退出后由 CloudDriveStations.refresh 重算。
   cloudDrive,
+  // WASM 书源插件站（12.93 融合接入）：ZIP+WASM 插件由
+  // PluginManager 管，登记行只是指针（extra['pluginId']），
+  // 装/卸/启停后经 syncWasmPluginSites 对账，进小说区与原有
+  // 书源并存，原有书源引擎/规则解析不动。
+  wasmPlugin,
 }
 
 extension SourceKindLabel on SourceKind {
@@ -68,6 +75,7 @@ extension SourceKindLabel on SourceKind {
     SourceKind.htmlImport => '本地网页',
     SourceKind.idjPlugin => 'JS 插件',
     SourceKind.cloudDrive => '网盘',
+    SourceKind.wasmPlugin => 'WASM 书源插件',
   };
 }
 
@@ -656,6 +664,7 @@ class SourceRegistry {
     _registerCustomSites();
     await _autoClassifyMixedPy();
     await syncIdjPluginSites();
+    await syncWasmPluginSites();
     // 走对账本体不走共飞口：本体开头会 await load()，若这里走
     // 共飞口、对账在飞时 load 尾链会等一程正在等 load 的对账，
     // 自等死锁。本体内部的 load() 此时已 _loaded、直接返回。
@@ -1989,6 +1998,69 @@ class SourceRegistry {
     }
   }
 
+
+  /// WASM 书源插件站对账（12.93 融合接入，仿 syncIdjPluginSites
+  /// wanted-map 模式）：已安装启用的 ZIP+WASM 插件登记成小说区
+  /// 站点（contentType=novel），与原有书源并存；原有书源引擎/
+  /// 规则解析一行不动。只登记声明了 discover/search 至少一项
+  /// 的插件（能进列表才登记，不登记假站）；详情/目录/正文能力
+  /// 缺失时点开诚实报错。装/卸/启停后由插件管理页与 load 尾
+  /// 链触发。整体 fail-soft。
+  Future<void> syncWasmPluginSites() async {
+    try {
+      await load();
+      await PluginManager.instance.init();
+      final wanted = <String, SourceEntry>{};
+      for (final plugin in PluginManager.instance.plugins) {
+        if (!plugin.enabled || plugin.isRevoked) continue;
+        if (!plugin.capabilities.contains('discover') &&
+            !plugin.capabilities.contains('search')) {
+          continue;
+        }
+        final siteId = 'wasm_plugin:${plugin.id}';
+        wanted[siteId] = SourceEntry(
+          id: siteId,
+          name: plugin.name,
+          kind: SourceKind.wasmPlugin,
+          enabled: true,
+          extra: {
+            'pluginId': plugin.id,
+            'contentType': 'novel',
+            'pluginVersion': plugin.version,
+            'capabilities': plugin.capabilities,
+          },
+        );
+      }
+      final oldPlugins = <String, SourceEntry>{
+        for (final entry in _custom)
+          if (entry.kind == SourceKind.wasmPlugin) entry.id: entry,
+      };
+      var changed = oldPlugins.length != wanted.length;
+      if (!changed) {
+        for (final item in wanted.entries) {
+          final old = oldPlugins[item.key];
+          if (old == null ||
+              old.name != item.value.name ||
+              old.extra['pluginVersion'] !=
+                  item.value.extra['pluginVersion']) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) return;
+      _custom = [
+        for (final entry in _custom)
+          if (entry.kind != SourceKind.wasmPlugin) entry,
+        ...wanted.values,
+      ];
+      _registerCustomSites();
+      await _persist();
+    } catch (_) {
+      // 对账失败不打断启动与选站；下次装/卸/启停会再触发。
+    }
+  }
+
   Future<void>? _syncSqlFlight;
 
   /// 站点库对账（公开口）：并发调用共飞——冷启链、登记表
@@ -2464,6 +2536,17 @@ class SourceRegistry {
         final pluginId = custom.extra['pluginId'] as String? ?? '';
         if (pluginId.isEmpty) return null;
         return IdjSiteContentClient(pluginId: pluginId, store: idjStore);
+      }
+      if (custom.kind == SourceKind.wasmPlugin) {
+        final pluginId = custom.extra['pluginId'] as String? ?? '';
+        if (pluginId.isEmpty) return null;
+        await PluginManager.instance.init();
+        for (final plugin in PluginManager.instance.plugins) {
+          if (plugin.id == pluginId && plugin.enabled && !plugin.isRevoked) {
+            return PluginContentClient(plugin);
+          }
+        }
+        return null;
       }
       if (custom.kind == SourceKind.jarImport) {
         final className = custom.extra['className'] as String? ?? '';

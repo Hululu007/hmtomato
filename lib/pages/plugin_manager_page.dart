@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../services/plugin_manager.dart';
+import '../services/source_registry.dart';
 import 'plugin_discover_page.dart';
 import 'plugin_store_page.dart';
 
@@ -152,6 +153,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     if (confirmed != true || !mounted) return;
     try {
       final installed = await _manager.installZip(zipPath);
+      await SourceRegistry.instance.syncWasmPluginSites();
       if (!mounted) return;
       setState(
         () => _statusMessage = '已安装并启用：${installed.name} v${installed.version}',
@@ -282,8 +284,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   ),
                                   Switch(
                                     value: item.enabled,
-                                    onChanged: (v) =>
-                                        _manager.setEnabled(item.id, v),
+                                    onChanged: (v) async {
+                                      await _manager.setEnabled(item.id, v);
+                                      await SourceRegistry.instance
+                                          .syncWasmPluginSites();
+                                    },
                                   ),
                                 ],
                               ),
@@ -328,7 +333,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                         _manager.runSandboxSelfCheck(item);
                                         _showLogs(item);
                                       } else if (action == 'uninstall') {
-                                        _manager.uninstall(item.id);
+                                        _manager.uninstall(item.id).then(
+                                          (_) => SourceRegistry.instance
+                                              .syncWasmPluginSites(),
+                                        );
                                       }
                                     },
                                     itemBuilder: (_) => const [

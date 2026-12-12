@@ -163,6 +163,11 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   var _tab = 0;
+
+  /// 本地数据库页签登记的顶栏动作件（分类图标＋⋮ 菜单，
+  /// 2026-12-12 用户令删「全部分类」行后挪搜索框一侧）：
+  /// 只在本地数据库页签摆出来，其余页签不占位。
+  final _localDbTopBarActions = ValueNotifier<List<Widget>>(const []);
   // 合并视图（2026-11-29 用户令）：顶部三段源条（女优库/
   // 123AV/PH）已撤——合并后只有一张脸，不再有按来源切换的
   // 入口；123AV/PH 的独立在线视图随源条一并撤下（它们在详
@@ -403,6 +408,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     _libraryChangeDebounce?.cancel();
     _scroll.dispose();
     _search.dispose();
+    _localDbTopBarActions.dispose();
     final service = _filmService;
     _filmService = null;
     if (_ownsFilmService && service != null) {
@@ -1613,6 +1619,14 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                   ),
                 ),
               ),
+              // 本地数据库页签的分类图标＋⋮（原「全部分类」
+              // 行整行删后挪到搜索框一侧，功能不丢）。
+              if (_tab == 2)
+                ValueListenableBuilder<List<Widget>>(
+                  valueListenable: _localDbTopBarActions,
+                  builder: (context, actions, _) =>
+                      Row(mainAxisSize: MainAxisSize.min, children: actions),
+                ),
               const SizedBox(width: 8),
               // 设置齿轮（2026-11-26 23:00 用户令：右上角只留
               // 设置，照 AvPlay 顶栏右上角齿轮）：原搜索框旁的
@@ -1843,6 +1857,7 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       // 顶栏搜索框直通挂载库（2027-01 用户令：页里那条重复的
       // 搜索栏已撤，搜索统一走顶上这一条）。
       searchController: _search,
+      topBarActions: _localDbTopBarActions,
     );
   }
 

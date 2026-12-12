@@ -160,6 +160,7 @@ class PluginDiscoverItem {
     required this.latestChapter,
     required this.status,
     required this.tags,
+    this.coverUrl = '',
   });
 
   final String pluginId;
@@ -179,6 +180,7 @@ class PluginDiscoverItem {
   final String latestChapter;
   final String status;
   final List<String> tags;
+  final String coverUrl;
 
   static PluginDiscoverItem fromJson(
     Map<String, dynamic> j, {
@@ -192,6 +194,7 @@ class PluginDiscoverItem {
         intro: (j['intro'] ?? '').toString(),
         latestChapter: (j['latestChapter'] ?? '').toString(),
         status: (j['status'] ?? 'unknown').toString(),
+        coverUrl: (j['coverUrl'] ?? '').toString(),
         tags: (j['tags'] is List)
             ? (j['tags'] as List)
                   .map((e) => e.toString())
@@ -206,12 +209,16 @@ class PluginDiscoverResult {
     required this.fuel,
     required this.elapsedMs,
     required this.queryKey,
+    this.nextCursor,
+    this.hasMore = false,
   });
 
   final List<PluginDiscoverItem> items;
   final int fuel;
   final double elapsedMs;
   final String queryKey;
+  final String? nextCursor;
+  final bool hasMore;
 }
 
 class PluginManager extends ChangeNotifier {
@@ -333,18 +340,24 @@ class PluginManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<PluginDiscoverResult> discover(
-    InstalledPlugin plugin, {
-    String genre = '全部',
-    int limit = 20,
-  }) async {
+  /// 通用插件调用（12.93 融合接入）：按规格五大接口
+  /// discover/search/detail/chapters/content（及 meta）统一走
+  /// 这里，返回信封里的 data。代签门与加载口径与 discover
+  /// 原实现一致：核心代签只给自家签名包（official），第三方
+  /// 不代签。能力未声明直接诚实报错，不假调用。
+  Future<Map<String, dynamic>> invokeOp(
+    InstalledPlugin plugin,
+    String op,
+    Map<String, dynamic> request,
+  ) async {
+    if (op != 'meta' && !plugin.capabilities.contains(op)) {
+      throw StateError('该插件未声明 $op 能力（capabilities: '
+          '${plugin.capabilities.join('/')}）');
+    }
     final host = PluginHostFfi.tryOpen();
     if (host == null) {
       throw StateError('WASM 插件宿主库未加载');
     }
-    // 核心代签只给自家签名包（official）；第三方插件不代签（12.92
-    // 治理口径）。当前宿主 inspect 固定回 unsigned_third_party、Ed25519
-    // 验签未落，故现阶段没有任何插件能拿到代签代理，属实情不假装。
     if (plugin.isOfficial) {
       final baseUrl = BackendService.instance.baseUrl;
       if (baseUrl.isNotEmpty) {
@@ -355,37 +368,64 @@ class PluginManager extends ChangeNotifier {
     if (loaded['ok'] != true) {
       throw StateError((loaded['error'] ?? '插件加载失败').toString());
     }
-    final res = host.invoke(plugin.id, 'discover', {
-      'channel': 'short_drama',
-      'category': 'all',
-      'filters': {
-        'genre': genre == '全部' ? '0' : genre,
-        'region': '0',
-        'year': '0',
-        'status': '0',
-        'sort': 'hot',
-        'payType': 'free',
-      },
-      'cursor': null,
-      'limit': limit,
-    });
+    final res = host.invoke(plugin.id, op, request);
     if (res['ok'] != true) {
       throw StateError((res['error'] ?? '插件调用失败').toString());
     }
     final envelope = jsonDecode((res['response'] ?? '{}').toString()) as Map;
     if (envelope['ok'] != true) {
-      throw StateError((envelope['error'] ?? '插件返回错误').toString());
+      final err = envelope['error'];
+      final message = err is Map
+          ? '${err['code'] ?? ''} ${err['message'] ?? ''}'.trim()
+          : '$err';
+      throw StateError(message.isEmpty ? '插件返回错误' : message);
     }
-    final data = (envelope['data'] as Map).cast<String, dynamic>();
+    final data = envelope['data'];
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<PluginDiscoverResult> discover(
+    InstalledPlugin plugin, {
+    String genre = '全部',
+    int limit = 20,
+    String channel = 'short_drama',
+    String? category,
+    Map<String, dynamic>? filters,
+    String? cursor,
+  }) async {
+    final data = await invokeOp(plugin, 'discover', {
+      'channel': channel,
+      'category': category ?? 'all',
+      'filters':
+          filters ??
+          {
+            'genre': genre == '全部' ? '0' : genre,
+            'region': '0',
+            'year': '0',
+            'status': '0',
+            'sort': 'hot',
+            'payType': 'free',
+          },
+      'cursor': cursor,
+      'limit': limit,
+    });
     final rawItems = (data['items'] as List?) ?? const [];
     return PluginDiscoverResult(
       items: rawItems
           .whereType<Map>()
-          .map((e) => PluginDiscoverItem.fromJson(e.cast<String, dynamic>(), pluginId: plugin.id))
+          .map(
+            (e) => PluginDiscoverItem.fromJson(
+              e.cast<String, dynamic>(),
+              pluginId: plugin.id,
+            ),
+          )
           .toList(growable: false),
-      fuel: (res['fuel'] as num?)?.toInt() ?? 0,
-      elapsedMs: (res['elapsedMs'] as num?)?.toDouble() ?? 0,
+      fuel: 0,
+      elapsedMs: 0,
       queryKey: (data['queryKey'] ?? '').toString(),
+      nextCursor: data['nextCursor']?.toString(),
+      hasMore: data['hasMore'] == true,
     );
   }
 

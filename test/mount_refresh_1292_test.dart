@@ -3,8 +3,9 @@
 //    添加不 bump。
 // 2. 本地数据库页内嵌形态：别处（模拟「我的」数据库管理）
 //    添加挂载后不重进即从空态切到浏览器，取消挂载即回空态。
-// 3. 内嵌形态不再有单独一行 ⋮ 细条：菜单并进浏览器区
-//    （错误态下也够得着，功能不丢）。
+// 3. 「全部分类」行整行删（2026-12-12 用户令）：分类图标
+//    ＋⋮ 菜单登记给宿主顶栏（错误态下也够得着，功能不丢），
+//    页面里不再有「全部分类」胶囊行。
 // 4. 挂载封面 who's 老域名展示改写现用域名，别家不动。
 import 'dart:io';
 
@@ -77,15 +78,28 @@ void main() {
       await db.writeAsBytes(List<int>.filled(1024, 7));
     });
 
+    // 宿主顶栏模拟：本地页登记的分类图标＋⋮ 摆在 AppBar。
+    final topBarActions = ValueNotifier<List<Widget>>(const []);
+    addTearDown(topBarActions.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
+          appBar: AppBar(
+            actions: [
+              ValueListenableBuilder<List<Widget>>(
+                valueListenable: topBarActions,
+                builder: (context, actions, _) =>
+                    Row(mainAxisSize: MainAxisSize.min, children: actions),
+              ),
+            ],
+          ),
           body: ActressLocalDbPage(
             repository: FixtureRepository(),
             store: localStore,
             mountStore: store,
             effectivePath: () async => '',
             openManagePage: () => const SizedBox.shrink(),
+            topBarActions: topBarActions,
             embedded: true,
           ),
         ),
@@ -105,12 +119,15 @@ void main() {
       () => find.byKey(const ValueKey('local-db-empty')).evaluate().isEmpty,
     );
     expect(find.text('还没有挂载库'), findsNothing);
-    // 菜单并进浏览器区（假 db 读不出走错误态，菜单仍够得着）。
+    // 分类图标＋⋮ 登记到宿主顶栏（假 db 读不出走错误态，
+    // 菜单仍够得着）；「全部分类」胶囊行已整行删除。
     await _until(
       tester,
       () => find.byKey(const ValueKey('local-db-menu')).evaluate().isNotEmpty,
     );
     expect(find.byKey(const ValueKey('local-db-menu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mounted-category-open')), findsOneWidget);
+    expect(find.text('全部分类'), findsNothing);
 
     // 别处取消挂载：立即回空态。
     await tester.runAsync(() => store.unmount(db.path));

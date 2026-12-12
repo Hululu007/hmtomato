@@ -31,7 +31,6 @@ class MountedLibraryBrowser extends StatefulWidget {
     this.readerOpener,
     this.overlayStore,
     this.searchController,
-    this.headerTrailing,
   });
 
   final MountedLibraryEntry entry;
@@ -47,14 +46,8 @@ class MountedLibraryBrowser extends StatefulWidget {
   /// 防抖重查。不传时本页不出搜索框、也没有搜索能力。
   final TextEditingController? searchController;
 
-  /// 「全部分类」行右端的宿主件（2026-12-12 用户令）：本地
-  /// 数据库页内嵌形态的 ⋮ 菜单（添加/管理/取消挂载/切换
-  /// 库）摆在这里——原先单独占一行细条，用户令整行删除、
-  /// 内容补位，菜单并进分类行不丢功能。不传则不出。
-  final Widget? headerTrailing;
-
   @override
-  State<MountedLibraryBrowser> createState() => _MountedLibraryBrowserState();
+  State<MountedLibraryBrowser> createState() => MountedLibraryBrowserState();
 }
 
 /// 挂载库独立页：标题（挂载库 · 库名）＋浏览器本体。
@@ -82,11 +75,24 @@ class MountedLibraryPage extends StatefulWidget {
 }
 
 class _MountedLibraryPageState extends State<MountedLibraryPage> {
+  final _browserKey = GlobalKey<MountedLibraryBrowserState>();
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('挂载库 · ${widget.entry.name}')),
+      appBar: AppBar(
+        title: Text('挂载库 · ${widget.entry.name}'),
+        actions: [
+          IconButton(
+            key: const ValueKey('mounted-category-open'),
+            tooltip: '分类',
+            icon: const Icon(Icons.grid_view_rounded),
+            onPressed: () => _browserKey.currentState?.openCategoryPicker(),
+          ),
+        ],
+      ),
       body: MountedLibraryBrowser(
+        key: _browserKey,
         entry: widget.entry,
         repository: widget.repository,
         store: widget.store,
@@ -97,7 +103,10 @@ class _MountedLibraryPageState extends State<MountedLibraryPage> {
   }
 }
 
-class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
+/// 浏览器状态（公开给宿主顶栏用）：「全部分类」那一行
+/// 2026-12-12 用户令整行删掉、内容补位，分类入口改摆宿主
+/// 搜索栏一侧的图标，点开仍是同一个分类弹窗。
+class MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
   static const _pageSize = 60;
 
   MountedLibraryReader? _reader;
@@ -164,6 +173,33 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     _searchDebounce = Timer(const Duration(milliseconds: 280), () {
       unawaited(_submitSearch(next));
     });
+  }
+
+  @override
+  void didUpdateWidget(MountedLibraryBrowser oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchController != widget.searchController) {
+      oldWidget.searchController?.removeListener(_onExternalSearchChanged);
+      _externalSearch?.addListener(_onExternalSearchChanged);
+    }
+    // 宿主切库不再靠换 key 重建（顶栏分类图标要拿本状态的
+    // GlobalKey）：换了库就清筛选、关旧读取器、重开新库。
+    if (oldWidget.entry.path != widget.entry.path) {
+      _selectedCategory = null;
+      _subCategories = const [];
+      _selectedSubCategory = null;
+      _actresses = const [];
+      _selectedActress = null;
+      _items = const [];
+      _overlays = const {};
+      _categories = const [];
+      _hasMore = true;
+      _healAttempted = false;
+      final oldReader = _reader;
+      _reader = null;
+      unawaited(oldReader?.close() ?? Future<void>.value());
+      unawaited(_open());
+    }
   }
 
   @override
@@ -466,12 +502,6 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
                 onPressed: () => unawaited(_open()),
                 child: const Text('重试'),
               ),
-              // 读库失败时宿主菜单也要够得着（取消挂载/进管
-              // 理的路不能被错误态堵死）。
-              if (widget.headerTrailing != null) ...[
-                const SizedBox(height: 8),
-                widget.headerTrailing!,
-              ],
             ],
           ),
         ),
@@ -480,52 +510,9 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 一级分类（2027-01 用户令改版）：原来是一整条横向
-        // 滑动分类片，分类一多滑起来卡、还找不到；改成一颗
-        // 「分类」按钮，点开弹窗四列网格挑。搜索框整条撤掉
-        // （上面演员库顶栏已有全局搜索栏，这里那条多余），
-        // 搜索改由顶栏同一个 controller 驱动本页重查。
-        if (_categories.isNotEmpty ||
-            _query.isNotEmpty ||
-            widget.headerTrailing != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-            child: Row(
-              children: [
-                if (_categories.isNotEmpty || _query.isNotEmpty) ...[
-                  OutlinedButton.icon(
-                    key: const ValueKey('mounted-category-open'),
-                    onPressed: () => unawaited(_openCategoryPicker()),
-                    icon: const Icon(Icons.grid_view_rounded, size: 16),
-                    label: Text(
-                      _selectedCategory == null
-                          ? '全部分类'
-                          : '${_selectedCategory!}',
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (_selectedCategory != null)
-                    TextButton(
-                      key: const ValueKey('mounted-category-clear'),
-                      onPressed: () => unawaited(_selectCategory(null)),
-                      child: const Text('回全部', style: TextStyle(fontSize: 12)),
-                    ),
-                ],
-                const Spacer(),
-                if (_query.isNotEmpty)
-                  Flexible(
-                    child: Text(
-                      '搜“$_query”',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                if (widget.headerTrailing != null) widget.headerTrailing!,
-              ],
-            ),
-          ),
+        // 「全部分类」那一行（分类胶囊＋⋮）2026-12-12 用户
+        // 令整行删掉、内容补位：分类入口挪宿主搜索栏一侧图
+        // 标（openCategoryPicker），⋮ 菜单同挪顶栏，功能不丢。
         // 二级分类行（只有外来适配格式有，选中一级后才出）。
         if (_subCategories.isNotEmpty)
           SingleChildScrollView(
@@ -591,7 +578,8 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
 
   /// 一级分类弹窗（2027-01 用户令）：四列网格一次摊开，点一格直接
   /// 切；不再横向滑动找分类。点「全部」回全量，右上角关掉不切。
-  Future<void> _openCategoryPicker() async {
+  /// 打开一级分类弹窗（宿主顶栏分类图标调用）。
+  Future<void> openCategoryPicker() async {
     final pick = await showDialog<_MountedCategoryPick>(
       context: context,
       builder: (dialogContext) {

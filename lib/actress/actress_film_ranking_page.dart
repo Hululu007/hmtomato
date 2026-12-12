@@ -291,52 +291,78 @@ class _FilmRankingPageState extends State<FilmRankingPage> {
         ),
       );
     }
-    return ListView.builder(
+    // 12.93 用户令「影片榜要卡片列表」：横行列表改作品网格卡
+    // （大封面卡＋标题＋番号·女优·热度），名次徽标保留压在
+    // 封面左上角，点卡进详情不变。
+    return GridView.builder(
       key: const ValueKey('film-ranking-list'),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 14,
+        childAspectRatio: 0.58,
+      ),
       itemCount: _entries.length,
       itemBuilder: (context, index) {
         final entry = _entries[index];
         final rank = index + 1;
-        return ListTile(
+        return InkWell(
           key: ValueKey('film-rank-$rank'),
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _openEntry(entry),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _RankBadge(rank: rank),
-              const SizedBox(width: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: SizedBox(
-                  width: 72,
-                  height: 48,
-                  child: entry.coverUrl.isEmpty
-                      ? ColoredBox(color: AvStyle.fieldFill)
-                      : Image.network(
-                          entry.coverUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              ColoredBox(color: AvStyle.fieldFill),
-                        ),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: entry.coverUrl.isEmpty
+                          ? ColoredBox(color: AvStyle.fieldFill)
+                          : Image.network(
+                              entry.coverUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  ColoredBox(color: AvStyle.fieldFill),
+                            ),
+                    ),
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: _RankBadge(rank: rank, onCover: true),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                entry.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  if (entry.code.isNotEmpty) entry.code,
+                  if (entry.actressLabel.isNotEmpty) entry.actressLabel,
+                  entry.heatLabel,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: colors.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-          title: Text(
-            entry.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            [
-              if (entry.code.isNotEmpty) entry.code,
-              if (entry.actressLabel.isNotEmpty) entry.actressLabel,
-              entry.heatLabel,
-            ].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => _openEntry(entry),
         );
       },
     );
@@ -345,9 +371,12 @@ class _FilmRankingPageState extends State<FilmRankingPage> {
 
 /// 名次徽标：前三名金/银/铜底色区分，其余只显示名次数字。
 class _RankBadge extends StatelessWidget {
-  const _RankBadge({required this.rank});
+  const _RankBadge({required this.rank, this.onCover = false});
 
   final int rank;
+
+  /// 压在封面上时非前三名也给深色底，保证名次看得清。
+  final bool onCover;
 
   @override
   Widget build(BuildContext context) {
@@ -365,31 +394,35 @@ class _RankBadge extends StatelessWidget {
         background = const Color(0xFFB07A4F);
         foreground = Colors.white;
       default:
-        background = null;
-        foreground = null;
+        background = onCover ? const Color(0x99000000) : null;
+        foreground = onCover ? Colors.white : null;
     }
-    return SizedBox(
-      width: 28,
-      child: Center(
-        child: background == null
-            ? Text(
-                '$rank',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: colors.onSurfaceVariant,
-                ),
-              )
-            : CircleAvatar(
-                radius: 13,
-                backgroundColor: background,
-                child: Text(
-                  '$rank',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-              ),
+    if (background == null) {
+      return SizedBox(
+        width: 28,
+        child: Center(
+          child: Text(
+            '$rank',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      constraints: const BoxConstraints(minWidth: 26),
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '$rank',
+        style: TextStyle(fontWeight: FontWeight.w700, color: foreground),
       ),
     );
   }

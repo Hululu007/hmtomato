@@ -527,6 +527,9 @@ class SourceDetectService {
       case SourceKind.cloudDrive:
         passed = entry.address.trim().isNotEmpty;
         detail = passed ? '结构已验 · 网盘入口' : '缺少网盘入口';
+      case SourceKind.wasmPlugin:
+        passed = (entry.extra['pluginId'] ?? '').toString().isNotEmpty;
+        detail = passed ? '结构已验 · WASM 插件指针' : '缺少插件指针';
       case SourceKind.builtinDrama:
         passed = true;
         detail = '结构已验 · 内置实现';

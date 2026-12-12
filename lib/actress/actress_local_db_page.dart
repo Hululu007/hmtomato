@@ -56,8 +56,15 @@ class ActressLocalDbPage extends StatefulWidget {
     this.mainLibrarySize,
     this.openManagePage,
     this.searchController,
+    this.topBarActions,
     this.embedded = false,
   });
+
+  /// 宿主顶栏动作件登记处（2026-12-12 用户令）：「全部分
+  /// 类」那一行整行删掉后，分类图标＋⋮ 菜单挪到演员库顶
+  /// 栏搜索框一侧；内嵌形态把动作件登记进这个 notifier，
+  /// 宿主在本地数据库页签时摆出来。独立形态走自家 AppBar。
+  final ValueNotifier<List<Widget>>? topBarActions;
 
   /// 内嵌形态：只出正文（不套 Scaffold/AppBar），供演员库
   /// 主页当页签内嵌。默认 false = 独立页形态。
@@ -102,6 +109,13 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
 
   /// 多库时当前看的是哪一个（只存路径；默认第一个）。
   String? _selectedPath;
+
+  /// 浏览器钥匙：顶栏分类图标点开它的分类弹窗。
+  final _browserKey = GlobalKey<MountedLibraryBrowserState>();
+
+  /// 已登记顶栏动作件的签名（菜单内容随忙碌/库单/当前库
+  /// 变，签名不变不重复登记，防宿主重建打转）。
+  String? _actionsSignature;
 
   /// 当前订阅的挂载登记存储（注入件可能被宿主换掉，
   /// didUpdateWidget 时跟着换订阅）。
@@ -330,6 +344,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
 
   @override
   Widget build(BuildContext context) {
+    _registerTopBarActions();
     final active = _activeEntry;
     final Widget content;
     if (_loading) {
@@ -339,21 +354,20 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     } else {
       content = Column(
         children: [
-          // 2026-12-12 用户令：内嵌形态顶部只带 ⋮ 的细条整
-          // 行删除、内容补位上移；⋮ 菜单挪进浏览器「全部分
-          // 类」行右端（headerTrailing）。多库切换胶囊行只
-          // 在挂了多个库时才出（功能行，非三点行）。
+          // 2026-12-12 用户令：「全部分类」那一行（胶囊＋⋮）
+          // 整行删除、内容补位上移；分类图标＋⋮ 挪演员库顶
+          // 栏搜索框一侧（topBarActions 登记）。多库切换胶囊
+          // 行只在挂了多个库时才出（功能行，非三点行）。
           if (_entries.length > 1) _switcherBar(active),
           // 进页就是分类条＋封面网格，不再二次跳转
           // （2026-12-03 用户令）。
           Expanded(
             child: MountedLibraryBrowser(
-              key: ValueKey('local-db-browser-${active.path}'),
+              key: _browserKey,
               entry: active,
               repository: widget.repository,
               store: widget.store,
               searchController: widget.searchController,
-              headerTrailing: widget.embedded ? _menuButton() : null,
             ),
           ),
         ],
@@ -368,15 +382,43 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
         elevation: 0,
         // 2026-12-03 用户令：本页不显示「本地数据库」标题。
         title: const SizedBox.shrink(),
-        actions: [_menuButton()],
+        actions: [_categoryButton(), _menuButton()],
       ),
       body: content,
     );
   }
 
+  /// 分类图标（原「全部分类」胶囊挪顶栏后的形态）：点开
+  /// 浏览器分类弹窗，当前分类在弹窗里高亮，回全部点「全部」。
+  Widget _categoryButton() {
+    return IconButton(
+      key: const ValueKey('mounted-category-open'),
+      tooltip: '分类',
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.grid_view_rounded, size: 22),
+      onPressed: () => _browserKey.currentState?.openCategoryPicker(),
+    );
+  }
+
+  /// 内嵌形态把分类图标＋⋮ 登记给宿主顶栏（签名变了才登
+  /// 记，post-frame 写 notifier 不在 build 里通知宿主）。
+  void _registerTopBarActions() {
+    final notifier = widget.topBarActions;
+    if (!widget.embedded || notifier == null) return;
+    final signature =
+        '$_busy|${_entries.map((e) => e.path).join(',')}|'
+        '${_activeEntry?.path}|$_mainPath|$_mainSize';
+    if (signature == _actionsSignature) return;
+    _actionsSignature = signature;
+    final actions = <Widget>[_categoryButton(), _menuButton()];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notifier.value = actions;
+    });
+  }
+
   /// 菜单：添加 / 管理 / 取消挂载 / 切换库，都收在这
-  /// 一颗里，页面上不出标题、不出库名。内嵌形态摆在浏览
-  /// 器「全部分类」行右端，独立形态挂 AppBar。
+  /// 一颗里，页面上不出标题、不出库名。内嵌形态摆演员库
+  /// 顶栏搜索框一侧，独立形态挂 AppBar。
   Widget _menuButton() {
     return PopupMenuButton<String>(
       key: const ValueKey('local-db-menu'),

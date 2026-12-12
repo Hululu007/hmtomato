@@ -1024,6 +1024,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('影片榜'), findsOneWidget);
+      // 12.93 用户令「影片榜要卡片列表」：网格卡不是横行列表。
+      expect(find.byType(GridView), findsOneWidget);
+      expect(find.byType(ListTile), findsNothing);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('film-rank-1')),

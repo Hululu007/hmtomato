@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/drama_site_content.dart';
+import '../services/drama_site_play.dart';
 import '../services/plugin_manager.dart';
 
 /// 通用插件发现页：由已启用的书源插件 `discover` 接口提供题材数据，客户端统一渲染。
@@ -62,7 +64,7 @@ class _PluginDiscoverPageState extends State<PluginDiscoverPage> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Text(
               _result == null
-                  ? '数据源：WASM 插件 ${widget.plugin.id} v${widget.plugin.version}（仅发现页；搜索/详情/目录/正文上游尚未接通）'
+                  ? '数据源：WASM 插件 ${widget.plugin.id} v${widget.plugin.version}（已融合进小说区；点开进详情/目录/正文阅读）'
                   : '数据源：${widget.plugin.name}（WASM 沙箱） · ${_result!.items.length} 条 · ${_result!.elapsedMs.toStringAsFixed(1)} ms · fuel ${_result!.fuel}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -102,6 +104,17 @@ class _PluginDiscoverPageState extends State<PluginDiscoverPage> {
                       final item = _result!.items[i];
                       return Card(
                         child: ListTile(
+                          onTap: () => openDramaSiteItem(
+                            context,
+                            'wasm_plugin:${widget.plugin.id}',
+                            DramaSiteItem(
+                              id: item.namespacedBookId,
+                              title: item.title,
+                              cover: item.coverUrl,
+                              remark: item.author,
+                              category: item.category,
+                            ),
+                          ),
                           title: Text(item.title),
                           subtitle: Text(
                             '${item.category} · ${item.author} · ${item.latestChapter}\n${item.intro}',

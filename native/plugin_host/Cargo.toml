@@ -18,6 +18,9 @@ serde_json = "1"
 # 9.0.5 is the minimum fixing all three ZIP advisories; keep AES disabled.
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
+# 12.93 http_request 补实：纯 Rust TLS（rustls+webpki 根），
+# Android 交叉编译无 OpenSSL 依赖。
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
 
 [dev-dependencies]
 tempfile = "3"
