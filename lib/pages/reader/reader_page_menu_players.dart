@@ -22,17 +22,23 @@ extension _ReaderPageMenuPlayers on _ReaderPageState {
             // 87 = 听书钮的下边距 20 + 直径 42 + 两颗钮之间 11 的间隙；两颗
             // 钮一起缩到 42 后这条留白得跟着收，否则「看」会飘到正文里。
             Padding(
-              padding: const EdgeInsets.only(right: 16, bottom: 73),
+              // 外层扩到 48×48 点击热区（各向扩 3dp），视觉位置不变（上游 b10dfcf7）。
+              padding: const EdgeInsets.only(right: 13, bottom: 70),
               child: Align(
                 alignment: Alignment.centerRight,
-                child: ReaderVideoButton(
-                  menuVisibility: _controlsVisibility,
-                  preset: preset,
-                  cover: match.covers[match.seriesId] ?? '',
-                  loading: _openingVideo,
-                  onTap: _loading || _error != null
-                      ? null
-                      : () => unawaited(_openReaderVideo()),
+                child: SizedBox.square(
+                  dimension: 48,
+                  child: Center(
+                    child: ReaderVideoButton(
+                      menuVisibility: _controlsVisibility,
+                      preset: preset,
+                      cover: match.covers[match.seriesId] ?? '',
+                      loading: _openingVideo,
+                      onTap: _loading || _error != null
+                          ? null
+                          : () => unawaited(_openReaderVideo()),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -48,10 +54,13 @@ extension _ReaderPageMenuPlayers on _ReaderPageState {
                     ? const SizedBox.shrink()
                     : Padding(
                         key: const ValueKey('reader-listen-entry'),
-                        padding: const EdgeInsets.only(right: 16, bottom: 20),
+                        padding: const EdgeInsets.only(right: 13, bottom: 17),
                         child: Align(
                           alignment: Alignment.centerRight,
-                          child: ReaderListenButton(
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: Center(
+                              child: ReaderListenButton(
                             preset: preset,
                             loading: _openingListening,
                             unavailable: _readerAudioUnavailable,
@@ -59,9 +68,13 @@ extension _ReaderPageMenuPlayers on _ReaderPageState {
                             // 起播前面。引擎由设置里存的偏好决定，想换引擎
                             // 去听书胶囊上那个三点（未播放时它就是「选择
                             // 播放引擎」）。起点仍是当前页第一段。
-                            onTap: _loading || _error != null
-                                ? null
-                                : () => unawaited(_openListening(fromPage: true)),
+                                onTap: _loading || _error != null
+                                    ? null
+                                    : () => unawaited(
+                                        _openListening(fromPage: true),
+                                      ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

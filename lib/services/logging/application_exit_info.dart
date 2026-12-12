@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'log_codec.dart';
-import 'log_models.dart';
+import '../app_log.dart';
 
 /// A separate bounded archive keeps exit evidence available even when ordinary
 /// startup/network logs rotate. Restored records are never appended to app.log.
