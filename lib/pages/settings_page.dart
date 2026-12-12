@@ -46,6 +46,7 @@ import 'hongguo_route_status_page.dart';
 import 'library_backup_page.dart';
 import 'onekey_py_page.dart';
 import 'parse_center_page.dart';
+import 'plugin_manager_page.dart';
 import 'settings_category_page.dart';
 import 'source_management_page.dart';
 import 'system_tts_settings_page.dart';
@@ -318,6 +319,13 @@ class SettingsPage extends StatelessWidget {
           ),
           _clearHistItem(),
         ],
+      ),
+      SettingsCategory(
+        icon: LucideIcons.package,
+        title: '书源插件（WASM）',
+        subtitle: 'WASM 书源插件导入/商店/管理，与插件市场站点包分开',
+        pageBuilder: (_) => const PluginManagerPage(),
+        items: const [],
       ),
       SettingsCategory(
         icon: LucideIcons.cpu,

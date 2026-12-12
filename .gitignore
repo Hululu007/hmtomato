@@ -88,3 +88,6 @@ _sessionzip/
 # 本地出包目录，不入库
 /output/
 /previews/*.gif
+
+# WASM plugin host build outputs; Cargo.lock is tracked.
+/native/plugin_host/target/
