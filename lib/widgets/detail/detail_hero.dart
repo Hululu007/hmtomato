@@ -66,7 +66,7 @@ class DetailHero extends StatelessWidget {
             textKey: const Key('detail_book_title'),
             style: TextStyle(
               color: palette.ink,
-              fontSize: desktop ? 12 : 8,
+              fontSize: desktop ? 12 : 10,
               fontWeight: FontWeight.w700,
               height: 1.35,
             ),

@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import '../cloud_drive/pan_media_wall.dart' show buildPanMediaWall;
+import '../actress/actress_search_match.dart' show matchesSearchTokens;
+import '../cloud_drive/pan_media_wall.dart'
+    show PanMediaWallEntry, buildPanMediaWall;
 import '../cloud_drive/pan_scrape_auto_queue.dart'
     show PanScrapeAutoQueue;
 import '../cloud_drive/pan_scrape_settings.dart'
@@ -350,76 +352,130 @@ MediaItem _shuffleItem(DramaSiteItem item, SourceEntry entry) => MediaItem(
 /// 只取刮到成果的视频条目（非文件夹、带原文件名可直达），
 /// 成人分类在 18 开关关时不进。source 打 engine:cloud:<盘>，
 /// ep 带原文件名供主页种条目直达详情。
-/// 刮削推荐候选池进程级缓存（12.90 提速）：组墙是全量
+/// 刮削候选池进程级缓存（12.90 提速）：组墙是全量
 /// O(n) 主 isolate 计算，首页每次刷新都重组会堵住切页与
 /// 演员库首屏。缓存键 = 记录数 + 最新记录时刻 + 18 开关，
-/// 没变就复用候选池、只重新打散取样。
-List<MediaItem>? _scrapedPoolCache;
+/// 没变就复用候选池、只重新打散取样。全剧搜索的网盘段
+/// （2026-12-12 用户令）共用同一池子，不另组墙。
+List<PanMediaWallEntry>? _scrapedPoolCache;
 String _scrapedPoolKey = '';
+
+Future<List<PanMediaWallEntry>> _loadScrapedPool() async {
+  final settings = await PanScrapeSettingsStore().load();
+  final records =
+      await PanScrapeAutoQueue.sharedCacheFor(settings).allRecords();
+  if (records.isEmpty) return const [];
+  var latestAt = 0;
+  for (final record in records.values) {
+    if (record.atMs > latestAt) latestAt = record.atMs;
+  }
+  final poolKey =
+      '${records.length}|$latestAt|${MidnightGate.activated.value}';
+  final cachedPool = _scrapedPoolCache;
+  if (cachedPool != null && _scrapedPoolKey == poolKey) {
+    return cachedPool;
+  }
+  final scope = <String>{
+    for (final key in records.keys)
+      if (key.contains('|')) key.split('|').first,
+  };
+  if (scope.isEmpty) return const [];
+  final wall = buildPanMediaWall(records: records, providerScope: scope);
+  const adultCategories = {
+    'coded', 'uncensored', 'fc2', 'domestic_adult',
+    'western', 'amateur', 'actress',
+  };
+  final seen = <String>{};
+  final entries = [
+    for (final entry in [
+      ...wall.recent,
+      for (final group in wall.groups) ...group.entries,
+    ])
+      if (entry.scraped &&
+          !entry.isFolder &&
+          entry.fileName.isNotEmpty &&
+          (MidnightGate.activated.value ||
+              !adultCategories.contains(entry.categoryId)) &&
+          seen.add(entry.identityKey))
+        entry,
+  ];
+  _scrapedPoolCache = entries;
+  _scrapedPoolKey = poolKey;
+  return entries;
+}
+
+MediaItem _scrapedMediaItem(PanMediaWallEntry entry) => MediaItem(
+  id: entry.itemId,
+  title: entry.title,
+  cover: entry.cover,
+  author: '',
+  badge: '',
+  ep: entry.fileName,
+  kind: 'video',
+  seriesId: entry.itemId,
+  source: 'engine:cloud:${entry.providerId}',
+);
 
 Future<List<MediaItem>> loadScrapedRecommendItems({
   Random? rng,
   int limit = 6,
 }) async {
   try {
-    final settings = await PanScrapeSettingsStore().load();
-    final records =
-        await PanScrapeAutoQueue.sharedCacheFor(settings).allRecords();
-    if (records.isEmpty) return const [];
-    var latestAt = 0;
-    for (final record in records.values) {
-      if (record.atMs > latestAt) latestAt = record.atMs;
-    }
-    final poolKey =
-        '${records.length}|$latestAt|${MidnightGate.activated.value}';
-    final cachedPool = _scrapedPoolCache;
-    if (cachedPool != null && _scrapedPoolKey == poolKey) {
-      final sample = [...cachedPool]..shuffle(rng ?? Random());
-      return sample.take(limit).toList(growable: false);
-    }
-    final scope = <String>{
-      for (final key in records.keys)
-        if (key.contains('|')) key.split('|').first,
-    };
-    if (scope.isEmpty) return const [];
-    final wall = buildPanMediaWall(records: records, providerScope: scope);
-    const adultCategories = {
-      'coded', 'uncensored', 'fc2', 'domestic_adult',
-      'western', 'amateur', 'actress',
-    };
-    final seen = <String>{};
-    final entries = [
-      for (final entry in [
-        ...wall.recent,
-        for (final group in wall.groups) ...group.entries,
-      ])
-        if (entry.scraped &&
-            !entry.isFolder &&
-            entry.fileName.isNotEmpty &&
-            (MidnightGate.activated.value ||
-                !adultCategories.contains(entry.categoryId)) &&
-            seen.add(entry.identityKey))
-          entry,
-    ];
-    final pool = [
-      for (final entry in entries)
-        MediaItem(
-          id: entry.itemId,
-          title: entry.title,
-          cover: entry.cover,
-          author: '',
-          badge: '',
-          ep: entry.fileName,
-          kind: 'video',
-          seriesId: entry.itemId,
-          source: 'engine:cloud:${entry.providerId}',
-        ),
-    ];
-    _scrapedPoolCache = pool;
-    _scrapedPoolKey = poolKey;
+    final pool = await _loadScrapedPool();
+    if (pool.isEmpty) return const [];
     final sample = [...pool]..shuffle(rng ?? Random());
-    return sample.take(limit).toList(growable: false);
+    return [
+      for (final entry in sample.take(limit)) _scrapedMediaItem(entry),
+    ];
   } catch (_) {
     return const [];
   }
+}
+
+/// 全剧搜索的网盘段（2026-12-12 用户令「包括网盘在内」）：
+/// 在刮削全量池里按番号/标题/原文件名/女优/片商/导演/系列
+/// 多词归一匹配（与库内搜索同一套 matchesSearchTokens），
+/// 返回本页条目 + 命中总数。池子进程级缓存，搜一次不重组
+/// 墙、不查库；未识别/广告/文件夹不在池里，不进搜索。
+/// 点开走 engine:cloud 种条目直达详情播放，不进网盘。
+Future<({List<MediaItem> items, int total})> searchScrapedWorks(
+  String query, {
+  int limit = 12,
+  int offset = 0,
+}) async {
+  final q = query.trim();
+  if (q.isEmpty) return (items: const <MediaItem>[], total: 0);
+  try {
+    final pool = await _loadScrapedPool();
+    final hits = [
+      for (final entry in pool)
+        if (matchesSearchTokens(_scrapedSearchText(entry), q)) entry,
+    ];
+    return (
+      items: [
+        for (final entry in hits.skip(offset).take(limit))
+          _scrapedMediaItem(entry),
+      ],
+      total: hits.length,
+    );
+  } catch (_) {
+    return (items: const <MediaItem>[], total: 0);
+  }
+}
+
+String _scrapedSearchText(PanMediaWallEntry entry) {
+  final meta = entry.meta;
+  return [
+    entry.title,
+    entry.fileName,
+    entry.identityKey,
+    if (meta != null) ...[
+      meta.code,
+      meta.originalTitle,
+      meta.maker,
+      meta.director,
+      meta.series,
+      ...meta.actresses,
+    ],
+  ].join(' ');
 }

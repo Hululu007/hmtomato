@@ -35,8 +35,8 @@ void main() {
     expect(back.isEmpty, isFalse);
   });
 
-  test('12.89 详情标题样式 8sp', () {
-    expect(moyiTitleStyle.fontSize, 8);
+  test('12.89 详情标题样式 10sp', () {
+    expect(moyiTitleStyle.fontSize, 10);
   });
 
   testWidgets('12.89 顶栏刮削钮：静止显入口，刮削中显百分比，点击看进度', (

@@ -109,6 +109,23 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
   var _hasMore = true;
   var _generation = 0;
 
+  /// 作品列表刷新中（2026-12-12 分类切换修复）：切换分类/标签时
+  /// 旧网格留着但盖一层转圈遮罩——此前无任何指示，查询被堵
+  /// （12.89 sqflite 单线程被 strm 同步写堵，20 秒超时）时界面
+  /// 纹丝不动，用户看就是「切换没变」。
+  var _refreshing = false;
+
+  /// 作品查询序号（2026-12-12 分类切换修复）：每次 reset 自增，
+  /// 旧查询晚到直接丢弃——快速连点胶囊时先点的慢查询不许覆盖
+  /// 后点的选择（列表页 _generation 同一口径，详情页此前缺）。
+  var _loadSeq = 0;
+
+  /// 当前网格实际对应的筛选（上次 reset 成功时的分类/标签）：
+  /// 切换失败（超时/抛错）时选中态回滚到它，胶囊高亮与列表
+  /// 永远对得上，不留「选中了有码、列表还是全部」的假象。
+  String? _appliedCategory;
+  var _appliedTag = '';
+
   /// 详情页正在打开（点卡已推作品详情页、还没弹回）：防双击
   /// 连点推两个详情页。_playWork 推页前置 true，弹回后置 false。
   var _openingDetail = false;
@@ -171,6 +188,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
   void initState() {
     super.initState();
     _selectedTag = widget.initialTag;
+    _appliedTag = widget.initialTag;
     _scrollController.addListener(_onScroll);
     _bootstrap();
   }
@@ -419,7 +437,7 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
   }
 
   void _onScroll() {
-    if (_loadingMore || !_hasMore || _loading) return;
+    if (_loadingMore || !_hasMore || _loading || _refreshing) return;
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 600) {
       unawaited(_loadPage());
@@ -431,8 +449,15 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
     if (person == null) return;
     if (reset) {
       final generation = _generation;
+      // 2026-12-12 分类切换修复：序号 + 筛选快照。连点胶囊时
+      // 旧查询晚到丢弃；查询期间再切筛选，本次 works/count 仍按
+      // 发起时的筛选成对取，不串味。
+      final seq = ++_loadSeq;
+      final category = _selectedCategory;
+      final tag = _selectedTag;
+      final videoTag = tag.isEmpty ? null : tag;
       // 首次进页显示全屏转圈；切换分类时保留旧网格，等新数据到了
-      // 再换，不闪“暂无作品”。
+      // 再换，不闪“暂无作品”；但盖刷新遮罩（见 _refreshing）。
       final firstLoad = _works.isEmpty && _loading;
       if (firstLoad) {
         setState(() {
@@ -441,6 +466,8 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
           _hasMore = true;
           _worksError = null;
         });
+      } else if (_works.isNotEmpty) {
+        setState(() => _refreshing = true);
       }
       // 2026-11-26 加载优化：作品查询包 try/catch + 首屏超时。
       // 此前裸 await：抛一次错 _loading 永远清不掉，作品区永久
@@ -452,30 +479,35 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
               person.localId,
               offset: 0,
               limit: _pageSize,
-              category: _selectedCategory,
-              videoTag: _worksVideoTag,
+              category: category,
+              videoTag: videoTag,
             )
             .timeout(_firstPageTimeout);
         final filteredTotal = await widget.database
             .countWorks(
               person.localId,
-              category: _selectedCategory,
-              videoTag: _worksVideoTag,
+              category: category,
+              videoTag: videoTag,
             )
             .timeout(_firstPageTimeout);
-        if (!mounted || generation != _generation) return;
+        if (!mounted || generation != _generation || seq != _loadSeq) {
+          return;
+        }
         setState(() {
           _works = works;
           _dbWorksCount = works.length;
           _javdbWorksCount = 0;
           _filteredTotal = filteredTotal;
+          _appliedCategory = category;
+          _appliedTag = tag;
           // 无筛选时头顶总数就是数据库总数（JavDB 补上后在
           // _supplementJavdbWorks 里再加）；选了分类/标签不改头顶总数。
-          if (_selectedCategory == null && _selectedTag.isEmpty) {
+          if (category == null && tag.isEmpty) {
             _headerTotal = filteredTotal;
           }
           _hasMore = works.length < filteredTotal;
           _loading = false;
+          _refreshing = false;
           _worksError = null;
         });
         // 首屏先出数据库作品，JavDB 补的作品后台接上（不 await、
@@ -483,9 +515,17 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
         // 去重，同番号只留本地库那条。
         unawaited(_supplementJavdbWorks());
       } catch (e) {
-        if (!mounted || generation != _generation) return;
+        if (!mounted || generation != _generation || seq != _loadSeq) {
+          return;
+        }
         setState(() {
           _loading = false;
+          _refreshing = false;
+          // 2026-12-12 分类切换修复：切换失败选中态回滚到当前
+          // 网格实际的筛选——此前胶囊高亮停在新分类、列表还是
+          // 旧的，用户看就是「切换没变」。
+          _selectedCategory = _appliedCategory;
+          _selectedTag = _appliedTag;
           if (_works.isEmpty) _worksError = _shortLoadError(e);
         });
         if (_works.isNotEmpty) {
@@ -496,8 +536,9 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
       }
       return;
     }
-    if (_loadingMore || !_hasMore) return;
+    if (_loadingMore || !_hasMore || _refreshing) return;
     final generation = _generation;
+    final seq = _loadSeq;
     setState(() => _loadingMore = true);
     try {
       final works = await widget.database
@@ -505,11 +546,14 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
             person.localId,
             offset: _dbWorksCount,
             limit: _pageSize,
-            category: _selectedCategory,
-            videoTag: _worksVideoTag,
+            category: _appliedCategory,
+            videoTag: _appliedTag.isEmpty ? null : _appliedTag,
           )
           .timeout(_loadMoreTimeout);
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation || seq != _loadSeq) {
+        if (mounted) setState(() => _loadingMore = false);
+        return;
+      }
       setState(() {
         _works = [..._works, ...works];
         _dbWorksCount += works.length;
@@ -517,8 +561,9 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted) return;
       setState(() => _loadingMore = false);
+      if (generation != _generation || seq != _loadSeq) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('加载更多失败：${_shortLoadError(e)}')));
@@ -550,13 +595,14 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
       return;
     }
     final generation = _generation;
+    final seq = _loadSeq;
     List<JavdbMovie> movies;
     try {
       movies = await client.searchMovies(person.displayName);
     } catch (_) {
       return;
     }
-    if (!mounted || generation != _generation) return;
+    if (!mounted || generation != _generation || seq != _loadSeq) return;
     if (_selectedCategory != null || _selectedTag.isNotEmpty) return;
     final fresh = javdbMoviesNotInLocal(
       movies,
@@ -805,7 +851,10 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                     // 与头顶“无码”“推荐”人物标签无关。只显示该女优
                     // 作品里实际存在的分类；无分类的作品只在“全部”
                     // 里，不产生标签。
-                    if (_works.isNotEmpty && _categories.isNotEmpty)
+                    // 2026-12-12 分类切换修复：胶囊行只看分类表，
+                    // 不看当前作品是否为空——分类×标签筛出 0 部时
+                    // 胶囊行此前整行消失，用户切不回全部。
+                    if (_categories.isNotEmpty)
                       SliverToBoxAdapter(child: _buildCategoryFilter()),
                     if (_works.isNotEmpty)
                       SliverToBoxAdapter(child: _worksTitle(person)),
@@ -896,6 +945,24 @@ class _ActressDetailPageState extends State<ActressDetailPage> {
                       ),
                   ],
                 ),
+          // 2026-12-12 分类切换修复：切换分类/标签刷新中盖遮罩
+          // 转圈（旧网格留着防闪空），查询被堵时界面有明确反馈，
+          // 不再纹丝不动像没点中。遮罩不挡点击，连点胶囊靠
+          // _loadSeq 序号丢弃旧结果。
+          if (_refreshing)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      key: const ValueKey('actress-detail-refreshing'),
+                      color: AvStyle.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

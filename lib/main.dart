@@ -109,15 +109,20 @@ Future<void> main() async {
     WidgetsFlutterBinding.ensureInitialized();
     // sqflite 安卓默认单线程池：所有库共用一条 FIFO 队列，
     // 刮削侧 strm 虚拟库批量写会堵住演员库导入库的读
-    // （12.90 定根，用户报读库慢/作品打不开同一根）。扩到
-    // 4 线程：不同库并行、同库仍 FIFO（插件池实现保证），
-    // 写入与导入库读隔离。必须在任何开库之前设；失败不挡
-    // 启动（退回单线程老行为）。
+    // （12.90 定根，用户报读库慢/作品打不开同一根）。用户令
+    // 多线程读写：池扩到 8。插件池实现（sqflite_android
+    // DatabaseWorkerPool）：每条连接钉一个 worker，同连接
+    // 操作 FIFO 串行，不同连接并行，上限即池大小。app 内
+    // 并发连接常有导入库读、影视库读、strm 写、导入写、
+    // 站点库、海阔库、磁力库、详情查询等 8 路上下，4 路时
+    // 刮削写+导入+演员库读+详情查询同跑就排队，8 路留余量；
+    // 线程只在有活时占 CPU，空闲不耗电。必须在任何开库
+    // 之前设；失败不挡启动（退回单线程老行为）。
     try {
       // ignore: deprecated_member_use
       await Sqflite.devSetOptions(
         // ignore: deprecated_member_use
-        SqfliteOptions()..androidThreadCount = 4,
+        SqfliteOptions()..androidThreadCount = 8,
       );
     } catch (_) {
       // 非安卓/通道不可用时静默退回默认。

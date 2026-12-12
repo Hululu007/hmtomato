@@ -81,7 +81,7 @@ class SeriesDetailHero extends StatelessWidget {
           title,
           textKey: const ValueKey('series-detail-title'),
           style: TextStyle(
-            fontSize: MediaQuery.sizeOf(context).width >= 840 ? 12 : 8,
+            fontSize: MediaQuery.sizeOf(context).width >= 840 ? 12 : 10,
             height: 1.35,
             fontWeight: FontWeight.w700,
             color: palette.ink,

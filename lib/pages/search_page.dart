@@ -28,6 +28,11 @@ import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
+import '../cloud_drive/cloud_drive_client.dart'
+    show CloudDriveContentClient;
+import '../cloud_drive/cloud_drive_engine.dart' show CloudDriveEngine;
+import '../services/drama_site_content.dart' show DramaSiteItem;
+import '../widgets/home_shuffle_rail.dart' show searchScrapedWorks;
 import '../widgets/search/actress_search_sections.dart';
 import '../widgets/search/search_content_toolbar.dart';
 import '../widgets/search/search_discovery.dart';
@@ -159,6 +164,14 @@ class _SearchPageState extends State<SearchPage> {
   ActressGlobalSearchResult? _actressResult;
   bool _actressLoading = false;
   String _actressQuery = '';
+
+  /// 全剧搜索的网盘段（2026-12-12 用户令「包括网盘在内」）：
+  /// 刮削到的网盘视频与库内作品一起出，点开直达详情播放。
+  /// 与演员库段同路并行、按词缓存；没刮削成果时段不出。
+  List<MediaItem> _cloudItems = const [];
+  int _cloudTotal = 0;
+  bool _cloudLoading = false;
+  String _cloudQuery = '';
   String _query = '';
   String? _idQuery;
   int _tabIndex = 0;
@@ -796,7 +809,11 @@ class _SearchPageState extends State<SearchPage> {
   /// 页签收一遍，切走页签不串段。
   bool get _showActress =>
       _onGeneralTab &&
-      (_actressLoading || (_actressResult != null && !_actressResult!.isEmpty));
+      (_actressLoading ||
+          (_actressResult != null && !_actressResult!.isEmpty) ||
+          // 网盘段同理：只有网盘命中时也不让番茄空态抢先收尾。
+          _cloudLoading ||
+          _cloudItems.isNotEmpty);
 
   /// 综合页签下的演员库段搜索：与全局站源搜索并行跑，按词
   /// 缓存（换页签不重搜、换词重搜）；没库/取数失败回 null，
@@ -834,6 +851,111 @@ class _SearchPageState extends State<SearchPage> {
       // 过期词的结果不写，但加载标记要清（与全局段同口径）。
       if (generation == _requestGeneration) _actressResult = result;
     });
+  }
+
+  /// 网盘段搜索：刮削池内存匹配（池子进程级缓存，见
+  /// searchScrapedWorks），与演员库段并行、按词缓存；离线
+  /// 注入形态（测试）不走生产，与演员库段同一约定。
+  Future<void> _ensureCloudSearch() async {
+    if (_shuqiSource || _query.isEmpty || _idQuery != null) return;
+    if (!_onGeneralTab) return;
+    if (widget.searchLoader != null ||
+        widget.idSearchLoader != null ||
+        widget.shuqiSearchLoader != null) {
+      return;
+    }
+    if (_cloudQuery == _query && (_cloudTotal > 0 || _cloudLoading)) {
+      return;
+    }
+    final generation = _requestGeneration;
+    final query = _query;
+    setState(() {
+      _cloudLoading = true;
+      _cloudQuery = query;
+      _cloudItems = const [];
+      _cloudTotal = 0;
+    });
+    final result = await searchScrapedWorks(query, limit: 12);
+    if (!mounted) return;
+    setState(() {
+      _cloudLoading = false;
+      if (generation == _requestGeneration) {
+        _cloudItems = result.items;
+        _cloudTotal = result.total;
+      }
+    });
+  }
+
+  /// 网盘段 sliver：段头带命中总数，网格卡与演员库作品卡
+  /// 同形态；没命中整段不出（诚实空态由综合页其余段收尾）。
+  List<Widget> _cloudSectionSlivers(BuildContext context, double width) {
+    if (!_onGeneralTab || _cloudItems.isEmpty) return const [];
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(homeGutter, 20, homeGutter, 8),
+          child: Text(
+            '网盘 · 刮削作品（共 $_cloudTotal 部）',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+        sliver: SliverGrid(
+          gridDelegate: homeShelfDelegate(context, width),
+          delegate: SliverChildBuilderDelegate((context, i) {
+            final item = _cloudItems[i];
+            return ActressSearchWorkCard(
+              row: {
+                'vodId': item.id,
+                'title': item.title,
+                'pic': item.cover,
+                'code': item.ep,
+              },
+              onTap: () => unawaited(_openCloudWorkFromSearch(item)),
+            );
+          }, childCount: _cloudItems.length),
+        ),
+      ),
+    ];
+  }
+
+  /// 网盘作品点开：先种条目再直达详情播放，不进网盘界面、
+  /// 不下钻文件夹（与首页推荐刮削条目同一条路）。
+  Future<void> _openCloudWorkFromSearch(MediaItem item) async {
+    final siteId = item.source.startsWith('engine:')
+        ? item.source.substring('engine:'.length)
+        : item.source;
+    if (siteId.startsWith('cloud:') && item.ep.isNotEmpty) {
+      try {
+        final client = await SourceRegistry.instance.clientFor(siteId);
+        if (client is CloudDriveContentClient) {
+          await client.seedFileEntry(
+            fileId: CloudDriveEngine.fileIdOf(item.seriesId ?? item.id),
+            fileName: item.ep,
+            isFolder: false,
+          );
+        }
+      } catch (_) {
+        // 种不成也照常开详情，详情侧如实报错不假装。
+      }
+      if (!mounted) return;
+    }
+    await openDramaSiteItem(
+      context,
+      siteId,
+      DramaSiteItem(
+        id: item.seriesId ?? item.id,
+        title: item.title,
+        cover: item.cover,
+        remark: item.ep,
+      ),
+    );
   }
 
   Future<void> _loadSiteSearch() async {
@@ -880,6 +1002,8 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(_ensureGlobalSearch());
     // 演员库段同路并行（只在综合页签、门禁内细判）。
     unawaited(_ensureActressSearch());
+    // 网盘段同路并行（全剧搜索包括网盘，2026-12-12 用户令）。
+    unawaited(_ensureCloudSearch());
     final feed = _feeds[index];
     if (_query.isEmpty || feed.loading || (feed.initialized && !feed.hasMore)) {
       return;
@@ -1322,6 +1446,7 @@ class _SearchPageState extends State<SearchPage> {
                     ),
             ),
             ..._actressSectionSlivers(context, width),
+            ..._cloudSectionSlivers(context, width),
             ..._globalSectionSlivers(context, width),
             if (_idQuery == null)
               SliverToBoxAdapter(child: _paginationFooter(context, feed)),

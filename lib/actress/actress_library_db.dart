@@ -784,6 +784,33 @@ class ActressLibraryDbFallback {
         );
       }
     }
+    // 第四段：按女优名搜作品（2026-12-12 全剧搜索令）：此前
+    // 作品段只比番号/标题，输女优名作品段出不来她的片（只有
+    // 演员段入口）。video_actress.cate_id 存的就是人名，走
+    // EXISTS 关联包含查；idx_va_cate 索引在导入时已落，包含
+    // LIKE 走不了索引但只扫关联表一列、命中即停（LIMIT）。
+    if (raw.length >= 2 && tables.contains('video_actress')) {
+      final byActress = buildSearchMatch(
+        columns: ['va.cate_id'],
+        query: raw,
+      );
+      if (byActress.sql.isNotEmpty) {
+        await stage(
+          (want) => _videoRows(
+            query,
+            tables,
+            where: '$_exclusionSql AND EXISTS '
+                '(SELECT 1 FROM video_actress va '
+                'WHERE va.vod_id = v.vod_id AND ${byActress.sql})'
+                '${notInClause()}',
+            whereArgs: [..._exclusionArgs, ...byActress.args, ...found],
+            orderBy: _latestOrder,
+            limit: want,
+            offset: 0,
+          ),
+        );
+      }
+    }
     return {
       'ok': true,
       'actresses': actresses,

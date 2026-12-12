@@ -124,19 +124,53 @@ class PanStrmVirtualLibrary {
 
   Database? _db;
 
+  /// 分类/番号索引（v2）：虚拟分类按 category_id 分组、
+  /// 按 code 查条目时不全表扫。自有库直接加，不碰导入库。
+  static Future<void> _createIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_strm_category '
+      'ON $tableName(category_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_strm_code ON $tableName(code)',
+    );
+  }
+
   Future<Database> _open() async {
     final existing = _db;
     if (existing != null) return existing;
     final db = await openDatabase(
       dbName,
-      version: 1,
-      onCreate: (db, version) => db.execute(
-        'CREATE TABLE $tableName ('
-        'item_key TEXT PRIMARY KEY, provider_id TEXT, item_id TEXT, '
-        'file_name TEXT, title TEXT, cover TEXT, category_id TEXT, '
-        'category_label TEXT, actresses TEXT, maker TEXT, code TEXT, '
-        'strm_uri TEXT, updated_at INTEGER)',
-      ),
+      version: 2,
+      // 多线程读写（2026-12-12 用户令）：app 自有库开 WAL，
+      // 读连接不被写事务堵、写不被读堵（同连接仍由 sqflite
+      // 插件串行，WAL 惠及将来分开的读连接与崩溃恢复）；
+      // synchronous=NORMAL 是 WAL 下的常规档，批量写少刷盘；
+      // cache_size 8MB 页缓存。导入库只读不碰 journal_mode，
+      // 只自有库开。
+      onConfigure: (db) async {
+        try {
+          await db.rawQuery('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA synchronous = NORMAL');
+          await db.execute('PRAGMA cache_size = -8000');
+          await db.execute('PRAGMA temp_store = MEMORY');
+        } catch (_) {
+          // 设不上不挡读写，只是不加速。
+        }
+      },
+      onCreate: (db, version) async {
+        await db.execute(
+          'CREATE TABLE $tableName ('
+          'item_key TEXT PRIMARY KEY, provider_id TEXT, item_id TEXT, '
+          'file_name TEXT, title TEXT, cover TEXT, category_id TEXT, '
+          'category_label TEXT, actresses TEXT, maker TEXT, code TEXT, '
+          'strm_uri TEXT, updated_at INTEGER)',
+        );
+        await _createIndexes(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createIndexes(db);
+      },
     );
     _db = db;
     return db;
