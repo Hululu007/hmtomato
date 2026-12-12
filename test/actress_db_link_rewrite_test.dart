@@ -57,10 +57,9 @@ void main() {
 
   group('host 抽取 extractHttpHosts', () {
     test('单链接、多链接格、去重保序', () {
-      expect(
-        extractHttpHosts('https://v-proxy.imgcaches.cc/a/b.m3u8?x=1'),
-        ['v-proxy.imgcaches.cc'],
-      );
+      expect(extractHttpHosts('https://v-proxy.imgcaches.cc/a/b.m3u8?x=1'), [
+        'v-proxy.imgcaches.cc',
+      ]);
       expect(
         extractHttpHosts(
           '第1集\$https://cdn1.example.com/1.m3u8#第2集\$http://cdn2.example.com/2.m3u8',
@@ -68,9 +67,7 @@ void main() {
         ['cdn1.example.com', 'cdn2.example.com'],
       );
       expect(
-        extractHttpHosts(
-          'https://a.com/1 https://a.com/2 https://b.com/3',
-        ),
+        extractHttpHosts('https://a.com/1 https://a.com/2 https://b.com/3'),
         ['a.com', 'b.com'],
       );
     });
@@ -232,9 +229,7 @@ void main() {
     });
 
     test('盘点：全表全列、按列条数（含变体行）、老域名排第一', () async {
-      final stats = await const ActressDbLinkRewriter().scanByPath(
-        dbFile.path,
-      );
+      final stats = await const ActressDbLinkRewriter().scanByPath(dbFile.path);
       expect(stats.first.host, kWhosLegacyLinkHost);
       final legacy = stats.first;
       expect(legacy.rowsByColumn, {
@@ -245,16 +240,28 @@ void main() {
       });
       expect(legacy.totalRows, 9);
       final other = stats.singleWhere((s) => s.host == 'cdn.example.net');
-      expect(other.rowsByColumn, {'results.video_url': 1, 'videos.m3u8_url': 1});
+      expect(other.rowsByColumn, {
+        'results.video_url': 1,
+        'videos.m3u8_url': 1,
+      });
     });
 
     test('执行：只换老域名（含全部变体行）、按列报数、先备份、别家一字不动', () async {
-      final outcome = await const ActressDbLinkRewriter()
-          .swapWhosLegacyHost(
-            dbPath: dbFile.path,
-            newHostInput: 'v.hersav.me',
-          );
+      final progress = <(int, int)>[];
+      final outcome = await const ActressDbLinkRewriter().swapWhosLegacyHost(
+        dbPath: dbFile.path,
+        newHostInput: 'v.hersav.me',
+        onProgress: (done, total) => progress.add((done, total)),
+      );
       expect(outcome.needed, isTrue);
+      expect(outcome.succeeded, isTrue);
+      expect(outcome.residualRows, 0);
+      // 分批进度：从 0 报到盘点总数 9，单调不减。
+      expect(progress.first, (0, 9));
+      expect(progress.last, (9, 9));
+      for (var i = 1; i < progress.length; i++) {
+        expect(progress[i].$1, greaterThanOrEqualTo(progress[i - 1].$1));
+      }
       expect(outcome.changedByColumn, {
         'results.url': 5,
         'results.video_url': 2,
@@ -356,10 +363,7 @@ void main() {
         backend.value('results', 1, 'url'),
         'https://v-proxy.imgcaches.cc/detail/1',
       );
-      expect(
-        tempDir.listSync().where((f) => f.path.contains('.bak')),
-        isEmpty,
-      );
+      expect(tempDir.listSync().where((f) => f.path.contains('.bak')), isEmpty);
     });
 
     test('新域名非法/与旧同名：抛中文 FormatException、不动笔', () async {
@@ -413,7 +417,8 @@ void main() {
       Future<LinkHostSwapOutcome> Function({
         required String dbPath,
         required String newHostInput,
-      })? runner,
+      })?
+      runner,
     }) async {
       tester.view.physicalSize = const Size(800, 2800);
       tester.view.devicePixelRatio = 1.0;
@@ -472,9 +477,7 @@ void main() {
       }
     }
 
-    testWidgets('有老域名：别家只展示、默认新域名、换完不关窗出按列结果并重盘', (
-      tester,
-    ) async {
+    testWidgets('有老域名：别家只展示、默认新域名、换完不关窗出按列结果并重盘', (tester) async {
       var scanCalls = 0;
       await pumpPage(
         tester,
@@ -510,11 +513,10 @@ void main() {
               changedByColumn: {'results.url': 10, 'results.video_url': 8},
               backupPath: '/tmp/lib.db.bak',
               needed: true,
+              residualRows: 0,
             ),
       );
-      final button = find.byKey(
-        ValueKey('mount-rewrite-host-${libFile.path}'),
-      );
+      final button = find.byKey(ValueKey('mount-rewrite-host-${libFile.path}'));
       expect(button, findsOneWidget);
       await tester.scrollUntilVisible(button, 200);
       await tester.tap(button);
@@ -551,9 +553,7 @@ void main() {
           ),
         ],
       );
-      final button = find.byKey(
-        ValueKey('mount-rewrite-host-${libFile.path}'),
-      );
+      final button = find.byKey(ValueKey('mount-rewrite-host-${libFile.path}'));
       await tester.scrollUntilVisible(button, 200);
       await tester.tap(button);
       await tester.pumpAndSettle();
@@ -575,9 +575,7 @@ void main() {
           ),
         ],
       );
-      final button = find.byKey(
-        const ValueKey('dual-rewrite-host-imported'),
-      );
+      final button = find.byKey(const ValueKey('dual-rewrite-host-imported'));
       expect(button, findsOneWidget);
       await tester.scrollUntilVisible(button, 200);
       await tester.tap(button);
@@ -624,10 +622,7 @@ void main() {
       final remembered = await LinkSwapMemory.instance.defaultNewHost();
       expect(remembered, 'v.hersav.me');
       // 文件没变：自动补换直接跳过（返回 null＝不用动）。
-      expect(
-        await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path),
-        isNull,
-      );
+      expect(await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path), isNull);
     });
 
     test('文件被换回老库（重新挂载/覆盖安装）：按记忆的域名自动再换一次', () async {
@@ -644,8 +639,10 @@ void main() {
         'x https://v-proxy.imgcaches.cc/v/1.m3u8 y',
         mode: FileMode.append,
       );
-      expect(backend.value('results', 1, 'url'),
-          'https://v-proxy.imgcaches.cc/detail/1');
+      expect(
+        backend.value('results', 1, 'url'),
+        'https://v-proxy.imgcaches.cc/detail/1',
+      );
 
       final healed = await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path);
       expect(healed, isNotNull);
@@ -658,19 +655,20 @@ void main() {
       );
     });
 
-    test('没有记忆的新域名：自动补换什么都不动', () async {
+    test('没有记忆（卸载重装）：自动补换用定版现用域名兜底', () async {
       const rewriter = ActressDbLinkRewriter();
       dbFile.writeAsStringSync(
         'x https://v-proxy.imgcaches.cc/v/1.m3u8 y',
         mode: FileMode.append,
       );
-      expect(
-        await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path),
-        isNull,
-      );
+      final healed = await rewriter.autoReapplyIfNeeded(dbPath: dbFile.path);
+      expect(healed, isNotNull);
+      expect(healed!.newHost, kWhosCurrentLinkHost);
+      expect(healed.residualRows, 0);
+      expect(healed.succeeded, isTrue);
       expect(
         backend.value('results', 1, 'url'),
-        'https://v-proxy.imgcaches.cc/detail/1',
+        'https://v.hersav.me/detail/1',
       );
     });
 
@@ -718,7 +716,14 @@ class _SwapFakeBackend {
             'magnet_list': 'magnet:?xt=urn:btih:abc',
             'video_url': 'https://cdn.example.net/v/2.m3u8',
           },
-          {'id': 3, 'url': '', 'title': 't3', 'fanhao': '', 'magnet_list': null, 'video_url': null},
+          {
+            'id': 3,
+            'url': '',
+            'title': 't3',
+            'fanhao': '',
+            'magnet_list': null,
+            'video_url': null,
+          },
           // 变体形态行（用户实测残留的根因形态）：大写 host、
           // 域名后带空格、无路径整段域名、userinfo＋老端口。
           {
@@ -768,7 +773,10 @@ class _SwapFakeBackend {
       'actresses': _Table(
         ['cate_id', 'avatar'],
         [
-          {'cate_id': 'a1', 'avatar': 'https://v-proxy.imgcaches.cc/avatar/1.jpg'},
+          {
+            'cate_id': 'a1',
+            'avatar': 'https://v-proxy.imgcaches.cc/avatar/1.jpg',
+          },
         ],
       ),
     };
@@ -804,8 +812,14 @@ class _SwapFakeBackend {
           final column = bulk.group(2)!;
           final from = sqlArgs[0] as String;
           final to = sqlArgs[1] as String;
+          // 分批快路径带 rowid IN (...) 窗口：只改窗口内行。
+          final inMatch = RegExp(r'rowid IN \(([0-9,]+)\)').firstMatch(sql);
+          final window = inMatch == null
+              ? null
+              : inMatch.group(1)!.split(',').map(int.parse).toSet();
           var changed = 0;
           for (final row in table.rows) {
+            if (window != null && !window.contains(row['__rid'])) continue;
             final value = row[column]?.toString();
             if (value == null ||
                 !value.toLowerCase().contains(from.toLowerCase())) {
@@ -877,7 +891,10 @@ class _SwapFakeBackend {
     ).firstMatch(sql);
     if (count != null) {
       final table = tables[count.group(1)!];
-      if (table == null) return [{'__n': 0}];
+      if (table == null)
+        return [
+          {'__n': 0},
+        ];
       final column = count.group(2)!;
       final needle = (args.isEmpty ? '' : args[0].toString())
           .replaceAll('%', '')
@@ -888,7 +905,31 @@ class _SwapFakeBackend {
                 (row[column]?.toString() ?? '').toLowerCase().contains(needle),
           )
           .length;
-      return [{'__n': n}];
+      return [
+        {'__n': n},
+      ];
+    }
+    // 快路径分批窗口：SELECT rowid AS __rid FROM "t" WHERE
+    // "col" LIKE ? AND "col" NOT LIKE ? AND rowid > ? …
+    final windowSelect = RegExp(
+      r'SELECT rowid AS __rid FROM "([^"]+)" WHERE "([^"]+)" LIKE',
+    ).firstMatch(sql);
+    if (windowSelect != null) {
+      final table = tables[windowSelect.group(1)!];
+      if (table == null) return const [];
+      final column = windowSelect.group(2)!;
+      final needle = args[0].toString().replaceAll('%', '').toLowerCase();
+      final exclude = args[1].toString().replaceAll('%', '').toLowerCase();
+      final lastRowId = (args[2] as num?)?.toInt() ?? 0;
+      final limit = (args[3] as num?)?.toInt() ?? 20000;
+      final matched = [
+        for (final row in table.rows)
+          if ((row['__rid'] as int) > lastRowId &&
+              (row[column]?.toString() ?? '').toLowerCase().contains(needle) &&
+              !(row[column]?.toString() ?? '').toLowerCase().contains(exclude))
+            {'__rid': row['__rid']},
+      ]..sort((a, b) => (a['__rid'] as int).compareTo(b['__rid'] as int));
+      return matched.take(limit).toList();
     }
     // 引擎分批扫/改：SELECT rowid AS __rid, "col" AS __v FROM "t" …
     final select = RegExp(
@@ -911,9 +952,7 @@ class _SwapFakeBackend {
       final matched = [
         for (final row in table.rows)
           if ((row['__rid'] as int) > lastRowId &&
-              (row[column]?.toString() ?? '')
-                  .toLowerCase()
-                  .contains(pattern))
+              (row[column]?.toString() ?? '').toLowerCase().contains(pattern))
             {'__rid': row['__rid'], '__v': row[column]},
       ]..sort((a, b) => (a['__rid'] as int).compareTo(b['__rid'] as int));
       return matched.take(limit).toList();

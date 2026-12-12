@@ -34,9 +34,17 @@ import 'mounted_library_page.dart';
 /// 2026-12-04 用户令：演员库功能行点「本地数据库」不再跳页——
 /// 本页多一个内嵌形态（[embedded]）：演员库主页把它当第四个
 /// 页签直接嵌进本页（IndexedStack），点入口只切下方列表、
-/// 不推新页。内嵌时没有 AppBar，原挂在 AppBar 上的 ⋮ 菜单
-/// （添加/管理/取消挂载/切换库）挪进内容区顶部细条，一件
-/// 不丢；独立形态（Scaffold＋AppBar）原样保留。
+/// 不推新页。内嵌时没有 AppBar。
+///
+/// 2026-12-12 用户令两件：①从「我的」进数据库管理添加/
+/// 取消挂载（及导入库激活/删除）后本页立即刷新——订阅
+/// [MountedLibraryStore.revision] 与 [ActressDbSource.revision]
+/// 重读，不用重启/重进（此前只在 initState 读一次，内嵌
+/// IndexedStack 保活后永远停在旧态）。②内嵌形态顶部那行
+/// 只带 ⋮ 的细条整行删除、内容自动补位上移；⋮ 菜单（添
+/// 加/管理/取消挂载/切换库）挪进浏览器「全部分类」行右
+/// 端，不再单独占一行，功能一件不丢。独立形态 AppBar 上
+/// 的 ⋮ 原样保留。
 class ActressLocalDbPage extends StatefulWidget {
   const ActressLocalDbPage({
     super.key,
@@ -95,9 +103,41 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
   /// 多库时当前看的是哪一个（只存路径；默认第一个）。
   String? _selectedPath;
 
+  /// 当前订阅的挂载登记存储（注入件可能被宿主换掉，
+  /// didUpdateWidget 时跟着换订阅）。
+  MountedLibraryStore? _listenedMountStore;
+
   @override
   void initState() {
     super.initState();
+    _listenedMountStore = _mountStore;
+    _listenedMountStore!.revision.addListener(_onLibraryChanged);
+    ActressDbSource.instance.revision.addListener(_onLibraryChanged);
+    unawaited(_refresh());
+  }
+
+  @override
+  void didUpdateWidget(ActressLocalDbPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(_listenedMountStore, _mountStore)) {
+      _listenedMountStore?.revision.removeListener(_onLibraryChanged);
+      _listenedMountStore = _mountStore;
+      _listenedMountStore!.revision.addListener(_onLibraryChanged);
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void dispose() {
+    _listenedMountStore?.revision.removeListener(_onLibraryChanged);
+    ActressDbSource.instance.revision.removeListener(_onLibraryChanged);
+    super.dispose();
+  }
+
+  /// 别处（「我的」数据库管理等）改了挂载登记或导入库：
+  /// 立即重读，添加即显、取消即消。
+  void _onLibraryChanged() {
+    if (!mounted) return;
     unawaited(_refresh());
   }
 
@@ -171,6 +211,11 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
       final dir = Directory(path.join(support.path, 'mounted_dbs'));
       await dir.create(recursive: true);
       final dest = File(path.join(dir.path, name));
+      // 已挂载的同名副本不许再拷覆盖（与管理页同口径）：
+      // 换域名写的是这份副本，覆盖回去就变回老域名。
+      if (await dest.exists() && await _mountStore.isMounted(dest.path)) {
+        return dest.path;
+      }
       await access.copyDocument(uri, dest.path);
       return dest.path;
     } catch (e) {
@@ -294,12 +339,11 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     } else {
       content = Column(
         children: [
-          // 内嵌形态没有 AppBar：⋮ 菜单与多库切换并进顶部
-          // 细条（见 _embeddedBar）；独立形态多库切换单独一条。
-          if (widget.embedded)
-            _embeddedBar(active)
-          else if (_entries.length > 1)
-            _switcherBar(active),
+          // 2026-12-12 用户令：内嵌形态顶部只带 ⋮ 的细条整
+          // 行删除、内容补位上移；⋮ 菜单挪进浏览器「全部分
+          // 类」行右端（headerTrailing）。多库切换胶囊行只
+          // 在挂了多个库时才出（功能行，非三点行）。
+          if (_entries.length > 1) _switcherBar(active),
           // 进页就是分类条＋封面网格，不再二次跳转
           // （2026-12-03 用户令）。
           Expanded(
@@ -309,6 +353,7 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
               repository: widget.repository,
               store: widget.store,
               searchController: widget.searchController,
+              headerTrailing: widget.embedded ? _menuButton() : null,
             ),
           ),
         ],
@@ -329,25 +374,9 @@ class _ActressLocalDbPageState extends State<ActressLocalDbPage> {
     );
   }
 
-  /// 内嵌形态的顶部细条：左侧是多库切换胶囊（单库时留空
-  /// 占位、高度与胶囊条一致），右侧是 ⋮ 菜单——独立形态挂
-  /// 在 AppBar 上的那颗，内嵌时随内容走（添加挂载库/数据
-  /// 库管理/取消挂载/切换库都在里面）。
-  Widget _embeddedBar(MountedLibraryEntry active) {
-    return Row(
-      children: [
-        Expanded(
-          child: _entries.length > 1
-              ? _switcherBar(active)
-              : const SizedBox(height: 40),
-        ),
-        _menuButton(),
-      ],
-    );
-  }
-
-  /// 右上角菜单：添加 / 管理 / 取消挂载 / 切换库，都收在这
-  /// 一颗里，页面上不出标题、不出库名。
+  /// 菜单：添加 / 管理 / 取消挂载 / 切换库，都收在这
+  /// 一颗里，页面上不出标题、不出库名。内嵌形态摆在浏览
+  /// 器「全部分类」行右端，独立形态挂 AppBar。
   Widget _menuButton() {
     return PopupMenuButton<String>(
       key: const ValueKey('local-db-menu'),

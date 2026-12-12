@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'actress_db_link_rewrite.dart'
+    show kWhosCurrentLinkHost, kWhosLegacyLinkHost;
 import 'actress_foreign_db.dart';
 import 'actress_generic_db.dart';
 import 'missav_categories.dart';
@@ -47,8 +50,7 @@ class MountedLibraryEntry {
       path: file.path,
       name: p.basename(file.path),
       sizeBytes: size,
-      mountedAtMs:
-          mountedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      mountedAtMs: mountedAtMs ?? DateTime.now().millisecondsSinceEpoch,
     );
   }
 
@@ -88,6 +90,15 @@ class MountedLibraryStore {
       getApplicationDocumentsDirectory();
 
   final Future<Directory> Function() _directoryResolver;
+
+  /// 挂载登记变更通知（2026-12-12 用户令「添加挂载db没有
+  /// 实时更新」）：添加/取消挂载落登记后 +1。本地数据库页
+  /// 与演员库主页订阅它立即刷新——此前管理页每次新建一个
+  /// 本类实例写文件、本地页用单例且缓存永不失效、又无人
+  /// 通知，从「我的」添加完回来仍显「还没有挂载库」。
+  /// 默认口径全壳共用 [instance] 一个实例（管理页已对齐），
+  /// 缓存与通知才同源。
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   List<MountedLibraryEntry>? _cache;
 
@@ -129,6 +140,7 @@ class MountedLibraryStore {
     } catch (_) {
       // 落不下不挡功能：本次会话内缓存仍有效。
     }
+    revision.value = revision.value + 1;
   }
 
   Future<List<MountedLibraryEntry>> mount(String filePath) async {
@@ -251,10 +263,7 @@ Future<MountedScanResult> scanDefaultMountCandidates({
     );
   }
   final workingPath = await actressWorkingDbPath();
-  final candidates = scanMountedDbCandidates(
-    dir,
-    excludePaths: {workingPath},
-  );
+  final candidates = scanMountedDbCandidates(dir, excludePaths: {workingPath});
   return MountedScanResult(
     candidates: candidates,
     needsPermission: false,
@@ -278,8 +287,7 @@ class MountedPlayEpisode {
 
   bool get isMagnet => url.trim().toLowerCase().startsWith('magnet:');
 
-  String get displayName =>
-      sourceLabel.isEmpty ? name : '$sourceLabel · $name';
+  String get displayName => sourceLabel.isEmpty ? name : '$sourceLabel · $name';
 
   Map<String, dynamic> toJson() => {'n': name, 'u': url, 's': sourceLabel};
 
@@ -387,7 +395,10 @@ List<MountedPlayEpisode> splitMountedPlayField(String raw) {
 
 List<MountedPlayEpisode> _episodesFromUrls(List<String> urls) {
   final seen = <String>{};
-  final unique = [for (final u in urls) if (seen.add(u)) u];
+  final unique = [
+    for (final u in urls)
+      if (seen.add(u)) u,
+  ];
   return [
     for (var i = 0; i < unique.length; i++)
       MountedPlayEpisode(
@@ -446,9 +457,7 @@ Future<bool?> defaultMountedPlayProbe(String url) async {
         .getUrl(Uri.parse(text))
         .timeout(const Duration(seconds: 4));
     request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-2047');
-    final response = await request.close().timeout(
-      const Duration(seconds: 4),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 4));
     if (response.statusCode >= 400) {
       await response.drain<void>().catchError((_) {});
       return false;
@@ -508,9 +517,7 @@ Future<MountedLineDeathVerdict> probeMountedLineDeath(String url) async {
         .getUrl(Uri.parse(text))
         .timeout(const Duration(seconds: 4));
     request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-2047');
-    final response = await request.close().timeout(
-      const Duration(seconds: 4),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 4));
     final code = response.statusCode;
     if (code == 404 || code == 410) {
       await response.drain<void>().catchError((_) {});
@@ -633,8 +640,7 @@ class MountedRowOverlay {
   /// 窗、不删未验实的线，只记这一笔）。
   final int lastRefillFailAtMs;
 
-  bool get hasRepairs =>
-      title != null || cover != null || playEpisodes != null;
+  bool get hasRepairs => title != null || cover != null || playEpisodes != null;
 
   MountedRowOverlay copyWith({
     String? title,
@@ -674,18 +680,21 @@ class MountedRowOverlay {
   Map<String, dynamic> toJson() => {
     if (title != null) 't': title,
     if (cover != null) 'c': cover,
-    if (playEpisodes != null)
-      'p': [for (final e in playEpisodes!) e.toJson()],
+    if (playEpisodes != null) 'p': [for (final e in playEpisodes!) e.toJson()],
     if (code.isNotEmpty) 'code': code,
     if (synopsis.isNotEmpty) 'syn': synopsis,
     if (cast.isNotEmpty)
-      'cast': [for (final c in cast) {'n': c.name, 'a': c.avatar}],
+      'cast': [
+        for (final c in cast) {'n': c.name, 'a': c.avatar},
+      ],
     if (dateText.isNotEmpty) 'date': dateText,
     if (scoreText.isNotEmpty) 'score': scoreText,
     if (tags.isNotEmpty) 'tags': tags,
     if (stills.isNotEmpty) 'stills': stills,
     if (extraInfo.isNotEmpty)
-      'extra': [for (final kv in extraInfo) [kv.$1, kv.$2]],
+      'extra': [
+        for (final kv in extraInfo) [kv.$1, kv.$2],
+      ],
     if (settled.isNotEmpty) 'done': settled.toList(),
     'at': atMs,
     if (refillNoticeDone) 'rn': 1,
@@ -697,59 +706,56 @@ class MountedRowOverlay {
     if (lastRefillFailAtMs > 0) 'rf': lastRefillFailAtMs,
   };
 
-  factory MountedRowOverlay.fromJson(Map<String, dynamic> json) =>
-      MountedRowOverlay(
-        title: json['t'] as String?,
-        cover: json['c'] as String?,
-        playEpisodes: json['p'] == null
-            ? null
-            : [
-                for (final row in (json['p'] as List?) ?? const [])
-                  if (row is Map<String, dynamic>)
-                    MountedPlayEpisode.fromJson(row),
-              ],
-        code: (json['code'] as String?) ?? '',
-        synopsis: (json['syn'] as String?) ?? '',
-        cast: [
-          for (final row in (json['cast'] as List?) ?? const [])
-            if (row is Map)
-              (
-                name: (row['n'] as String?) ?? '',
-                avatar: (row['a'] as String?) ?? '',
-              ),
-        ],
-        dateText: (json['date'] as String?) ?? '',
-        scoreText: (json['score'] as String?) ?? '',
-        tags: [
-          for (final row in (json['tags'] as List?) ?? const [])
-            row.toString(),
-        ],
-        stills: [
-          for (final row in (json['stills'] as List?) ?? const [])
-            row.toString(),
-        ],
-        extraInfo: [
-          for (final row in (json['extra'] as List?) ?? const [])
-            if (row is List && row.length >= 2)
-              (row[0].toString(), row[1].toString()),
-        ],
-        settled: {
-          for (final row in (json['done'] as List?) ?? const [])
-            row.toString(),
-        },
-        atMs: (json['at'] as num?)?.toInt() ?? 0,
-        refillNoticeDone: json['rn'] == 1,
-        removedLines: [
-          for (final row in (json['rm'] as List?) ?? const [])
-            if (row is Map)
-              (
-                url: (row['u'] as String?) ?? '',
-                basis: (row['r'] as String?) ?? '',
-                atMs: (row['at'] as num?)?.toInt() ?? 0,
-              ),
-        ],
-        lastRefillFailAtMs: (json['rf'] as num?)?.toInt() ?? 0,
-      );
+  factory MountedRowOverlay.fromJson(
+    Map<String, dynamic> json,
+  ) => MountedRowOverlay(
+    title: json['t'] as String?,
+    cover: json['c'] as String?,
+    playEpisodes: json['p'] == null
+        ? null
+        : [
+            for (final row in (json['p'] as List?) ?? const [])
+              if (row is Map<String, dynamic>) MountedPlayEpisode.fromJson(row),
+          ],
+    code: (json['code'] as String?) ?? '',
+    synopsis: (json['syn'] as String?) ?? '',
+    cast: [
+      for (final row in (json['cast'] as List?) ?? const [])
+        if (row is Map)
+          (
+            name: (row['n'] as String?) ?? '',
+            avatar: (row['a'] as String?) ?? '',
+          ),
+    ],
+    dateText: (json['date'] as String?) ?? '',
+    scoreText: (json['score'] as String?) ?? '',
+    tags: [
+      for (final row in (json['tags'] as List?) ?? const []) row.toString(),
+    ],
+    stills: [
+      for (final row in (json['stills'] as List?) ?? const []) row.toString(),
+    ],
+    extraInfo: [
+      for (final row in (json['extra'] as List?) ?? const [])
+        if (row is List && row.length >= 2)
+          (row[0].toString(), row[1].toString()),
+    ],
+    settled: {
+      for (final row in (json['done'] as List?) ?? const []) row.toString(),
+    },
+    atMs: (json['at'] as num?)?.toInt() ?? 0,
+    refillNoticeDone: json['rn'] == 1,
+    removedLines: [
+      for (final row in (json['rm'] as List?) ?? const [])
+        if (row is Map)
+          (
+            url: (row['u'] as String?) ?? '',
+            basis: (row['r'] as String?) ?? '',
+            atMs: (row['at'] as num?)?.toInt() ?? 0,
+          ),
+    ],
+    lastRefillFailAtMs: (json['rf'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// 覆盖层存储：一份 JSON（键＝「挂载库路径|行键」）落应用
@@ -767,8 +773,7 @@ class MountedOverlayStore {
 
   Map<String, MountedRowOverlay>? _cache;
 
-  static String keyOf(String mountPath, String rowKey) =>
-      '$mountPath|$rowKey';
+  static String keyOf(String mountPath, String rowKey) => '$mountPath|$rowKey';
 
   Future<File> _file() async {
     final dir = await _directoryResolver();
@@ -837,6 +842,25 @@ class MountedOverlayStore {
   }
 }
 
+/// 封面展示地址（纯函数）：先过 [resolveCoverUrl] 容差
+/// （`//` 补 https:、转义斜杠还原），再把 who's 老域名
+/// [kWhosLegacyLinkHost] 换成现用域名 [kWhosCurrentLinkHost]
+/// ——2026-12-12 真机截图：东岛影集挂载库网格封面全是占
+/// 位图标，死链检测同屏报「老域名可续命 1097846 行」，
+/// 封面列与播放列同指老域名、图床已死。库内整库换域名
+/// 仍走数据库管理页写回库文件（定版口径不变）；这里只
+/// 改展示取图的那一份地址、不写库，用户没手换之前封面
+/// 也能先显。只认这一个老域名，别家 CDN 一字不动。
+String mountedCoverDisplayUrl(String raw) {
+  final resolved = resolveCoverUrl(raw);
+  if (resolved.isEmpty) return resolved;
+  final uri = Uri.tryParse(resolved);
+  if (uri == null || uri.host.toLowerCase() != kWhosLegacyLinkHost) {
+    return resolved;
+  }
+  return uri.replace(host: kWhosCurrentLinkHost).toString();
+}
+
 /// 一行挂载作品（四样＋行键＋番号栏位原值）。[overlay] 非
 /// 空时展示值优先走覆盖层（修过的字段不再回 db 原值）。
 class MountedLibraryItem {
@@ -880,8 +904,10 @@ class MountedLibraryItem {
 
   String get displayCover {
     final repaired = overlay?.cover;
-    if (repaired != null && repaired.trim().isNotEmpty) return repaired;
-    return cover;
+    if (repaired != null && repaired.trim().isNotEmpty) {
+      return mountedCoverDisplayUrl(repaired);
+    }
+    return mountedCoverDisplayUrl(cover);
   }
 
   List<MountedPlayEpisode> get episodes {
@@ -962,13 +988,11 @@ class MountedLibraryReader {
   /// 页全部委托 [source]（见 actress_foreign_db.dart）。
   /// 适配格式不落打开档案（档案存的是通用映射，对适配
   /// 格式无意义），每次打开按指纹现认。
-  MountedLibraryReader._foreign(
-    this._db,
-    ForeignDbWorksSource source,
-  ) : _mapping = null,
-       _useRowId = false,
-       _relations = const [],
-       _foreignSource = source;
+  MountedLibraryReader._foreign(this._db, ForeignDbWorksSource source)
+    : _mapping = null,
+      _useRowId = false,
+      _relations = const [],
+      _foreignSource = source;
 
   final Database _db;
 
@@ -1042,11 +1066,7 @@ class MountedLibraryReader {
     }
     Database? db;
     try {
-      db = await openDatabase(
-        filePath,
-        readOnly: true,
-        singleInstance: false,
-      );
+      db = await openDatabase(filePath, readOnly: true, singleInstance: false);
       // 先验是真 sqlite（随便查一口系统表）：不是库的文件在
       // 这里如实报，不往下探出怪结果。
       await db.rawQuery('SELECT COUNT(*) FROM sqlite_master');
@@ -1354,7 +1374,6 @@ class MountedLibraryReader {
     }
   }
 }
-
 
 /// 跨挂载库取作品（2026-11-30 挂载汇总令）：演员库作品
 /// 总流/搜索/关联三处共用。逐库打开、取一页、关库；单

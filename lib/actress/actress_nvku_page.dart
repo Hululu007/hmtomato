@@ -13,6 +13,7 @@ import 'actress_av_style.dart';
 import 'actress_avatar.dart';
 import 'actress_database.dart';
 import 'actress_db_manage_page.dart';
+import 'actress_db_source.dart';
 import 'actress_film_library.dart';
 import 'actress_list_page.dart';
 import 'actress_local_db_page.dart';
@@ -377,6 +378,13 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     // 磁力补全回来后重建列表，卡片原地带上封面/标题（见
     // _workCard 的补全覆盖层）。
     MagnetEnrichService.instance.addListener(_onMagnetEnrich);
+    // 挂载/导入库实时更新（2026-12-12 用户令）：从「我的」
+    // 数据库管理添加/取消挂载、导入激活/删除后，本页保活
+    // 在 IndexedStack 里也要立即认——订阅两处 revision，
+    // 防抖合并后清作品缓存 scope 备忘并全量重查（挂载作
+    // 品并入总流、本地数据库页自带订阅另行刷新）。
+    MountedLibraryStore.instance.revision.addListener(_onMountsChanged);
+    ActressDbSource.instance.revision.addListener(_onLibrarySourceChanged);
     _filmService = widget.filmService;
     _ownsFilmService = _filmService == null;
     if (_filmService == null) {
@@ -390,6 +398,9 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   @override
   void dispose() {
     MagnetEnrichService.instance.removeListener(_onMagnetEnrich);
+    MountedLibraryStore.instance.revision.removeListener(_onMountsChanged);
+    ActressDbSource.instance.revision.removeListener(_onLibrarySourceChanged);
+    _libraryChangeDebounce?.cancel();
     _scroll.dispose();
     _search.dispose();
     final service = _filmService;
@@ -398,6 +409,34 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       unawaited(service.close());
     }
     super.dispose();
+  }
+
+  Timer? _libraryChangeDebounce;
+  var _librarySourceChangedPending = false;
+
+  void _onMountsChanged() => _scheduleLibraryRefresh(sourceChanged: false);
+
+  void _onLibrarySourceChanged() =>
+      _scheduleLibraryRefresh(sourceChanged: true);
+
+  /// 库变更防抖刷新：管理页里连着几步操作（导入＋激活等）
+  /// 只重查一轮。导入库变了还要 bump 代次让女优列表/本地
+  /// 数据库页换 key 重读；只挂载变了不动代次（本地页自带
+  /// 订阅刷新），只重查作品流让挂载作品并入/退出总流。
+  void _scheduleLibraryRefresh({required bool sourceChanged}) {
+    if (sourceChanged) _librarySourceChangedPending = true;
+    _libraryChangeDebounce?.cancel();
+    _libraryChangeDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      final bumpEpoch = _librarySourceChangedPending;
+      _librarySourceChangedPending = false;
+      // 作品缓存 scope 备忘含挂载戳：清掉重算，新挂载的
+      // 作品才进得了总流、取消的才退得出去。
+      _worksScope = null;
+      _mountsStampFuture = null;
+      if (bumpEpoch) setState(() => _dbEpoch++);
+      unawaited(_boot(refresh: true));
+    });
   }
 
   Future<void> _boot({bool refresh = false}) async {

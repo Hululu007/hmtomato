@@ -100,7 +100,15 @@ class LinkHostSwapOutcome {
   final String? errorZh;
 
   int get totalChanged => changedByColumn.values.fold(0, (sum, n) => sum + n);
+
+  /// 真成功：不用换（库里没老域名）或换完复核残留 0。
+  /// 残留 >0 或复核不了（-1）都不许报成功（2026-12-12
+  /// 用户令：换完复查老域名归零再报成功，失败诚实报错）。
+  bool get succeeded => !needed || residualRows == 0;
 }
+
+/// 换域名进度回调：已改行数 / 盘点老域名总行数。
+typedef LinkSwapProgress = void Function(int doneRows, int totalRows);
 
 /// 链接 host 形态：scheme://[userinfo@]host[:port]，host
 /// 至少含一个点（公网域名/IP 的实际形态）；盘点与替换共
@@ -215,9 +223,10 @@ class ActressDbLinkRewriter {
     final source = File(dbPath);
     var candidate = '$dbPath.bak';
     if (await File(candidate).exists()) {
-      final stamp = DateTime.now()
-          .toIso8601String()
-          .replaceAll(RegExp(r'[:.]'), '-');
+      final stamp = DateTime.now().toIso8601String().replaceAll(
+        RegExp(r'[:.]'),
+        '-',
+      );
       candidate = '$dbPath.$stamp.bak';
     }
     await source.copy(candidate);
@@ -227,7 +236,11 @@ class ActressDbLinkRewriter {
   /// 只读盘点一份库的全部链接域名（按路径开只读库、扫完
   /// 关库）。排序：who's 老域名在前，其余按条数多在前。
   Future<List<LinkDomainStat>> scanByPath(String dbPath) async {
-    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    final db = await openDatabase(
+      dbPath,
+      readOnly: true,
+      singleInstance: false,
+    );
     try {
       return await scan(db);
     } finally {
@@ -315,10 +328,12 @@ class ActressDbLinkRewriter {
   Future<LinkHostSwapOutcome> swapWhosLegacyHost({
     required String dbPath,
     required String newHostInput,
+    LinkSwapProgress? onProgress,
   }) => swapHost(
     dbPath: dbPath,
     oldHost: kWhosLegacyLinkHost,
     newHostInput: newHostInput,
+    onProgress: onProgress,
   );
 
   /// 执行：只换 [oldHost] 一个域名、其余域名一字不动。
@@ -329,12 +344,16 @@ class ActressDbLinkRewriter {
   ///
   /// 流程：锁校验 → 归一新域名（不对抛 FormatException
   /// 中文）→ 只读盘点定列（老域名不在场回 needed=false，
-  /// 不备份不动笔）→ 整文件备份 → 改写在单个事务内逐列
-  /// 完成，任一步失败全回滚、原库保持原样。
+  /// 不备份不动笔）→ 可写预检 → 整文件备份 → 逐列分批
+  /// 改写、每批提交落盘（2026-12-12 用户报障：231 万条
+  /// 单事务全有全无，中途被杀/超时整批回滚＝总是不成功；
+  /// 分批后已换的行实时保存，中断再点更换接着换剩下的）
+  /// → 关库复核残留归零才算成功。
   Future<LinkHostSwapOutcome> swapHost({
     required String dbPath,
     String oldHost = kWhosLegacyLinkHost,
     required String newHostInput,
+    LinkSwapProgress? onProgress,
   }) async {
     final old = oldHost.toLowerCase();
     if (old != kWhosLegacyLinkHost) {
@@ -350,7 +369,11 @@ class ActressDbLinkRewriter {
     if (newHost == old) {
       throw const FormatException('新域名和旧域名一样，不用换');
     }
-    final probe = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    final probe = await openDatabase(
+      dbPath,
+      readOnly: true,
+      singleInstance: false,
+    );
     Map<LinkColumnRef, int> legacyColumns;
     try {
       legacyColumns = (await _scanAll(probe))[old] ?? const {};
@@ -378,6 +401,10 @@ class ActressDbLinkRewriter {
       );
     }
     final targets = legacyColumns.keys.toList();
+    final totalRows = legacyColumns.values.fold(0, (sum, n) => sum + n);
+    // 可写预检：外部存储只读/权限不足时先诚实报错，不备份
+    // 不动笔，更不许跑半天最后假报成功。
+    await _assertWritable(dbPath);
     final backupPath = await backupLibraryFile(dbPath);
     final db = await openDatabase(dbPath, singleInstance: false);
     Map<String, int> changed = const {};
@@ -396,16 +423,21 @@ class ActressDbLinkRewriter {
       }
       changed = <String, int>{};
       final changedMap = changed;
-      await db.transaction((txn) async {
-        for (final target in targets) {
-          changedMap[target.label] = await _rewriteColumn(
-            txn,
-            target,
-            oldHost: old,
-            newHost: newHost,
-          );
-        }
-      });
+      var doneRows = 0;
+      onProgress?.call(0, totalRows);
+      for (final target in targets) {
+        changedMap[target.label] = await _rewriteColumn(
+          db,
+          target,
+          oldHost: old,
+          newHost: newHost,
+          onBatch: (batchChanged) {
+            doneRows += batchChanged;
+            onProgress?.call(doneRows, totalRows);
+          },
+        );
+      }
+      onProgress?.call(totalRows, totalRows);
       // 真落盘（2026-12-07 用户令「替换成功但 db 文件没保存新域名」）：
       // 光 checkpoint 不够——WAL 库的数据在 -wal 里、主库文件还是
       // 老内容；只要这份 -wal 跟着丢了（杀进程、拷文件、重装、把
@@ -543,16 +575,14 @@ class ActressDbLinkRewriter {
       await db.execute('PRAGMA busy_timeout = 5000');
       final remaining = (await _scanAll(db))[oldHost.toLowerCase()] ?? const {};
       if (remaining.isEmpty) return result;
-      await db.transaction((txn) async {
-        for (final target in remaining.keys) {
-          result[target.label] = await _rewriteColumn(
-            txn,
-            target,
-            oldHost: oldHost,
-            newHost: newHost,
-          );
-        }
-      });
+      for (final target in remaining.keys) {
+        result[target.label] = await _rewriteColumn(
+          db,
+          target,
+          oldHost: oldHost,
+          newHost: newHost,
+        );
+      }
       await _flushToMainFile(db);
     } finally {
       await db.close();
@@ -587,9 +617,7 @@ class ActressDbLinkRewriter {
         final keep = needle.length - 1;
         carry = keep <= 0 || data.length < keep
             ? Uint8List(0)
-            : Uint8List.fromList(
-                data.sublist(data.length - keep, data.length),
-              );
+            : Uint8List.fromList(data.sublist(data.length - keep, data.length));
       }
     } catch (_) {
       // 读不动（被占用/权限）：按「可能有」处理，交给后面真正的换域名去判。
@@ -623,10 +651,14 @@ class ActressDbLinkRewriter {
   /// 3. 文件里还有老域名 → 用记忆里的新域名（或传入的）自动换一次。
   ///
   /// 返回 null 表示「不用动」；返回结果表示真跑了一次换域名。
-  /// 记忆里没有新域名时同样回 null（用户还没手动换过，不去猜域名）。
+  /// 记忆里没有新域名时用定版现用域名 [kWhosCurrentLinkHost]
+  /// 兜底（2026-12-12 用户报障：卸载重装后记忆没了、重新
+  /// 挂载还是老域名又要手换；老→现用是既定映射不是猜，
+  /// 弹窗默认值同此）。用户手动换过别的域名则记忆优先。
   Future<LinkHostSwapOutcome?> autoReapplyIfNeeded({
     required String dbPath,
     String? newHostInput,
+    LinkSwapProgress? onProgress,
   }) async {
     final file = File(dbPath);
     if (!await file.exists()) return null;
@@ -638,17 +670,18 @@ class ActressDbLinkRewriter {
         host = null;
       }
     }
-    host = host == null ? null : parseNewHostInput(host);
-    if (host == null || host == kWhosLegacyLinkHost) return null;
+    host ??= kWhosCurrentLinkHost;
+    final parsedHost = parseNewHostInput(host);
+    if (parsedHost == null || parsedHost == kWhosLegacyLinkHost) {
+      return null;
+    }
+    host = parsedHost;
     // ① 换过的记号对得上文件当前状态：已经换过了，省掉一次全库判断。
     try {
       final mark = await LinkSwapMemory.instance.markFor(dbPath);
       if (mark != null && mark.newHost == host) {
         final stat = await file.stat();
-        if (mark.matchesFile(
-          stat.size,
-          stat.modified.millisecondsSinceEpoch,
-        )) {
+        if (mark.matchesFile(stat.size, stat.modified.millisecondsSinceEpoch)) {
           return null;
         }
       }
@@ -669,6 +702,7 @@ class ActressDbLinkRewriter {
     final outcome = await swapWhosLegacyHost(
       dbPath: dbPath,
       newHostInput: host,
+      onProgress: onProgress,
     );
     return outcome.needed ? outcome : null;
   }
@@ -691,29 +725,58 @@ class ActressDbLinkRewriter {
   /// 前缀拼在别家域名前的怪值一起换掉——这种值实际不存在
   /// （它是 CDN 的子域，不会被别人当父域用），换来的是几十
   /// 倍的提速，值得。
+  /// 快路径每批行数：231 万条的库约 116 批，每批一条
+  /// UPDATE 自动提交落盘（实时保存），中途被杀只丢当前批。
+  static const _fastBatchSize = 20000;
+
   Future<int> _rewriteColumn(
     DatabaseExecutor db,
     LinkColumnRef target, {
     required String oldHost,
     required String newHost,
+    void Function(int batchChanged)? onBatch,
   }) async {
     final t = target.table.replaceAll('"', '""');
     final c = target.column.replaceAll('"', '""');
     final old = oldHost.toLowerCase();
     var count = 0;
+    // 快路径分批（2026-12-12）：按 rowid 窗口推进，每批
+    // 一条 UPDATE 独立提交。带老端口的行（`old:8443`）不
+    // 走快路径：整串 REPLACE 只会换掉域名、把老端口留在
+    // 原地（定版口径是「老端口不保留」），而换完老域名已
+    // 不在、慢路径也再捞不到它。这类行一律留给慢路径的
+    // 整段 authority 替换。大写 host 行 REPLACE 换不动也
+    // 照样推进窗口（不死循环），慢路径收尾。
     try {
-      // 带老端口的行（`old:8443`）不走快路径：整串 REPLACE 只会
-      // 换掉域名、把老端口留在原地（定版口径是「老端口不保留」），
-      // 而换完老域名已不在、慢路径也再捞不到它。这类行一律留给
-      // 慢路径的整段 authority 替换。
-      count += await db.rawUpdate(
-        'UPDATE "$t" SET "$c" = REPLACE("$c", ?, ?) '
-        'WHERE "$c" LIKE ? AND "$c" NOT LIKE ?',
-        [old, newHost, '%$old%', '%$old:%'],
-      );
+      var lastRowId = 0;
+      while (true) {
+        final rows = await db.rawQuery(
+          'SELECT rowid AS __rid FROM "$t" '
+          'WHERE "$c" LIKE ? AND "$c" NOT LIKE ? AND rowid > ? '
+          'ORDER BY rowid LIMIT ?',
+          ['%$old%', '%$old:%', lastRowId, _fastBatchSize],
+        );
+        if (rows.isEmpty) break;
+        final ids = <int>[];
+        for (final row in rows) {
+          final rid = (row['__rid'] as num?)?.toInt();
+          if (rid == null) continue;
+          ids.add(rid);
+          lastRowId = rid;
+        }
+        if (ids.isEmpty) break;
+        final changed = await db.rawUpdate(
+          'UPDATE "$t" SET "$c" = REPLACE("$c", ?, ?) '
+          'WHERE rowid IN (${ids.join(',')}) AND "$c" LIKE ?',
+          [old, newHost, '%$old%'],
+        );
+        count += changed;
+        onBatch?.call(changed);
+        if (rows.length < _fastBatchSize) break;
+      }
     } catch (_) {
       // 这一列不能整列写（视图/无 rowid 等）就全靠下面的逐
-      // 行收尾，别把整份任务带崩。
+      // 行收尾，别把整份任务带崩；已提交的批次不回滚。
     }
     var lastRowId = 0;
     while (true) {
@@ -724,6 +787,7 @@ class ActressDbLinkRewriter {
         ['%$old%', lastRowId, _batchSize],
       );
       if (rows.isEmpty) return count;
+      var batchChanged = 0;
       for (final row in rows) {
         final rid = (row['__rid'] as num?)?.toInt();
         if (rid == null) continue;
@@ -735,12 +799,40 @@ class ActressDbLinkRewriter {
           newHost: newHost,
         );
         if (rewritten == null) continue;
-        count += await db.rawUpdate(
+        batchChanged += await db.rawUpdate(
           'UPDATE "$t" SET "$c" = ? WHERE rowid = ?',
           [rewritten, rid],
         );
       }
+      count += batchChanged;
+      if (batchChanged > 0) onBatch?.call(batchChanged);
       if (rows.length < _batchSize) return count;
+    }
+  }
+
+  /// 可写预检：文件在、能开写连接、能拿到写锁。外部存储
+  /// 只读/没权限/被别的连接长占时抛中文原因，界面如实报，
+  /// 不备份不动笔。
+  Future<void> _assertWritable(String dbPath) async {
+    final file = File(dbPath);
+    if (!await file.exists()) {
+      throw FormatException('数据库文件找不到了：$dbPath');
+    }
+    Database? db;
+    try {
+      db = await openDatabase(dbPath, singleInstance: false);
+      await db.execute('PRAGMA busy_timeout = 5000');
+      await db.execute('BEGIN IMMEDIATE');
+      await db.execute('ROLLBACK');
+    } catch (e) {
+      throw FormatException(
+        '这个数据库文件写不进去（可能只读、没存储权限或被占用），'
+        '换域名没执行：$e',
+      );
+    } finally {
+      try {
+        await db?.close();
+      } catch (_) {}
     }
   }
 
@@ -748,7 +840,11 @@ class ActressDbLinkRewriter {
   /// SQL 计数，231 万行也是秒级）。换完必跑一次，返回 0 才
   /// 算「真写进库了」。
   Future<int> countHostRows(String dbPath, String host) async {
-    final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
+    final db = await openDatabase(
+      dbPath,
+      readOnly: true,
+      singleInstance: false,
+    );
     try {
       final fingerprint = await ForeignDbFingerprint.read(db);
       final old = host.toLowerCase();
@@ -762,7 +858,9 @@ class ActressDbLinkRewriter {
               'SELECT COUNT(*) AS __n FROM "$t" WHERE "$c" LIKE ?',
               ['%$old%'],
             );
-            total += (rows.isEmpty ? 0 : (rows.first['__n'] as num?)?.toInt() ?? 0);
+            total += (rows.isEmpty
+                ? 0
+                : (rows.first['__n'] as num?)?.toInt() ?? 0);
           } catch (_) {
             // 这一列数不动不算残留。
           }
@@ -789,10 +887,7 @@ class ActressDbLinkRewriter {
       onProgress?.call(i, dbPaths.length, path);
       try {
         out.add(
-          await swapWhosLegacyHost(
-            dbPath: path,
-            newHostInput: newHostInput,
-          ),
+          await swapWhosLegacyHost(dbPath: path, newHostInput: newHostInput),
         );
       } catch (e) {
         out.add(
@@ -810,10 +905,9 @@ class ActressDbLinkRewriter {
     onProgress?.call(dbPaths.length, dbPaths.length, '');
     return out;
   }
-
 }
 
-  /// 只读探一份库的格式中文名（弹窗标题行展示用）。
+/// 只读探一份库的格式中文名（弹窗标题行展示用）。
 Future<String> probeLinkDbFormatName(String dbPath) async {
   final db = await openDatabase(dbPath, readOnly: true, singleInstance: false);
   try {

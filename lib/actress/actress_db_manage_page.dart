@@ -204,8 +204,11 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
   /// 挂载库登记（整搬批切片 4 graft）：与女优库严格分开
   /// （裁决：挂载独立）——只取分类/标题/封面/播放链接四样，
   /// 不进演员库名单/分类/搜索。
+  // 默认必须用单例（2026-12-12 定根）：此前每次访问新建
+  // 实例写登记文件，本地数据库页用的单例缓存永不失效、
+  // 又收不到通知，从「我的」添加挂载后演员库仍显空态。
   MountedLibraryStore get _mountStore =>
-      widget.mountStore ?? MountedLibraryStore();
+      widget.mountStore ?? MountedLibraryStore.instance;
 
   DeadlinkCheckCenter get _deadlinkCenter =>
       widget.deadlinkCenter ?? DeadlinkCheckCenter.instance;
@@ -422,8 +425,15 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
         final dir = Directory(path.join(support.path, 'mounted_dbs'));
         await dir.create(recursive: true);
         final dest = File(path.join(dir.path, name));
-        await access.copyDocument(uri, dest.path);
-        picked = dest.path;
+        // 已挂载的同名副本不许再拷覆盖（2026-12-12 定根）：
+        // 换域名写的是这份副本，重新选同一份原文件再拷一遍
+        // 就把换好的覆盖回老域名＝「总是不成功没保存」。
+        if (await dest.exists() && await _mountStore.isMounted(dest.path)) {
+          picked = dest.path;
+        } else {
+          await access.copyDocument(uri, dest.path);
+          picked = dest.path;
+        }
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -487,7 +497,12 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
         formatProbe: widget.linkRewriteFormatProbe ?? probeLinkDbFormatName,
         onRun:
             widget.linkRewriteRunner ??
-            const ActressDbLinkRewriter().swapWhosLegacyHost,
+            ({required String dbPath, required String newHostInput}) =>
+                const ActressDbLinkRewriter().swapWhosLegacyHost(
+                  dbPath: dbPath,
+                  newHostInput: newHostInput,
+                  onProgress: LinkHostSwapHub.instance.updateProgress,
+                ),
         // 收尾回调落在宿主这边、不绑在窗上：窗小化/关掉了，
         // 后台跑完照样回来刷新列表并落提示（2027-01 用户令）。
         onSwapped: (outcome) => unawaited(
@@ -545,12 +560,21 @@ class _ActressDbManagePageState extends State<ActressDbManagePage> {
     if (!mounted) return;
     if (!_hostSwapDialogVisible) {
       setState(() {
-        _localMessage =
-            '「$name」已更换播放源码链接：'
-            '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
-            '共改 ${outcome.totalChanged} 行；'
-            '原库备份在 ${outcome.backupPath}';
-        _localError = null;
+        if (outcome.succeeded) {
+          _localMessage =
+              '「$name」已更换播放源码链接：'
+              '把 ${outcome.oldHost} 换成 ${outcome.newHost}，'
+              '共改 ${outcome.totalChanged} 行，复核老域名残留 0 条；'
+              '原库备份在 ${outcome.backupPath}';
+          _localError = null;
+        } else {
+          // 复核没归零不许报成功（2026-12-12 用户令）。
+          _localMessage = null;
+          _localError =
+              '「$name」换域名没换完：已改 ${outcome.totalChanged} 行并保存，'
+              '复核还残留 ${outcome.residualRows} 行老域名'
+              '（文件可能只读或被占用）。再点一次更换会接着换剩下的。';
+        }
       });
     }
     if (isImported) {
@@ -1938,6 +1962,16 @@ class LinkHostSwapHub extends ChangeNotifier {
   LinkHostSwapOutcome? outcome;
   String? error;
 
+  /// 换域名进度（已改行数/总行数，大库分批提交实时报）。
+  var progressDone = 0;
+  var progressTotal = 0;
+
+  void updateProgress(int done, int total) {
+    progressDone = done;
+    progressTotal = total;
+    notifyListeners();
+  }
+
   bool get running => runningDbPath != null;
 
   bool isRunningFor(String dbPath) => runningDbPath == dbPath;
@@ -1948,6 +1982,8 @@ class LinkHostSwapHub extends ChangeNotifier {
     lastDbPath = null;
     outcome = null;
     error = null;
+    progressDone = 0;
+    progressTotal = 0;
     notifyListeners();
   }
 
@@ -1963,6 +1999,8 @@ class LinkHostSwapHub extends ChangeNotifier {
     lastDbPath = dbPath;
     outcome = null;
     error = null;
+    progressDone = 0;
+    progressTotal = 0;
     notifyListeners();
     try {
       final result = await run();
@@ -2068,7 +2106,9 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
     if (!mine) return;
     setState(() {
       _lastOutcome = hub.outcome;
-      _runError = hub.error == null ? null : '更换失败，原库没有改动：${hub.error}';
+      _runError = hub.error == null
+          ? null
+          : '更换失败：${hub.error}（已换的行已分批保存，再点更换接着换剩下的）';
     });
     if (!hub.running && hub.outcome != null && !_rescanQueued) {
       _rescanQueued = true;
@@ -2294,13 +2334,21 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                 if (_lastOutcome != null) ...[
                   const SizedBox(height: 10),
                   Text(
-                    '已把 ${_lastOutcome!.oldHost} 换成 '
-                    '${_lastOutcome!.newHost}：共改 '
-                    '${_lastOutcome!.totalChanged} 行'
-                    '（${_lastOutcome!.changedByColumn.entries.map((e) => '${e.key} ${e.value} 行').join('、')}）。'
-                    '原库备份在 ${_lastOutcome!.backupPath}',
+                    _lastOutcome!.succeeded
+                        ? '已把 ${_lastOutcome!.oldHost} 换成 '
+                              '${_lastOutcome!.newHost}：共改 '
+                              '${_lastOutcome!.totalChanged} 行'
+                              '（${_lastOutcome!.changedByColumn.entries.map((e) => '${e.key} ${e.value} 行').join('、')}）。'
+                              '原库备份在 ${_lastOutcome!.backupPath}'
+                        : '换域名没换完：已改 ${_lastOutcome!.totalChanged} 行'
+                              '并保存，复核还残留 '
+                              '${_lastOutcome!.residualRows} 行老域名。'
+                              '原库备份在 ${_lastOutcome!.backupPath}',
                     key: const ValueKey('link-rewrite-result'),
-                    style: TextStyle(color: Neon.cyan, fontSize: 13),
+                    style: TextStyle(
+                      color: _lastOutcome!.succeeded ? Neon.cyan : Neon.pink,
+                      fontSize: 13,
+                    ),
                   ),
                   // 复核结果（2026-12-07 用户令「界面说换好了、文件里
                   // 还是老域名」）：只有关库重数过才敢说写进文件了。
@@ -2329,9 +2377,23 @@ class _HostSwapDialogState extends State<_HostSwapDialog> {
                 ],
                 if (_running) ...[
                   const SizedBox(height: 8),
+                  if (_hub.progressTotal > 0) ...[
+                    LinearProgressIndicator(
+                      key: const ValueKey('link-rewrite-progress'),
+                      value: (_hub.progressDone / _hub.progressTotal).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Text(
-                    '正在换，这一步在后台跑：小化或关掉这个窗都不影响，'
-                    '跑完这里会出结果。',
+                    _hub.progressTotal > 0
+                        ? '正在换：已改 ${_hub.progressDone} / '
+                              '${_hub.progressTotal} 行，每批实时保存。'
+                              '小化或关掉这个窗都不影响，跑完这里会出结果。'
+                        : '正在换，这一步在后台跑：小化或关掉这个窗都不影响，'
+                              '跑完这里会出结果。',
                     key: ValueKey('link-rewrite-running-hint'),
                     style: TextStyle(color: Neon.textDim, fontSize: 12),
                   ),

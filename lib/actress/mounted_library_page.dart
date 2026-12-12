@@ -14,8 +14,7 @@ import 'actress_db_link_rewrite.dart';
 import 'mounted_library.dart';
 import 'mounted_library_detail_page.dart';
 
-typedef MountedReaderOpener =
-    Future<MountedOpenResult> Function(String path);
+typedef MountedReaderOpener = Future<MountedOpenResult> Function(String path);
 
 /// 挂载库浏览器（分类条＋封面卡网格），**不带 Scaffold/标题**。
 ///
@@ -32,6 +31,7 @@ class MountedLibraryBrowser extends StatefulWidget {
     this.readerOpener,
     this.overlayStore,
     this.searchController,
+    this.headerTrailing,
   });
 
   final MountedLibraryEntry entry;
@@ -46,6 +46,12 @@ class MountedLibraryBrowser extends StatefulWidget {
   /// 用演员库顶栏那一条（宿主传进来同一个 controller），输入即
   /// 防抖重查。不传时本页不出搜索框、也没有搜索能力。
   final TextEditingController? searchController;
+
+  /// 「全部分类」行右端的宿主件（2026-12-12 用户令）：本地
+  /// 数据库页内嵌形态的 ⋮ 菜单（添加/管理/取消挂载/切换
+  /// 库）摆在这里——原先单独占一行细条，用户令整行删除、
+  /// 内容补位，菜单并进分类行不丢功能。不传则不出。
+  final Widget? headerTrailing;
 
   @override
   State<MountedLibraryBrowser> createState() => _MountedLibraryBrowserState();
@@ -184,8 +190,9 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
     if (_healAttempted) return;
     _healAttempted = true;
     try {
-      final outcome = await const ActressDbLinkRewriter()
-          .autoReapplyIfNeeded(dbPath: widget.entry.path);
+      final outcome = await const ActressDbLinkRewriter().autoReapplyIfNeeded(
+        dbPath: widget.entry.path,
+      );
       if (outcome == null || !mounted) return;
       await _reader?.close();
       _reader = null;
@@ -248,7 +255,8 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '读取这个数据库超时了，可能是文件太大或已经损坏。'
+        _error =
+            '读取这个数据库超时了，可能是文件太大或已经损坏。'
             '可以点重试，或换一个库文件。';
       });
     } catch (_) {
@@ -330,7 +338,8 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       if (!mounted) return;
       if (reset && _items.isEmpty) {
         setState(() {
-          _error = '读取作品列表超时了，可能是文件太大或已经损坏。'
+          _error =
+              '读取作品列表超时了，可能是文件太大或已经损坏。'
               '可以点重试，或换一个库文件。';
         });
       }
@@ -457,6 +466,12 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
                 onPressed: () => unawaited(_open()),
                 child: const Text('重试'),
               ),
+              // 读库失败时宿主菜单也要够得着（取消挂载/进管
+              // 理的路不能被错误态堵死）。
+              if (widget.headerTrailing != null) ...[
+                const SizedBox(height: 8),
+                widget.headerTrailing!,
+              ],
             ],
           ),
         ),
@@ -470,29 +485,33 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
         // 「分类」按钮，点开弹窗四列网格挑。搜索框整条撤掉
         // （上面演员库顶栏已有全局搜索栏，这里那条多余），
         // 搜索改由顶栏同一个 controller 驱动本页重查。
-        if (_categories.isNotEmpty || _query.isNotEmpty)
+        if (_categories.isNotEmpty ||
+            _query.isNotEmpty ||
+            widget.headerTrailing != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
             child: Row(
               children: [
-                OutlinedButton.icon(
-                  key: const ValueKey('mounted-category-open'),
-                  onPressed: () => unawaited(_openCategoryPicker()),
-                  icon: const Icon(Icons.grid_view_rounded, size: 16),
-                  label: Text(
-                    _selectedCategory == null
-                        ? '全部分类'
-                        : '${_selectedCategory!}',
-                    style: const TextStyle(fontSize: 13),
+                if (_categories.isNotEmpty || _query.isNotEmpty) ...[
+                  OutlinedButton.icon(
+                    key: const ValueKey('mounted-category-open'),
+                    onPressed: () => unawaited(_openCategoryPicker()),
+                    icon: const Icon(Icons.grid_view_rounded, size: 16),
+                    label: Text(
+                      _selectedCategory == null
+                          ? '全部分类'
+                          : '${_selectedCategory!}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                if (_selectedCategory != null)
-                  TextButton(
-                    key: const ValueKey('mounted-category-clear'),
-                    onPressed: () => unawaited(_selectCategory(null)),
-                    child: const Text('回全部', style: TextStyle(fontSize: 12)),
-                  ),
+                  const SizedBox(width: 8),
+                  if (_selectedCategory != null)
+                    TextButton(
+                      key: const ValueKey('mounted-category-clear'),
+                      onPressed: () => unawaited(_selectCategory(null)),
+                      child: const Text('回全部', style: TextStyle(fontSize: 12)),
+                    ),
+                ],
                 const Spacer(),
                 if (_query.isNotEmpty)
                   Flexible(
@@ -503,6 +522,7 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
+                if (widget.headerTrailing != null) widget.headerTrailing!,
               ],
             ),
           ),
@@ -578,7 +598,10 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
         final media = MediaQuery.of(dialogContext);
         return Dialog(
           backgroundColor: Theme.of(dialogContext).colorScheme.surface,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 36,
+          ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
@@ -655,8 +678,12 @@ class _MountedLibraryBrowserState extends State<MountedLibraryBrowser> {
       key: ValueKey('mounted-category-cell-${value ?? 'all'}'),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 3),
-        backgroundColor: selected ? scheme.primary.withValues(alpha: 0.16) : null,
-        side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
+        backgroundColor: selected
+            ? scheme.primary.withValues(alpha: 0.16)
+            : null,
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+        ),
       ),
       onPressed: () =>
           Navigator.of(dialogContext).pop(_MountedCategoryPick(value)),
