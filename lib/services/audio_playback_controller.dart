@@ -891,7 +891,8 @@ class _AudioPlaybackController extends ChangeNotifier
     if (!store.isReady) return null;
     try {
       final cached = await store.chapter(itemId, toneId: toneId);
-      if (cached == null) return null;
+      // itemId 跨书可能撞号：离线记录属于别的书时不能拿来播（上游 e3d964b3）。
+      if (cached == null || cached.bookId != _bookId) return null;
       // 用同步探测：这一层会在 widget 测试的 fake-async 区域里跑，真异步
       // 文件 I/O 在那里永不完成（CRIT-014 同源）。
       if (!File(cached.filePath).existsSync()) return null;
