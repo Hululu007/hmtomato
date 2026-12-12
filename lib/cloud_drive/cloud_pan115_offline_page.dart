@@ -1,15 +1,20 @@
-/// 115 离线任务页（网盘页 115 卡片的「离线任务」入口，仅登录后可用）。
+/// 网盘离线面板（2026-12-12 用户令：网盘页签左上角头像弹窗
+/// 与影视/短剧/听书/小说/漫画的站点列表弹窗不一样，里面是
+/// 离线输入框——离线功能整体移到这个弹窗）。同一份主体两种
+/// 形态：弹窗嵌入（embedded，头像弹窗与网盘卡片入口共用，
+/// 115/PikPak 按登录态切换）与独立页（115 离线任务页，
+/// 保留作全屏形态）。
 ///
-/// 进页自动拉一次任务列表 + 配额，支持手动刷新（右上角按钮 +
-/// 下拉刷新）。数据层三个函数（任务/配额/搜索）都可注入假件，
-/// 生产缺省走引擎单例：任务与配额走引擎的 115 离线客户端，
-/// 点已完成任务先按任务名搜文件、搜到就拼条目走现有的
-/// openDramaSiteItem 浏览/播放链。
+/// 进面板自动：剪贴板磁力填充、种子目录扫描提交、115 任务
+/// 列表 + 配额（PikPak 无任务列表接口，只提交、完成后在
+/// 网盘里看，如实标注）。数据层函数都可注入假件，生产缺省
+/// 走引擎单例/凭证库。点已完成任务先按任务名搜文件、搜到
+/// 就拼条目走现有的 openDramaSiteItem 浏览/播放链；长按
+/// 任务可删除（轻确认，flag 0 只删任务记录不删文件）。
 ///
-/// 状态推导只认 Pan115OfflineTask 的真实字段（done / percent）：
-/// done →「已完成」；percent 在 (0,1) →「下载中 x%」；其余
-/// （percent 为 0 且未完成）→「等待中」。接口没有失败态字段，
-/// 这里不假造失败状态。
+/// 状态推导只认 Pan115OfflineTask 的真实字段：failed →
+/// 「离线失败」；done →「已完成」；percent 在 (0,1) →
+/// 「下载中 x%」；其余 →「等待中」。
 library;
 
 import 'dart:async';
@@ -17,6 +22,9 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import '../widgets/xp/xp_dialog.dart';
 
 import '../services/drama_site_content.dart';
 import '../services/drama_site_play.dart';
@@ -27,6 +35,7 @@ import 'cloud_115_offline.dart';
 import 'cloud_drive_engine.dart';
 import 'cloud_drive_factory.dart';
 import 'cloud_drive_types.dart';
+import 'cloud_provider_pikpak.dart';
 import 'cloud_providers.dart';
 import 'magnet_offline.dart';
 import 'torrent_file.dart';
@@ -41,6 +50,23 @@ typedef Pan115FileOpener =
 typedef Pan115MagnetSubmitter = Future<Pan115SubmitResult> Function(String url);
 typedef Pan115ClipboardReader = Future<String?> Function();
 
+/// 删除一条离线任务：回 true 才算真删成。
+typedef Pan115TaskDeleter = Future<bool> Function(Pan115OfflineTask task);
+
+/// 离线提交目标：115 / PikPak（额度分开记）。
+enum PanOfflineTarget { pan115, pikpak }
+
+extension PanOfflineTargetLabel on PanOfflineTarget {
+  String get label => switch (this) {
+    PanOfflineTarget.pan115 => '115',
+    PanOfflineTarget.pikpak => 'PikPak',
+  };
+}
+
+/// 已登录的离线目标集合（面板切换用）：生产读凭证库，
+/// 测试注入。
+typedef PanOfflineTargetsLoader = Future<Set<PanOfflineTarget>> Function();
+
 /// 选种子文件：回所选文件（文件名 + 字节），取消回空表。
 typedef Pan115TorrentPicker =
     Future<List<({String name, List<int> bytes})>> Function();
@@ -50,6 +76,7 @@ typedef Pan115TorrentScanner = Future<TorrentDirScan> Function();
 
 /// 任务状态文案（只由 done/percent 推导，见文件头）。
 String pan115OfflineTaskStatusLabel(Pan115OfflineTask task) {
+  if (task.failed) return '离线失败';
   if (task.done) return '已完成';
   if (task.percent > 0) {
     final pct = (task.percent * 100).floor().clamp(0, 99);
@@ -69,6 +96,12 @@ class CloudPan115OfflinePage extends StatefulWidget {
     this.readClipboard,
     this.pickTorrents,
     this.scanTorrents,
+    this.embedded = false,
+    this.showProviderSwitch = false,
+    this.initialTarget,
+    this.pikpakSubmit,
+    this.loadTargets,
+    this.deleteTask,
   });
 
   /// 注入接缝（组件测试用）；为空走引擎单例的生产实现。
@@ -80,6 +113,29 @@ class CloudPan115OfflinePage extends StatefulWidget {
   final Pan115ClipboardReader? readClipboard;
   final Pan115TorrentPicker? pickTorrents;
   final Pan115TorrentScanner? scanTorrents;
+
+  /// 嵌入模式（头像离线弹窗）：不套 Scaffold/AppBar，
+  /// 主体直接贴进弹窗（弹窗形态与站点列表同款，内容是
+  /// 离线输入框）。
+  final bool embedded;
+
+  /// 显示 115/PikPak 切换（弹窗形态开）：按登录态列可切换
+  /// 目标，两家都登录可切、只登录一家固定那家、都没登录
+  /// 出未登录提示。独立页不开，固定 115。
+  final bool showProviderSwitch;
+
+  /// 打开面板时先落的目标（网盘卡片入口传自家）；该家
+  /// 没登录则回落已登录的另一家。
+  final PanOfflineTarget? initialTarget;
+
+  /// PikPak 提交接缝（测试注入）；为空走凭证库 + provider。
+  final Pan115MagnetSubmitter? pikpakSubmit;
+
+  /// 已登录目标接缝（测试注入）；为空读凭证库。
+  final PanOfflineTargetsLoader? loadTargets;
+
+  /// 删任务接缝（测试注入）；为空走 115 离线客户端。
+  final Pan115TaskDeleter? deleteTask;
 
   static Future<List<Pan115OfflineTask>> _defaultLoadTasks() async {
     final engine = await CloudDriveFactory.engine();
@@ -103,6 +159,38 @@ class CloudPan115OfflinePage extends StatefulWidget {
       throw CloudDriveException('未登录 115 网盘');
     }
     return client.submitOffline(url);
+  }
+
+  static Future<Pan115SubmitResult> _defaultPikpakSubmit(String url) async {
+    final store = await CloudDriveFactory.credentialStore();
+    final credentials = store.load('pikpak');
+    if (credentials == null) {
+      throw CloudDriveException('未登录 PikPak 网盘');
+    }
+    final client = http.Client();
+    try {
+      await PikPakProvider().submitOffline(client, credentials, url);
+      return const Pan115SubmitResult(ok: true);
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<Set<PanOfflineTarget>> _defaultLoadTargets() async {
+    final store = await CloudDriveFactory.credentialStore();
+    return {
+      if (store.load('pan115') != null) PanOfflineTarget.pan115,
+      if (store.load('pikpak') != null) PanOfflineTarget.pikpak,
+    };
+  }
+
+  static Future<bool> _defaultDeleteTask(Pan115OfflineTask task) async {
+    final engine = await CloudDriveFactory.engine();
+    final client = engine.pan115OfflineClient();
+    if (client == null) {
+      throw CloudDriveException('未登录 115 网盘');
+    }
+    return client.deleteTask(task.infoHash);
   }
 
   static Future<String?> _defaultClipboard() async {
@@ -159,6 +247,12 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
   String? _scanNote;
   bool _scanNeedsPermission = false;
 
+  /// 当前提交目标与已登录目标（弹窗切换形态用；独立页
+  /// 固定 115，_targets 恒空不参与判定）。
+  PanOfflineTarget _target = PanOfflineTarget.pan115;
+  Set<PanOfflineTarget>? _targets;
+  bool _deletingTask = false;
+
   Pan115TasksLoader get _loadTasks =>
       widget.loadTasks ?? CloudPan115OfflinePage._defaultLoadTasks;
   Pan115QuotaLoader get _loadQuota =>
@@ -167,8 +261,20 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
       widget.searchFiles ?? CloudPan115OfflinePage._defaultSearch;
   Pan115FileOpener get _open =>
       widget.openFile ?? CloudPan115OfflinePage._defaultOpen;
-  Pan115MagnetSubmitter get _submit =>
+  Pan115MagnetSubmitter get _submit115 =>
       widget.submitMagnet ?? CloudPan115OfflinePage._defaultSubmit;
+  Pan115MagnetSubmitter get _submitPikpak =>
+      widget.pikpakSubmit ?? CloudPan115OfflinePage._defaultPikpakSubmit;
+
+  /// 提交分发：磁力批量与种子处理共用，按当前目标走
+  /// 115 / PikPak（额度分开记，界面切换明示）。
+  Future<Pan115SubmitResult> _submit(String url) =>
+      _target == PanOfflineTarget.pikpak
+      ? _submitPikpak(url)
+      : _submit115(url);
+
+  Pan115TaskDeleter get _deleteTask =>
+      widget.deleteTask ?? CloudPan115OfflinePage._defaultDeleteTask;
   Pan115ClipboardReader get _clipboard =>
       widget.readClipboard ?? CloudPan115OfflinePage._defaultClipboard;
   Pan115TorrentPicker get _pickTorrents =>
@@ -179,9 +285,57 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.showProviderSwitch) {
+      // 弹窗形态：先认登录态定目标（初始目标优先、否则
+      // 115 优先），再跑剪贴板填充/种子扫描——扫描提交
+      // 落到当前目标，不能抢在目标定下来之前交错家。
+      unawaited(_initTargetsThenStart());
+    } else {
+      unawaited(_refresh());
+      unawaited(_fillFromClipboard());
+      unawaited(_scanTorrentDirectory());
+    }
+  }
+
+  Future<void> _initTargetsThenStart() async {
+    Set<PanOfflineTarget> targets;
+    try {
+      targets =
+          await (widget.loadTargets ??
+              CloudPan115OfflinePage._defaultLoadTargets)();
+    } catch (_) {
+      targets = const {};
+    }
+    if (!mounted) return;
+    setState(() {
+      _targets = targets;
+      final initial = widget.initialTarget;
+      _target = initial != null && targets.contains(initial)
+          ? initial
+          : targets.contains(PanOfflineTarget.pan115)
+          ? PanOfflineTarget.pan115
+          : PanOfflineTarget.pikpak;
+    });
+    if (targets.isEmpty) return;
     unawaited(_refresh());
     unawaited(_fillFromClipboard());
     unawaited(_scanTorrentDirectory());
+  }
+
+  /// 面板内切换提交目标：任务/配额只 115 有，切走清掉
+  /// 旧列表不串家；输入框内容保留（同一批磁力可改交
+  /// 另一家），结果行清掉重来。
+  void _switchTarget(PanOfflineTarget target) {
+    if (target == _target || _submittingBatch || _importingTorrents) return;
+    setState(() {
+      _target = target;
+      _tasks = null;
+      _quota = null;
+      _error = null;
+      _batchResults = const [];
+      _torrentResults = const [];
+    });
+    unawaited(_refresh());
   }
 
   @override
@@ -403,6 +557,9 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
   }
 
   Future<void> _refresh() async {
+    // PikPak 无任务列表/配额接口：不拉、不显，提交后
+    // 在网盘里看（界面明示），不拿 115 的列表冒充。
+    if (_target == PanOfflineTarget.pikpak) return;
     if (_refreshing) return;
     _refreshing = true;
     if (mounted && _tasks == null) setState(() {});
@@ -468,8 +625,64 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
     }
   }
 
+  /// 长按删除离线任务（失败/等待中/已完成同口径）：
+  /// 轻确认后走 task_del（flag 0 只删任务记录，不删
+  /// 已下载文件）；删成摘行、删不成留行如实报错，
+  /// 不本地假删。没 infohash 的任务接口删不了，明说。
+  Future<void> _onTaskLongPress(Pan115OfflineTask task) async {
+    if (_deletingTask) return;
+    if (task.infoHash.trim().isEmpty) {
+      _snack('这条任务没有 infohash，接口删不了');
+      return;
+    }
+    final status = pan115OfflineTaskStatusLabel(task);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => XpAlertDialog(
+        title: const Text('删除离线任务？'),
+        content: Text(
+          '${task.name}\n当前状态：$status\n'
+          '${task.done ? '只删任务记录，不删已下载的文件。' : '删除后这条任务不再继续下载。'}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('pan115-task-delete-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _deletingTask = true;
+    try {
+      final ok = await _deleteTask(task);
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          _tasks = [
+            for (final t in _tasks ?? const <Pan115OfflineTask>[])
+              if (t.infoHash != task.infoHash) t,
+          ];
+        });
+        _snack('已删除离线任务：${task.name}');
+      } else {
+        _snack('删除失败：115 没确认删掉，任务还在列表里');
+      }
+    } catch (e) {
+      _snack(e is CloudDriveException ? e.message : '删除离线任务失败，请稍后重试');
+    } finally {
+      _deletingTask = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) return _buildBody();
     return Scaffold(
       appBar: AppBar(
         title: const Text('115 离线任务'),
@@ -485,36 +698,68 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
     );
   }
 
+  /// 115/PikPak 切换行：两家都登录出分段切换，只登录
+  /// 一家只显当前家（不给假切换）。
+  Widget _targetSwitcher() {
+    final targets = _targets ?? const <PanOfflineTarget>{};
+    if (targets.length < 2) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Chip(
+          key: const ValueKey('pan-offline-target-single'),
+          label: Text('离线到 ${_target.label}'),
+        ),
+      );
+    }
+    return SegmentedButton<PanOfflineTarget>(
+      key: const ValueKey('pan-offline-target-switch'),
+      segments: const [
+        ButtonSegment(
+          value: PanOfflineTarget.pan115,
+          label: Text('115 离线'),
+        ),
+        ButtonSegment(
+          value: PanOfflineTarget.pikpak,
+          label: Text('PikPak 离线'),
+        ),
+      ],
+      selected: {_target},
+      onSelectionChanged: (selection) => _switchTarget(selection.first),
+    );
+  }
+
   Widget _buildBody() {
-    final tasks = _tasks;
-    if (tasks == null && _error == null) {
+    // 弹窗形态先认登录态：没认完转圈，都没登录出提示
+    // （不给假输入框交了才报错）。
+    if (widget.showProviderSwitch && _targets == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (tasks == null && _error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('离线任务加载失败：$_error'),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => unawaited(_refresh()),
-                child: const Text('重试'),
-              ),
-            ],
+    if (widget.showProviderSwitch && (_targets?.isEmpty ?? false)) {
+      return const Padding(
+        key: ValueKey('pan-offline-no-login'),
+        padding: EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            '还没登录 115 或 PikPak 网盘。先在网盘区登录一家，'
+            '再点头像用离线下载。',
+            textAlign: TextAlign.center,
           ),
         ),
       );
     }
+    final tasks = _tasks;
     final rows = tasks ?? const <Pan115OfflineTask>[];
+    final isPikpak = _target == PanOfflineTarget.pikpak;
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(widget.embedded ? 4 : 16),
         children: [
+          if (widget.showProviderSwitch) ...[
+            _targetSwitcher(),
+            const SizedBox(height: 10),
+          ],
           Card(
             key: const ValueKey('pan115-magnet-batch'),
             margin: const EdgeInsets.only(bottom: 12),
@@ -630,14 +875,37 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
               ),
             ),
           ),
-          if (_error != null) ...[
+          if (isPikpak)
+            const Padding(
+              key: ValueKey('pan-offline-pikpak-note'),
+              padding: EdgeInsets.only(top: 4, bottom: 12),
+              child: Text(
+                'PikPak 离线额度与 115 分开记；免费账号空间小，'
+                '大文件可能存不下。任务完成后在 PikPak 网盘里看。',
+              ),
+            ),
+          if (!isPikpak && tasks == null && _error == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (!isPikpak && tasks == null && _error != null) ...[
+            Text('离线任务加载失败：$_error'),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => unawaited(_refresh()),
+              child: const Text('重试'),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (!isPikpak && _error != null && tasks != null) ...[
             Text(
               '刷新失败：$_error（下面是上次拉到的列表）',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             const SizedBox(height: 8),
           ],
-          if (_quota != null)
+          if (!isPikpak && _quota != null)
             Padding(
               key: const ValueKey('pan115-offline-quota'),
               padding: const EdgeInsets.only(bottom: 12),
@@ -646,12 +914,13 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
-          if (rows.isEmpty)
+          if (!isPikpak && tasks != null && rows.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 32),
               child: Center(child: Text('暂无离线任务')),
             ),
-          for (var i = 0; i < rows.length; i++)
+          if (!isPikpak)
+            for (var i = 0; i < rows.length; i++)
             Card(
               key: ValueKey('pan115-offline-task-$i'),
               margin: const EdgeInsets.only(bottom: 8),
@@ -662,10 +931,16 @@ class _CloudPan115OfflinePageState extends State<CloudPan115OfflinePage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(pan115OfflineTaskStatusLabel(rows[i])),
-                trailing: rows[i].done
+                trailing: rows[i].failed
+                    ? Icon(
+                        Icons.error_outline,
+                        color: Theme.of(context).colorScheme.error,
+                      )
+                    : rows[i].done
                     ? const Icon(Icons.play_circle_outline)
                     : null,
                 onTap: () => unawaited(_onTaskTap(rows[i])),
+                onLongPress: () => unawaited(_onTaskLongPress(rows[i])),
               ),
             ),
         ],

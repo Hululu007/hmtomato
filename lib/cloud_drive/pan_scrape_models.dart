@@ -32,8 +32,12 @@ class PanScrapedMeta {
     this.releaseDate = '',
     this.series = '',
     this.maker = '',
+    this.publisher = '',
     this.director = '',
     this.durationMinutes = 0,
+    this.tags = const [],
+    this.magnets = const [],
+    this.metaVersion = 0,
     this.code = '',
     this.tmdbId = 0,
     this.sourceSite = '',
@@ -65,8 +69,23 @@ class PanScrapedMeta {
   final String releaseDate;
   final String series;
   final String maker;
+
+  /// 发行商（与制作商分开，TG 帖格式；JavDB publisher_name）。
+  final String publisher;
   final String director;
   final int durationMinutes;
+
+  /// 类别/标签（JavDB tags 真名；刮不到空，不编造）。
+  final List<String> tags;
+
+  /// 磁力链接（JavDB 磁力接口真返回，封顶 20 条）。
+  final List<String> magnets;
+
+  /// 字段代际：0 = 12.91 及以前刮的（无发行商/标签/磁力
+  /// 字段）；1 = 12.92 起刮的（TG 套字段已尝试获取，
+  /// 刮不到也盖 1 不反复重刮）。老正记录靠它触发一次
+  /// 补刮（服务层缓存门）。
+  final int metaVersion;
 
   /// 番号（番号型）；film 型为空。
   final String code;
@@ -79,6 +98,38 @@ class PanScrapedMeta {
 
   /// 字段名 → 来源站 id（合并器填写）。
   final Map<String, String> fieldSources;
+
+  PanScrapedMeta copyWith({
+    String? title,
+    List<String>? actresses,
+    Map<String, String>? actressAvatars,
+    Map<String, String>? fieldSources,
+    int? metaVersion,
+  }) => PanScrapedMeta(
+    title: title ?? this.title,
+    originalTitle: originalTitle,
+    cover: cover,
+    poster: poster,
+    coverNoWatermark: coverNoWatermark,
+    stills: stills,
+    overview: overview,
+    actresses: actresses ?? this.actresses,
+    actressAvatars: actressAvatars ?? this.actressAvatars,
+    rating: rating,
+    releaseDate: releaseDate,
+    series: series,
+    maker: maker,
+    publisher: publisher,
+    director: director,
+    durationMinutes: durationMinutes,
+    tags: tags,
+    magnets: magnets,
+    metaVersion: metaVersion ?? this.metaVersion,
+    code: code,
+    tmdbId: tmdbId,
+    sourceSite: sourceSite,
+    fieldSources: fieldSources ?? this.fieldSources,
+  );
 
   /// 卡面图：竖版海报优先（设置 preferVerticalPoster），
   /// 其次横版封面。
@@ -114,8 +165,12 @@ class PanScrapedMeta {
     'releaseDate': releaseDate,
     'series': series,
     'maker': maker,
+    'publisher': publisher,
     'director': director,
     'durationMinutes': durationMinutes,
+    'tags': tags,
+    'magnets': magnets,
+    'metaVersion': metaVersion,
     'code': code,
     'tmdbId': tmdbId,
     'sourceSite': sourceSite,
@@ -149,8 +204,12 @@ class PanScrapedMeta {
       releaseDate: s(json['releaseDate']),
       series: s(json['series']),
       maker: s(json['maker']),
+      publisher: s(json['publisher']),
       director: s(json['director']),
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
+      tags: ls(json['tags']),
+      magnets: ls(json['magnets']),
+      metaVersion: (json['metaVersion'] as num?)?.toInt() ?? 0,
       code: s(json['code']),
       tmdbId: (json['tmdbId'] as num?)?.toInt() ?? 0,
       sourceSite: s(json['sourceSite']),
@@ -221,6 +280,9 @@ abstract final class PanScrapeMerger {
     final releaseDate = pick('releaseDate', (m) => m.releaseDate);
     final series = pick('series', (m) => m.series);
     final maker = pick('maker', (m) => m.maker);
+    final publisher = pick('publisher', (m) => m.publisher);
+    final tags = pickList('tags', (m) => m.tags);
+    final magnets = pickList('magnets', (m) => m.magnets);
     // 剧照整组回退：pickList 天然整组取一个站，正合口径。
     final stills = pickList('stills', (m) => m.stills);
     final actresses = pickList('actress', (m) => m.actresses);
@@ -284,8 +346,14 @@ abstract final class PanScrapeMerger {
       releaseDate: releaseDate,
       series: series,
       maker: maker,
+      publisher: publisher,
       director: director,
       durationMinutes: duration,
+      tags: tags,
+      magnets: magnets.take(20).toList(growable: false),
+      // 合并产出即新代际：TG 套字段已尝试获取，刮不到
+      // 也不反复重刮（老记录补刮门认这个戳）。
+      metaVersion: 1,
       code: code,
       tmdbId: tmdbId,
       sourceSite: sources['cover'] ?? sources['title'] ?? '',

@@ -373,6 +373,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
   var _date = '';
   var _duration = '';
   var _maker = '';
+  var _publisher = '';
   var _series = '';
   var _director = '';
   var _score = '';
@@ -1172,6 +1173,7 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
       for (final (label, value) in extra.extraInfo) {
         if (label == '系列' && _series.isEmpty) _series = value;
         if (label == '制作商' && _maker.isEmpty) _maker = value;
+        if (label == '发行商' && _publisher.isEmpty) _publisher = value;
         if (label == '导演' && _director.isEmpty) _director = value;
       }
       for (final tag in extra.tags) {
@@ -3062,13 +3064,18 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
   }
 
   Widget _infoCard() {
+    // 照 TG 帖格式排（2026-12-12 用户令）：番号/发行日期/
+    // 长度/导演/制作商/发行商，系列/类型/评分在后；
+    // 类别在标签区、演员在演员区，不重复摆。拿到什么
+    // 显什么，拿不到整行隐藏。
     final rows = <(String, String, bool)>[
       if (_code.isNotEmpty) ('番号', _code, true),
-      if (_date.isNotEmpty) ('上市时间', _date, false),
+      if (_date.isNotEmpty) ('发行日期', _date, false),
       if (_duration.isNotEmpty) ('长度', _duration, false),
-      if (_maker.isNotEmpty) ('片商', _maker, false),
-      if (_series.isNotEmpty) ('系列', _series, false),
       if (_director.isNotEmpty) ('导演', _director, false),
+      if (_maker.isNotEmpty) ('制作商', _maker, false),
+      if (_publisher.isNotEmpty) ('发行商', _publisher, false),
+      if (_series.isNotEmpty) ('系列', _series, false),
       if (_typeName.isNotEmpty) ('类型', _typeName, false),
       if (_score.isNotEmpty)
         ('评分', _scoreCount > 0 ? '$_score（共 $_scoreCount 人评分）' : _score, false),

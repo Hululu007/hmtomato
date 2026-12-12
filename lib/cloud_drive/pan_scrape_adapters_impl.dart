@@ -218,6 +218,15 @@ class PanJavdbAdapter extends PanScrapeAdapter {
     final poster = extra.poster.isNotEmpty ? extra.poster : movie.poster;
     final actresses = [for (final a in extra.actors) a.name];
     final info = {for (final (k, v) in extra.extraInfo) k: v};
+    // TG 套字段一起刮（12.92）：磁力走磁力接口真返回，
+    // 失败留空不拖垮其余字段。
+    var magnets = const <String>[];
+    try {
+      magnets = [
+        for (final m in await client.movieMagnets(movie.id))
+          if (m.url.trim().isNotEmpty) m.url.trim(),
+      ].take(20).toList(growable: false);
+    } catch (_) {}
     return PanScrapedMeta(
       title: movie.title,
       originalTitle: extra.originTitle,
@@ -236,8 +245,11 @@ class PanJavdbAdapter extends PanScrapeAdapter {
       releaseDate: movie.releaseDate,
       series: info['系列'] ?? '',
       maker: info['制作商'] ?? '',
+      publisher: info['发行商'] ?? '',
       director: info['导演'] ?? '',
       durationMinutes: movie.durationMinutes,
+      tags: extra.tags,
+      magnets: magnets,
       code: code.isNotEmpty ? code : movie.number,
       sourceSite: 'javdb',
     );
@@ -389,6 +401,11 @@ class PanJavbusAdapter extends PanScrapeAdapter {
         releaseDate: panHtmlAttr(html, r'發行日期:</span>\s*([\d-]+)'),
         series: panHtmlAttr(html, r'系列:</span>\s*<a[^>]*>([^<]+)</a>'),
         maker: panHtmlAttr(html, r'製作商:</span>\s*<a[^>]*>([^<]+)</a>'),
+        publisher: panHtmlAttr(html, r'發行商:</span>\s*<a[^>]*>([^<]+)</a>'),
+        director: panHtmlAttr(html, r'導演:</span>\s*<a[^>]*>([^<]+)</a>'),
+        durationMinutes:
+            int.tryParse(panHtmlAttr(html, r'長度:</span>\s*(\d+)')) ?? 0,
+        tags: panHtmlAll(html, r'class="genre"[^>]*>\s*<a[^>]*>([^<]+)</a>'),
         code: code,
         sourceSite: 'javbus',
       );

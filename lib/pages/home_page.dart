@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../cloud_drive/cloud_multimedia_body.dart';
+import '../cloud_drive/cloud_offline_panel.dart';
 import '../hiker/hiker_sites.dart';
 import '../models/home_cell.dart';
 import '../models/media_item.dart';
@@ -1287,8 +1288,10 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 本区源）。头像点按按源分区定版分流（决策在
   /// services/zone_source_gate.dart）：影视切影视站、短剧/推荐/
   /// 漫剧切短剧站、小说切小说源、听书切听书源、漫画切漫画源，
-  /// 网盘头像不可点、不弹列表（旧实现除影视外一律弹短剧站表，
-  /// 在小说/听书分类下点头像弹出短剧源，是混列根源，已摘除）。
+  /// 网盘头像弹离线面板（2026-12-12 用户令：弹窗形态与站点
+  /// 列表同款，内容是离线输入框，不是站点列表；旧实现除影视
+  /// 外一律弹短剧站表，在小说/听书分类下点头像弹出短剧源，
+  /// 是混列根源，已摘除）。
   bool _isFilmTab(HomeState state) =>
       state.tabIndex >= 0 &&
       state.tabIndex < homeCategories.length &&
@@ -1335,6 +1338,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           HomeAvatarSiteAction.comic => () => _openReadingSiteList(
             ReadingZone.comic,
           ),
+          HomeAvatarSiteAction.pan => () => showPanOfflineDialog(context),
           HomeAvatarSiteAction.none => null,
         },
       ),

@@ -10,6 +10,7 @@ import '../actress/actress_models.dart' show actressNameKey;
 import '../actress/actress_onewk_web.dart';
 import '../actress/actress_stills_web_sources.dart';
 import '../actress/jav_code_meta.dart';
+import '../cloud_drive/pan_scrape_models.dart' show PanScrapedMeta;
 
 /// 片库详情页自动补全（JAV 路）：一名演员条目（名字 + 头像，
 /// 头像没有就是空，页面回落首字占位，不编造）。
@@ -32,6 +33,7 @@ class FilmDetailFill {
     this.cast = const <FilmFillCast>[],
     this.director = '',
     this.maker = '',
+    this.publisher = '',
     this.series = '',
     this.releaseDate = '',
     this.durationText = '',
@@ -64,6 +66,10 @@ class FilmDetailFill {
 
   /// 制作商。
   final String maker;
+
+  /// 发行商（与制作商分开，TG 帖格式两字段；JavDB
+  /// publisher_name，旧实现整字段丢弃，12.92 补）。
+  final String publisher;
 
   /// 系列。
   final String series;
@@ -111,7 +117,8 @@ class FilmDetailFill {
   Map<String, dynamic> toJson() => {
     'code': code, 'cover': cover, 'synopsis': synopsis,
     'cast': [for (final c in cast) {'name': c.name, 'avatar': c.avatar}],
-    'director': director, 'maker': maker, 'series': series,
+    'director': director, 'maker': maker, 'publisher': publisher,
+    'series': series,
     'releaseDate': releaseDate, 'durationText': durationText,
     'score': score, 'scoreCount': scoreCount, 'originTitle': originTitle,
     'tags': tags, 'stills': stills, 'onewkStills': onewkStills,
@@ -135,7 +142,8 @@ class FilmDetailFill {
               avatar: (row['avatar'] ?? '').toString(),
             ),
       ],
-      director: str('director'), maker: str('maker'), series: str('series'),
+      director: str('director'), maker: str('maker'),
+      publisher: str('publisher'), series: str('series'),
       releaseDate: str('releaseDate'), durationText: str('durationText'),
       score: str('score'),
       scoreCount: (json['scoreCount'] as num?)?.toInt() ?? 0,
@@ -155,6 +163,7 @@ class FilmDetailFill {
       cast.isEmpty &&
       director.isEmpty &&
       maker.isEmpty &&
+      publisher.isEmpty &&
       series.isEmpty &&
       releaseDate.isEmpty &&
       durationText.isEmpty &&
@@ -194,10 +203,78 @@ String resolveFilmCode({
   return '';
 }
 
-/// 本地覆盖层键（12.89）：补到的资料按番号存本地，下次进
-/// 详情直接显示、不重复查站。
+/// 本地覆盖层键（12.89；12.92 升 v2）：补到的资料按番号
+/// 存本地，下次进详情直接显示、不重复查站。v2 因新增
+/// 发行商/类别/磁力字段——v1 旧覆盖层缺这些字段且核心
+/// 命中会永久挡住重查，升版后旧层忽略、重跑真链路一
+/// 次补齐（刮削种入的也写 v2）。
 String filmFillOverlayKey(String code) =>
-    'film_fill_overlay_v1:${code.trim().toUpperCase()}';
+    'film_fill_overlay_v2:${code.trim().toUpperCase()}';
+
+/// 刮削资料种入详情覆盖层（12.92 用户令「刮削那边能
+/// 获取也一起刮了」）：网盘墙点开刮削作品时把已刮好的
+/// TG 套字段（番号/发行日期/长度/导演/制作商/发行商/
+/// 类别/演员/磁力/封面/剧照）种进覆盖层，详情页直接
+/// 读、不每次现查。已有覆盖层只填空位不覆盖；刮不到
+/// 的字段留空，详情页整行隐藏不编造。
+Future<void> seedFilmFillOverlayFromScrape(PanScrapedMeta meta) async {
+  final code = meta.code.trim();
+  if (code.isEmpty) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final key = filmFillOverlayKey(code);
+    FilmDetailFill? existing;
+    final raw = prefs.getString(key);
+    if (raw != null && raw.isNotEmpty) {
+      existing = FilmDetailFill.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    }
+    String pick(String current, String scraped) =>
+        current.isNotEmpty ? current : scraped;
+    final seeded = FilmDetailFill(
+      code: code,
+      cover: pick(existing?.cover ?? '', meta.displayCover()),
+      synopsis: pick(existing?.synopsis ?? '', meta.overview),
+      cast: (existing?.cast.isNotEmpty ?? false)
+          ? existing!.cast
+          : [
+              for (final name in meta.actresses)
+                FilmFillCast(
+                  name: name,
+                  avatar: meta.actressAvatars[name] ?? '',
+                ),
+            ],
+      director: pick(existing?.director ?? '', meta.director),
+      maker: pick(existing?.maker ?? '', meta.maker),
+      publisher: pick(existing?.publisher ?? '', meta.publisher),
+      series: pick(existing?.series ?? '', meta.series),
+      releaseDate: pick(existing?.releaseDate ?? '', meta.releaseDate),
+      durationText: pick(
+        existing?.durationText ?? '',
+        meta.durationMinutes > 0 ? '${meta.durationMinutes} 分钟' : '',
+      ),
+      score: pick(existing?.score ?? '', meta.rating),
+      scoreCount: existing?.scoreCount ?? 0,
+      originTitle: pick(existing?.originTitle ?? '', meta.originalTitle),
+      tags: (existing?.tags.isNotEmpty ?? false) ? existing!.tags : meta.tags,
+      stills: (existing?.stills.isNotEmpty ?? false)
+          ? existing!.stills
+          : meta.stills.take(24).toList(growable: false),
+      onewkStills: existing?.onewkStills ?? const [],
+      ltxlibStills: existing?.ltxlibStills ?? const [],
+      javbusStills: existing?.javbusStills ?? const [],
+      javlibraryStills: existing?.javlibraryStills ?? const [],
+      magnets: (existing?.magnets.isNotEmpty ?? false)
+          ? existing!.magnets
+          : meta.magnets,
+    );
+    if (seeded.isEmpty) return;
+    await prefs.setString(key, jsonEncode(seeded.toJson()));
+  } catch (_) {
+    // 种覆盖层失败不挡打开详情（详情走真链路补全）。
+  }
+}
 
 /// 按番号三路并行补全详情数据，合成一份 [FilmDetailFill]：
 ///
@@ -406,6 +483,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
   var stills = const <String>[];
   var series = '';
   var maker = '';
+  var publisher = '';
   var director = '';
   var javdbSynopsis = '';
   final javdbCast = <FilmFillCast>[];
@@ -423,6 +501,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     for (final (label, value) in extra.extraInfo) {
       if (label == '系列' && series.isEmpty) series = value;
       if (label == '制作商' && maker.isEmpty) maker = value;
+      if (label == '发行商' && publisher.isEmpty) publisher = value;
       if (label == '导演' && director.isEmpty) director = value;
     }
     for (final actor in extra.actors) {
@@ -597,6 +676,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     if (synopsis.isEmpty) synopsis = partial.synopsis;
     if (director.isEmpty) director = partial.director;
     if (maker.isEmpty) maker = partial.maker;
+    if (publisher.isEmpty) publisher = partial.publisher;
     if (series.isEmpty) series = partial.series;
     if (releaseDate.isEmpty) releaseDate = partial.releaseDate;
     if (durationText.isEmpty) durationText = partial.durationText;
@@ -614,6 +694,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     cast: cast,
     director: director,
     maker: maker,
+    publisher: publisher,
     series: series,
     releaseDate: releaseDate,
     durationText: durationText,
@@ -626,8 +707,15 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     ltxlibStills: ltxlibStills,
     javbusStills: javbusStills,
     javlibraryStills: javlibraryStills,
+    // 磁力：本地库优先，JavDB 磁力接口补位（旧实现
+    // supplement 带回的磁力整份丢弃），再兜覆盖层残份。
     magnets: dbDetail.magnets.isNotEmpty
         ? dbDetail.magnets
+        : (javdb?.magnets.isNotEmpty ?? false)
+        ? [
+            for (final m in javdb!.magnets)
+              if (m.url.trim().isNotEmpty) m.url.trim(),
+          ]
         : (partial?.magnets ?? const []),
   );
   if (useOverlay && !result.isEmpty) {

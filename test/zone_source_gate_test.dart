@@ -6,8 +6,9 @@ import 'package:fqapp/services/zone_source_gate.dart';
 /// 源分区定版（2026-12-01）的决策级测试：
 /// - 切换列表只在「有得切」时弹：可切换源数 0 / 只有当前一个 → 不弹；
 /// - 首页头像按当前分类分流：影视切影视站、短剧/推荐/漫剧切短剧站，
-///   网盘不弹（旧实现在小说/听书分类下点头像误弹短剧站表，
-///   是混列根源，本测试钉住不再回退）。
+///   网盘弹离线面板（2026-12-12 用户令：弹窗形态与站点列表
+///   同款、内容是离线输入框；旧实现在小说/听书分类下点头像
+///   误弹短剧站表是混列根源，本测试钉住不再回退）。
 /// 2026-12-02 补：小说 / 听书两区有了自己的切换面（用户重申「各
 /// 区域的源都可以切换」），头像分流改钉小说→小说源、听书→听书源；
 /// 同日续补漫画区（用户点名「漫画没有站点列表弹窗切换」），分流
@@ -56,8 +57,8 @@ void main() {
       expect(homeAvatarSiteActionForTabLabel('漫画'), HomeAvatarSiteAction.comic);
     });
 
-    test('网盘不弹', () {
-      expect(homeAvatarSiteActionForTabLabel('网盘'), HomeAvatarSiteAction.none);
+    test('网盘弹离线面板（不是站点列表）', () {
+      expect(homeAvatarSiteActionForTabLabel('网盘'), HomeAvatarSiteAction.pan);
     });
 
     test('null 与未知标签不弹', () {

@@ -27,8 +27,10 @@
 // - 配额：GET https://clouddownload.115.com/?ac=
 //   get_quota_info，总/已用键名多路兜底（星辰同款），凑不
 //   齐一对当没查到，不拿猜的数字糊弄。
-// - 删任务（本件不用，备查）：POST /web/ {hash[0]…, flag:0,
-//   ac:"task_del"}，flag 固定 0（1 连源文件一起删）。
+// - 删任务：POST https://clouddownload.115.com/web/
+//   {hash[0]…, flag:0, ac:"task_del"}，flag 固定 0（只删
+//   任务记录，1 连源文件一起删，本壳永不传 1）。响应
+//   state 为真才算删成，解析不了按失败不假装。
 // - 番号匹配：文件名先过提码（pan115ExtractCode，照
 //   CodeExtractor.kt 的制式与屏蔽前缀表移植），提码与详情
 //   番号归一后精确相等才算命中；提不出码的文件退回文件
@@ -507,6 +509,20 @@ String pan115DownpathNameOf(String body) {
   return '';
 }
 
+
+/// 删任务响应解析：JSON 顶层 state 为 true/1/"1" 才算删成；
+/// 其余（state 假、非 JSON、空体）一律按没删成，不假装。
+bool pan115DeleteTaskResultOf(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) return false;
+    final state = decoded['state'];
+    return state == true || state == 1 || state == '1' || state == 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
 /// 传输注入点（测试用）：给方法、网址、可选表单与 UA，
 /// 返回响应体字节（ssp 响应要过 contentMaybeDecrypt，必须
 /// 拿原始字节）。
@@ -562,6 +578,9 @@ class Pan115OfflineClient {
   static final Uri _quotaUrl = Uri.parse(
     'https://clouddownload.115.com/?ac=get_quota_info',
   );
+  static final Uri _deleteUrl = Uri.parse(
+    'https://clouddownload.115.com/web/',
+  );
   static final Uri _downpathUrl = Uri.parse(
     'https://webapi.115.com/offine/downpath',
   );
@@ -611,6 +630,22 @@ class Pan115OfflineClient {
   Future<({int total, int used})?> quota() async {
     final body = await _send('GET', _quotaUrl);
     return pan115QuotaOf(utf8.decode(body, allowMalformed: true));
+  }
+
+  /// 删除一条离线任务记录（长按删除用）：flag 固定 0，
+  /// 只删任务记录、不删已下载文件。回 true 才算真删成；
+  /// infoHash 为空直接回 false 不发请求。
+  Future<bool> deleteTask(String infoHash) async {
+    final hash = infoHash.trim();
+    if (hash.isEmpty) return false;
+    final body = await _send(
+      'POST',
+      _deleteUrl,
+      form: {'hash[0]': hash, 'flag': '0', 'ac': 'task_del'},
+    );
+    return pan115DeleteTaskResultOf(
+      utf8.decode(body, allowMalformed: true),
+    );
   }
 
   /// 默认云下载目录名（备查；提交不带目录即落这里）。

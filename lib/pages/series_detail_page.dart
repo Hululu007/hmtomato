@@ -2065,8 +2065,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     );
   }
 
-  /// 信息卡的行（只收真有值的）：番号 / 发行日期 / 时长 / 制作商 /
-  /// 系列 / 导演 / 评分。年份已在头区状态行里有，不在这里重复。
+  /// 信息卡的行（只收真有值的）：照 TG 帖格式排——番号 /
+  /// 发行日期 / 长度 / 导演 / 制作商 / 发行商 / 类别
+  /// （系列/评分在后；演员已在头区演员行，不重复摆）。
+  /// 拿到什么显什么，拿不到整行
+  /// 隐藏不编造（2026-12-12 用户令）。
   List<({String label, String value, String keyName})> _filmInfoRows() {
     final fill = _fill;
     final rows = <({String label, String value, String keyName})>[];
@@ -2076,27 +2079,54 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     }
     if (fill != null && fill.releaseDate.isNotEmpty) {
       rows.add((
-        label: '上市时间',
+        label: '发行日期',
         value: fill.releaseDate,
         keyName: 'film-info-release-date',
       ));
     }
     if (fill != null && fill.durationText.isNotEmpty) {
       rows.add((
-        label: '时长',
+        label: '长度',
         value: fill.durationText,
         keyName: 'film-info-duration',
       ));
     }
-    if (fill != null && fill.maker.isNotEmpty) {
-      rows.add((label: '片商', value: fill.maker, keyName: 'film-info-maker'));
-    }
-    if (fill != null && fill.series.isNotEmpty) {
-      rows.add((label: '系列', value: fill.series, keyName: 'film-info-series'));
-    }
     final director = _effectiveDirector();
     if (director.isNotEmpty) {
       rows.add((label: '导演', value: director, keyName: 'film-info-director'));
+    }
+    if (fill != null && fill.maker.isNotEmpty) {
+      rows.add((
+        label: '制作商',
+        value: fill.maker,
+        keyName: 'film-info-maker',
+      ));
+    }
+    if (fill != null && fill.publisher.isNotEmpty) {
+      rows.add((
+        label: '发行商',
+        value: fill.publisher,
+        keyName: 'film-info-publisher',
+      ));
+    }
+    // 类别：补全标签为主，站原分类补位，去重合并。
+    final categories = <String>[];
+    final seenCategories = <String>{};
+    for (final tag in [...?fill?.tags, ..._filmCategories()]) {
+      final value = tag.trim();
+      if (value.isNotEmpty && seenCategories.add(value)) {
+        categories.add(value);
+      }
+    }
+    if (categories.isNotEmpty) {
+      rows.add((
+        label: '类别',
+        value: categories.join('、'),
+        keyName: 'film-info-categories',
+      ));
+    }
+    if (fill != null && fill.series.isNotEmpty) {
+      rows.add((label: '系列', value: fill.series, keyName: 'film-info-series'));
     }
     if (fill != null && fill.score.isNotEmpty) {
       rows.add((

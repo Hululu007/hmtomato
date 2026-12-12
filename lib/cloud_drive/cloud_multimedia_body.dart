@@ -33,6 +33,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/drama_site_content.dart';
+import '../services/film_detail_fill.dart'
+    show seedFilmFillOverlayFromScrape;
 import '../services/library_store.dart';
 import '../services/drama_site_play.dart';
 import '../services/source_registry.dart';
@@ -817,6 +819,10 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
   /// 直达详情/播放，禁止跳进网盘文件夹浏览。文件夹条目
   /// 种成文件夹真身后走详情页，详情页列子视频选集播放。
   void _onTapWallEntry(PanMediaWallEntry entry) {
+    // 刮好的 TG 套字段种进详情覆盖层（12.92）：详情页
+    // 直接读刮好的，不每次现查；种失败不挡打开。
+    final meta = entry.meta;
+    if (meta != null) unawaited(seedFilmFillOverlayFromScrape(meta));
     final detailId = entry.isFolder
         ? CloudDriveEngine.dramaId(
             entry.providerId,

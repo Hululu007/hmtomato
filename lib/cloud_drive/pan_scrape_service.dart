@@ -343,7 +343,18 @@ class PanScrapeService {
               (identity.studio != null &&
                   cached.identityKey != identity.stableKey) ||
               meta.actresses.any(panIsSystemFolderName);
-          if (!staleFallback && !staleIdentity) {
+          // TG 套字段补刮（12.92）：12.91 及以前刮的番号型
+          // 正记录没有发行商/类别/磁力字段（metaVersion 0），
+          // 不认缓存、重刮一次补齐；新刮盖戳 1，刮不到也
+          // 不反复重刮。兜底记录走 staleFallback 口径不叠加。
+          final staleMetaFields =
+              !isFallback &&
+              meta.metaVersion < 1 &&
+              (identity.kind == PanScrapeKind.coded ||
+                  identity.kind == PanScrapeKind.uncensored ||
+                  identity.kind == PanScrapeKind.fc2 ||
+                  identity.kind == PanScrapeKind.cid);
+          if (!staleFallback && !staleIdentity && !staleMetaFields) {
             return _outcome(
               identity,
               meta,
@@ -477,7 +488,8 @@ class PanScrapeService {
     final visited = <String>[];
     var chainErrored = false;
     PanScrapedMeta? merged;
-    for (final siteId in chain) {
+    for (var chainIndex = 0; chainIndex < chain.length; chainIndex++) {
+      final siteId = chain[chainIndex];
       final adapter = adapters[siteId];
       if (adapter == null) continue;
       // B 层登记站只有规格无真取数（12.92）：逐个走只占站锁
@@ -491,7 +503,22 @@ class PanScrapeService {
       if (meta != null && !meta.isEmpty) {
         bySite[siteId] = meta;
         merged = PanScrapeMerger.merge(bySite, settings);
-        if (_isComplete(merged)) break;
+        if (_isComplete(merged)) {
+          // TG 套字段（12.92）：番号型本地命中标题+封面就
+          // 断链的话，发行商/类别/磁力永远刮不到（只有
+          // JavDB 给）。这两类字段还空且 JavDB 还在链后
+          // 面时不断链，走到 JavDB 再断；JavDB 没启用/
+          // 已走过照旧断，不全链陪跑。
+          final wantTgFields =
+              (effective.kind == PanScrapeKind.coded ||
+                  effective.kind == PanScrapeKind.uncensored ||
+                  effective.kind == PanScrapeKind.fc2 ||
+                  effective.kind == PanScrapeKind.cid) &&
+              merged.publisher.isEmpty &&
+              merged.tags.isEmpty &&
+              chain.skip(chainIndex + 1).contains('javdb');
+          if (!wantTgFields) break;
+        }
       }
     }
     merged ??= bySite.isEmpty ? null : PanScrapeMerger.merge(bySite, settings);
@@ -512,25 +539,8 @@ class PanScrapeService {
           fieldSources: const {'title': 'file', 'actresses': 'folder'},
         );
       } else if (merged.actresses.isEmpty) {
-        merged = PanScrapedMeta(
-          title: merged.title,
-          originalTitle: merged.originalTitle,
-          cover: merged.cover,
-          poster: merged.poster,
-          coverNoWatermark: merged.coverNoWatermark,
-          stills: merged.stills,
-          overview: merged.overview,
+        merged = merged.copyWith(
           actresses: [parentName],
-          actressAvatars: merged.actressAvatars,
-          rating: merged.rating,
-          releaseDate: merged.releaseDate,
-          series: merged.series,
-          maker: merged.maker,
-          director: merged.director,
-          durationMinutes: merged.durationMinutes,
-          code: merged.code,
-          tmdbId: merged.tmdbId,
-          sourceSite: merged.sourceSite,
           fieldSources: {
             ...merged.fieldSources,
             'actresses': 'folder',
@@ -581,27 +591,7 @@ class PanScrapeService {
         } catch (_) {}
       }
       if (changed) {
-        merged = PanScrapedMeta(
-          title: merged.title,
-          originalTitle: merged.originalTitle,
-          cover: merged.cover,
-          poster: merged.poster,
-          coverNoWatermark: merged.coverNoWatermark,
-          stills: merged.stills,
-          overview: merged.overview,
-          actresses: merged.actresses,
-          actressAvatars: avatars,
-          rating: merged.rating,
-          releaseDate: merged.releaseDate,
-          series: merged.series,
-          maker: merged.maker,
-          director: merged.director,
-          durationMinutes: merged.durationMinutes,
-          code: merged.code,
-          tmdbId: merged.tmdbId,
-          sourceSite: merged.sourceSite,
-          fieldSources: merged.fieldSources,
-        );
+        merged = merged.copyWith(actressAvatars: avatars);
       }
     }
 
@@ -647,25 +637,7 @@ class PanScrapeService {
   PanScrapedMeta _withFallbackCategory(
     PanScrapedMeta meta,
     String category,
-  ) => PanScrapedMeta(
-    title: meta.title.isNotEmpty ? meta.title : '',
-    originalTitle: meta.originalTitle,
-    cover: meta.cover,
-    poster: meta.poster,
-    coverNoWatermark: meta.coverNoWatermark,
-    stills: meta.stills,
-    overview: meta.overview,
-    actresses: meta.actresses,
-    actressAvatars: meta.actressAvatars,
-    rating: meta.rating,
-    releaseDate: meta.releaseDate,
-    series: meta.series,
-    maker: meta.maker,
-    director: meta.director,
-    durationMinutes: meta.durationMinutes,
-    code: meta.code,
-    tmdbId: meta.tmdbId,
-    sourceSite: meta.sourceSite,
+  ) => meta.copyWith(
     fieldSources: {...meta.fieldSources, 'fallbackCategory': category},
   );
 

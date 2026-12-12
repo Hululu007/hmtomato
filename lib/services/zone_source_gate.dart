@@ -23,7 +23,8 @@ import 'source_registry.dart';
 ///    分流到哪个区的切换面：影视 / 短剧 / 小说 / 听书 / 漫画五区
 ///    各有自己的切换面（站表在组表处按本文件的区判据过滤好）；
 ///    推荐 / 漫剧的内容源就是短剧站，沿用短剧切换面；网盘无站源
-///    切换概念，头像不弹。
+///    切换概念，头像弹离线面板（2026-12-12 用户令：网盘弹窗
+///    与各区站点列表不一样，里面是离线输入框）。
 /// 3. 阅读区判据（[ReadingZone] 起）：核心阅读站按登记类型
 ///    （coreReadingKinds）归区、登记条目按 contentType 归区；成人
 ///    源不硬藏——核心成人阅读站全部可见（门禁已删，空壳版去游戏，
@@ -38,8 +39,8 @@ import 'source_registry.dart';
 bool shouldOpenZoneSourcePicker(int switchableCount) => switchableCount > 1;
 
 /// 首页头像点按的去向：切影视站 / 切短剧站 / 切小说源 / 切听书源 /
-/// 切漫画源 / 不弹（无切换面）。
-enum HomeAvatarSiteAction { film, drama, novel, audio, comic, none }
+/// 切漫画源 / 网盘离线面板 / 不弹（无切换面）。
+enum HomeAvatarSiteAction { film, drama, novel, audio, comic, pan, none }
 
 /// 按首页分类名决定头像点按去向（纯函数）。
 ///
@@ -49,9 +50,11 @@ enum HomeAvatarSiteAction { film, drama, novel, audio, comic, none }
 /// - 小说 → 小说区切换面（小说源站表，见 `readingZoneSiteEntries`）；
 /// - 听书 → 听书区切换面（听书源站表）；
 /// - 漫画 → 漫画区切换面（漫画源站表）；
-/// - 网盘及其余（含 null / 未知标签）→ 不弹：网盘没有站源切换
-///   概念，按定版点头像不弹列表，绝不再误弹短剧站表（旧实现除
-///   影视外一律弹短剧表，是混列根源）。
+/// - 网盘 → 离线面板弹窗：网盘没有站源切换概念，不弹站点列表
+///   （绝不误弹短剧站表，旧实现除影视外一律弹短剧表是混列
+///   根源），弹窗形态与站点列表同款，内容是离线输入框＋
+///   种子扫描＋配额/任务（2026-12-12 用户令）；
+/// - 其余（含 null / 未知标签）→ 不弹。
 HomeAvatarSiteAction homeAvatarSiteActionForTabLabel(String? label) =>
     switch (label) {
       '影视' => HomeAvatarSiteAction.film,
@@ -59,6 +62,7 @@ HomeAvatarSiteAction homeAvatarSiteActionForTabLabel(String? label) =>
       '小说' => HomeAvatarSiteAction.novel,
       '听书' => HomeAvatarSiteAction.audio,
       '漫画' => HomeAvatarSiteAction.comic,
+      '网盘' => HomeAvatarSiteAction.pan,
       _ => HomeAvatarSiteAction.none,
     };
 
