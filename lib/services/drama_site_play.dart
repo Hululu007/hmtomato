@@ -483,17 +483,35 @@ EngineItemRef? engineItemRef(MediaItem item) {
   final rest = source.substring('engine:'.length);
   if (rest.isEmpty) return null;
   final parts = rest.split(':');
-  final siteId = parts.first.trim();
+  // 站 id 本身带冒号的两段形：网盘 `cloud:<网盘>`、本地库
+  // `localdb:<归一键>`。此前只取第一段，网盘收藏/历史解析成
+  // siteId='cloud'，书架点开取不到客户端打不开（12.92 记忆
+  // 核查定根）。
+  final twoSegmentSite =
+      (parts.first == 'cloud' || parts.first == 'localdb') &&
+      parts.length > 1 &&
+      parts[1].trim().isNotEmpty;
+  final siteId = twoSegmentSite
+      ? '${parts.first}:${parts[1].trim()}'
+      : parts.first.trim();
   if (siteId.isEmpty) return null;
   var seriesId = (item.seriesId ?? '').trim();
-  if (seriesId.isEmpty && parts.length > 1) {
-    seriesId = parts.sublist(1).join(':').trim();
+  final restParts = twoSegmentSite ? parts.sublist(2) : parts.sublist(1);
+  if (seriesId.isEmpty && restParts.isNotEmpty) {
+    seriesId = restParts.join(':').trim();
   }
   if (seriesId.isEmpty) {
     final prefix = 'engine:$siteId:';
     if (id.startsWith(prefix) && id.length > prefix.length) {
       seriesId = id.substring(prefix.length).trim();
     }
+  }
+  // 网盘历史自动入架形：id 就是 dramaId 本形 `<网盘>:<文件id>`，
+  // seriesId 丢了时 id 本身就是书目 id。
+  if (seriesId.isEmpty &&
+      siteId.startsWith('cloud:') &&
+      id.startsWith('${siteId.substring(6)}:')) {
+    seriesId = id;
   }
   // 拆出来的还是带前缀的整串，说明这门就没书目，别拿它去请求上游。
   if (seriesId.isEmpty || seriesId.startsWith('engine:')) return null;

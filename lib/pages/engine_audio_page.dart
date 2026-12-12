@@ -147,6 +147,9 @@ class _EngineAudioDetailPageState extends State<EngineAudioDetailPage> {
   String _synopsis = '';
   int _resumeIndex = 0;
 
+  /// 已读到的听书历史条目：目录后到时靠它重算续听集号。
+  Map<String, dynamic>? _resumeEntry;
+
   String get _bookId => engineAudioBookId(widget.siteId, widget.seriesId);
 
   @override
@@ -171,12 +174,28 @@ class _EngineAudioDetailPageState extends State<EngineAudioDetailPage> {
   Future<void> _loadResume() async {
     try {
       final entry = await AudioHistory(LibraryStore.instance).load(_bookId);
-      final index = entry?['index'];
-      if (!mounted || index is! int) return;
-      setState(() => _resumeIndex = index);
+      if (!mounted) return;
+      _resumeEntry = entry;
+      _applyResumeIndex();
     } catch (_) {
       // 历史读不到就从第一集开始，不影响详情页。
     }
+  }
+
+  /// 续听集号：历史条目落的是 `episode` 下标 + `chapterId`
+  /// （见 AudioPlaybackController._persistProgress），此前这里读
+  /// 从没人写的 `index` 键，「继续收听」恒显第 1 集。目录已到
+  /// 就按统一判定认集（先认 chapterId 再认下标），目录未到先
+  /// 用下标兜底，目录落定后 [_loadCatalog] 再重算一次。
+  void _applyResumeIndex() {
+    final entry = _resumeEntry;
+    if (entry == null) return;
+    final byChapter = resumeAudioChapterIndex(entry, _chapters);
+    final raw = entry['episode'];
+    final index =
+        byChapter ?? (raw is num && raw.isFinite ? raw.toInt() : null);
+    if (index == null || index < 0 || index == _resumeIndex) return;
+    setState(() => _resumeIndex = index);
   }
 
   Future<void> _loadSynopsis() async {
@@ -215,6 +234,8 @@ class _EngineAudioDetailPageState extends State<EngineAudioDetailPage> {
           ];
         }
       });
+      // 目录落定后按 chapterId 重认续听集（目录变过时下标会漂）。
+      _applyResumeIndex();
     } catch (_) {
       if (!mounted) return;
       setState(() {

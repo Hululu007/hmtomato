@@ -199,9 +199,11 @@ class PanMediaWallData {
 
 /// 继续观看组装（纯函数）：播放历史快照 → 网盘条目段。
 ///
-/// - 只认 id 形如 `cloud:<网盘id>:<条目>` 的记录（网盘
-///   播放走 PlayerPage 落账的 id 就是条目 id 本形），且
-///   网盘在 [providerScope] 内；
+/// - 只认网盘条目 id 形的记录：现行形 `<网盘id>:<文件id>`
+///   （网盘引擎 dramaId，播放历史落的就是条目 id 本形），
+///   兼容旧形 `cloud:<网盘id>:<文件id>`；网盘须在
+///   [providerScope] 内。此前只认旧形，真实历史一条都对
+///   不上，继续观看段永远是空的（12.92 记忆核查定根）；
 /// - 没看完才进：位置 ≥5 秒（开头不算看过）、剩余 >5 秒
 ///   （与全仓「看完」现行口径一致：剩 ≤5 秒判看完）、总
 ///   长未知（duration ≤0）不进（进度条无从画）；
@@ -218,12 +220,14 @@ List<PanContinueWatchingEntry> buildPanContinueWatching({
   final seen = <String>{};
   final entries = <PanContinueWatchingEntry>[];
   for (final record in history) {
-    final id = record['id'];
-    if (id is! String || !id.startsWith('cloud:')) continue;
-    final rest = id.substring(6);
-    final split = rest.indexOf(':');
-    if (split <= 0) continue;
-    final providerId = rest.substring(0, split);
+    final rawId = record['id'];
+    if (rawId is! String) continue;
+    // 归一到 dramaId 形 `<网盘id>:<文件id>`，与墙条目 itemId、
+    // 刮削条目键同形，借标题/封面/文件名才对得上。
+    final id = rawId.startsWith('cloud:') ? rawId.substring(6) : rawId;
+    final split = id.indexOf(':');
+    if (split <= 0 || split == id.length - 1) continue;
+    final providerId = id.substring(0, split);
     if (!providerScope.contains(providerId)) continue;
     final position = (record['position'] as num?)?.toDouble() ?? 0;
     final duration = (record['duration'] as num?)?.toDouble() ?? 0;

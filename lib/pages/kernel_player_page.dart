@@ -191,6 +191,7 @@ class KernelPlayerPage extends StatelessWidget {
         historyStore: historyStore,
         store: store,
         shortSeries: shortSeries,
+        sourceScopeId: sourceScopeId,
         onFallbackToExo: (episodeIndex, position) => _replaceWith(
           context,
           episodeIndex,
@@ -222,6 +223,7 @@ class KernelPlayerPage extends StatelessWidget {
         historyStore: historyStore,
         store: store,
         shortSeries: shortSeries,
+        sourceScopeId: sourceScopeId,
         onFallbackToExo: (episodeIndex, position) => _replaceWith(
           context,
           episodeIndex,

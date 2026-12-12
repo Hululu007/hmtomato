@@ -252,8 +252,9 @@ void main() {
     test('只收没看完的网盘条目，按历史时间倒序', () {
       final entries = buildPanContinueWatching(
         history: [
-          hist(id: 'cloud:pan115:f1', time: 100),
-          hist(id: 'cloud:pan115:f2', time: 300),
+          // 现行真实形：播放历史落的就是 dramaId 本形。
+          hist(id: 'pan115:f1', time: 100),
+          hist(id: 'pan115:f2', time: 300),
           // 剩 3 秒：判看完，不进。
           hist(id: 'cloud:pan115:f3', position: 3597, time: 400),
           // 才看 2 秒：开头不算，不进。
@@ -268,23 +269,23 @@ void main() {
         providerScope: {'pan115'},
       );
       expect(entries.map((e) => e.itemId).toList(), [
-        'cloud:pan115:f2',
-        'cloud:pan115:f1',
+        'pan115:f2',
+        'pan115:f1',
       ]);
       expect(entries.first.episodeIndex, 2);
       expect(entries.first.progress, closeTo(600 / 3600, 1e-9));
-      expect(entries.first.itemKey, 'pan115|cloud:pan115:f2');
+      expect(entries.first.itemKey, 'pan115|pan115:f2');
     });
 
     test('历史标题/封面缺时从刮削成果借', () {
       final entries = buildPanContinueWatching(
-        history: [hist(id: 'cloud:pan115:f1', title: '', cover: '')],
+        history: [hist(id: 'pan115:f1', title: '', cover: '')],
         providerScope: {'pan115'},
         scrapedByItemKey: {
-          'pan115|cloud:pan115:f1': PanMediaWallEntry(
-            itemKey: 'pan115|cloud:pan115:f1',
+          'pan115|pan115:f1': PanMediaWallEntry(
+            itemKey: 'pan115|pan115:f1',
             providerId: 'pan115',
-            itemId: 'cloud:pan115:f1',
+            itemId: 'pan115:f1',
             identityKey: 'code:SSIS-001',
             categoryId: 'coded',
             title: '刮到的标题',
@@ -300,6 +301,15 @@ void main() {
       );
       expect(entries.single.title, '刮到的标题');
       expect(entries.single.cover, 'https://x/scraped.jpg');
+    });
+
+    test('旧形 cloud: 前缀历史归一到 dramaId 形', () {
+      final entries = buildPanContinueWatching(
+        history: [hist(id: 'cloud:pan115:f9')],
+        providerScope: {'pan115'},
+      );
+      expect(entries.single.itemId, 'pan115:f9');
+      expect(entries.single.itemKey, 'pan115|pan115:f9');
     });
   });
 

@@ -29,6 +29,12 @@ extension _PlayerPageProgress on _PlayerPageState {
       'duration': durationMs / 1000,
       'maxScroll': durationMs / 1000,
       'cover': widget.cover,
+      // 来源站随历史落盘：历史自动入书架靠它认站回播放链，
+      // 此前不写，影视/网盘历史入架后认不出来源只能按标题
+      // 搜同名，续播位置也接不上（12.92 记忆核查定根）。
+      'source': widget.sourceScopeId == null
+          ? 'fanqie'
+          : 'engine:${widget.sourceScopeId}',
       'time': DateTime.now().millisecondsSinceEpoch,
     };
   }

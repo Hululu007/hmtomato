@@ -75,6 +75,7 @@ class MpvPlayerPage extends StatefulWidget {
     this.historyStore,
     this.store,
     this.shortSeries = false,
+    this.sourceScopeId,
     required this.onFallbackToExo,
     this.onSwitchToMdk,
     this.onSourceFailed,
@@ -92,6 +93,10 @@ class MpvPlayerPage extends StatefulWidget {
   final ReaderStore? historyStore;
   final DramaDownloadStore? store;
   final bool shortSeries;
+
+  /// 来源站 id（与 PlayerPage.sourceScopeId 同口径）：播放历史
+  /// 落 `engine:<站>`，书架自动入架靠它认站续播。
+  final String? sourceScopeId;
 
   /// 切回 EXO：参数为当前集下标与当前播放位置，门面据此以全量
   /// 原始参数重建 PlayerPage 替换本页。
@@ -828,6 +833,9 @@ class _MpvPlayerPageState extends State<MpvPlayerPage>
       'duration': durationMs / 1000,
       'maxScroll': durationMs / 1000,
       'cover': widget.cover,
+      'source': widget.sourceScopeId == null
+          ? 'fanqie'
+          : 'engine:${widget.sourceScopeId}',
       'completed': isCompleted(
         positionSeconds: positionMs / 1000,
         durationSeconds: durationMs / 1000,

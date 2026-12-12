@@ -13,6 +13,7 @@ import 'api_client.dart';
 import 'drama_download_store.dart';
 import 'drama_mute_preferences.dart';
 import 'episode_source_cache.dart';
+import 'fair_memory.dart';
 import 'library_store.dart';
 import 'long_press_seek.dart';
 import 'native_player.dart';
@@ -210,6 +211,10 @@ class InlineVideoPlayback {
   /// 再触发一次。
   bool _completionHandled = false;
   bool _disposed = false;
+
+  /// 被杀广播刷盘注销函数：内联面此前没注册，播放中被系统杀
+  /// 掉丢最近一段进度（整页播放器/阅读/听书/漫画都有）。
+  void Function()? _unregisterFairMemoryFlush;
   bool _reusedFromPool = false;
 
   /// True while a player instance exists (playing or paused).
@@ -330,6 +335,8 @@ class InlineVideoPlayback {
     Duration? startPosition,
   }) async {
     if (_disposed) return;
+    _unregisterFairMemoryFlush ??= FairMemoryService.instance
+        .registerFlushHandler(_persistProgress);
     final generation = ++_generation;
     final contentId = series.seriesId ?? series.id;
     final tab = series.kind == 'manju' ? '漫剧' : '短剧';
@@ -1087,6 +1094,8 @@ class InlineVideoPlayback {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _unregisterFairMemoryFlush?.call();
+    _unregisterFairMemoryFlush = null;
     _rewinder.stop();
     ++_generation;
     await _persistProgress();
