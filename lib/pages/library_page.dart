@@ -20,6 +20,8 @@ import '../models/media_item.dart';
 import '../services/book_open_preferences.dart';
 import '../services/book_updates.dart';
 import '../services/drama_site_play.dart';
+import '../services/drama_sites.dart' show isShortDramaSite;
+import '../services/site_id_utils.dart' show adultSiteIdForUnifiedId;
 import '../services/chapter_cache_store.dart';
 import '../services/connectivity_status.dart';
 import '../services/imported_book_store.dart';

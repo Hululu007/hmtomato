@@ -1311,7 +1311,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       MaterialPageRoute<void>(
         builder: (_) => KernelPlayerPage(
           bookId: widget.seriesId,
-          kind: widget.kind,
+          // 历史 kind 与收藏同口径（影视 film / 短剧 video），
+          // 历史自动入架按真实类型分区。
+          kind: widget.shelfKind,
           title: _titleText.isEmpty ? '第${target + 1}集' : _titleText,
           cover: _coverText,
           eps: _episodes,
@@ -1545,7 +1547,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       playLabel: _playLabel,
       playEnabled: _playable,
       onPlay: () => _play(_currentIndex),
-      saved: ShelfStore.instance.contains(widget.shelfKind, _shelfItemId),
+      saved: ShelfStore.instance.containsShelfItem(
+        kind: widget.shelfKind,
+        id: _shelfItemId,
+        seriesId: widget.seriesId,
+      ),
       shelfEnabled: widget.seriesId.isNotEmpty,
       shelfBusy: _shelfBusy,
       onToggleShelf: _toggleShelf,
@@ -2727,9 +2733,10 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       ValueListenableBuilder<int>(
         valueListenable: ShelfStore.instance.listenable,
         builder: (context, _, _) {
-          final saved = ShelfStore.instance.contains(
-            widget.shelfKind,
-            _shelfItemId,
+          final saved = ShelfStore.instance.containsShelfItem(
+            kind: widget.shelfKind,
+            id: _shelfItemId,
+            seriesId: widget.seriesId,
           );
           return _titleActionChip(
             key: const ValueKey('film-detail-follow'),

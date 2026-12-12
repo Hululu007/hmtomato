@@ -93,6 +93,54 @@ void main() {
       );
     });
 
+    test('收藏落盘保留 source，读回不丢来源身份', () async {
+      final store = ShelfStore.instance;
+      await store.add(
+        MediaItem(
+          id: 'engine:filmsite:MUKD-599',
+          title: '某片',
+          cover: '',
+          author: '',
+          badge: '',
+          ep: '',
+          kind: 'film',
+          source: 'engine:filmsite',
+          seriesId: 'MUKD-599',
+        ),
+      );
+      final record = store.records().single;
+      expect(record.item.source, 'engine:filmsite');
+      expect(record.item.kind, 'film');
+    });
+
+    test('同一部 video 旧收藏与 film 新收藏不双卡，contains 认异名', () async {
+      final store = ShelfStore.instance;
+      // 旧版影视站收藏：kind=video、键按 seriesId 落。
+      await store.add(
+        _item('engine:filmsite:1', kind: 'video', seriesId: '1'),
+      );
+      expect(
+        store.containsShelfItem(
+          kind: 'film',
+          id: 'engine:filmsite:1',
+          seriesId: '1',
+        ),
+        isTrue,
+      );
+      // 新版以 film 再收藏同一部：清掉旧 video 记录，只留一份。
+      await store.add(_item('engine:filmsite:1', kind: 'film', seriesId: '1'));
+      expect(store.records(), hasLength(1));
+      expect(store.records().single.item.kind, 'film');
+      // toggle 移出同样认异名键。
+      expect(
+        await store.toggle(
+          _item('engine:filmsite:1', kind: 'video', seriesId: '1'),
+        ),
+        isFalse,
+      );
+      expect(store.records(), isEmpty);
+    });
+
     test('损坏的记录不会带崩书架', () async {
       final box = Hive.box<dynamic>(ShelfStore.boxName);
       await box.put('broken', 'not a record');

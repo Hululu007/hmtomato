@@ -347,6 +347,8 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     }
   }
 
+  // 本播放器只挂影视区详情页：历史 kind 记 film，历史自动入架
+  // 进影视区，不扫进短剧区。
   MediaItem get _series => MediaItem(
     id: widget.seriesId,
     seriesId: widget.seriesId,
@@ -355,7 +357,7 @@ class FilmInlinePlayerState extends State<FilmInlinePlayer>
     author: '',
     badge: '',
     ep: '',
-    kind: 'video',
+    kind: 'film',
   );
 
   bool get _hasPlayer => _session.hasPlayer;

@@ -34,24 +34,60 @@ bool isActressShelfItem(MediaItem item) {
   return false;
 }
 
+/// 网盘条目：来源是 `cloud:<网盘>`，或 id 是 `<网盘>:<文件id>`
+/// （网盘引擎 dramaId 的形状，老收藏 source 被旧版丢掉时靠 id 认）。
+/// 网盘视频归影视区，不进短剧区。
+bool _isCloudShelfItem(MediaItem item) {
+  if (item.source.trim().startsWith('cloud:')) return true;
+  final id = item.id.trim();
+  for (final provider in const [
+    'pan115',
+    'quark',
+    'baidu',
+    'aliyun',
+    'yun139',
+    'pikpak',
+  ]) {
+    if (id.startsWith('$provider:')) return true;
+  }
+  return false;
+}
+
 /// 书架分区判定（书架分 tab、点开走哪条详情链都用它）。
 ///
-/// 判据优先级：
-/// 1. 演员库收藏 / 视频 kind → 影视；
+/// 判据优先级（2026-12-12 修：kind 不能抢在来源身份前面——影视站 /
+/// 网盘收藏与观看历史当年都记 kind=video，kind 先行会把影视作品全
+/// 扫进短剧区，用户实报短剧 tab 混着小说与 AV 作品）：
+/// 1. 演员库收藏 / 网盘条目 / film kind → 影视；
 /// 2. 站内条目 → 以来源站登记的内容分型为准（老版本 kind 可能记错）；
-/// 3. 旧演员库条目（badge 记着「演员库」，id 是 code: / local:）→ 影视；
-/// 4. 其余按 kind，音频再靠来源站分型分一刀听书 / 音乐。
+///    视频站再按短剧站判据分短剧 / 影视，站已注销时按站 id 集判；
+/// 3. badge 明说「短剧 / 漫剧」→ 短剧；旧演员库条目 → 影视；
+/// 4. 其余按 kind（番茄原生短剧 / 漫剧是 video / manju），音频再靠
+///    来源站分型分一刀听书 / 音乐。
+///
+/// 分区是读时现算的：老收藏不用迁移，打开书架即按真实类型归位。
 ShelfSection shelfSectionOf(MediaItem item) {
   final kind = item.kind.trim();
   final id = item.id.trim();
   if (isActressShelfItem(item)) return ShelfSection.film;
+  if (_isCloudShelfItem(item)) return ShelfSection.film;
   if (kind == 'film') return ShelfSection.film;
-  if (kind == 'video' || kind == 'manju') return ShelfSection.drama;
   final siteId = _shelfEngineSiteId(item);
-  if (siteId != null) {
-    switch (SourceRegistry.instance.customById(siteId)?.contentType) {
+  if (siteId != null && siteId != 'cloud') {
+    final entry = SourceRegistry.instance.customById(siteId);
+    switch (entry?.contentType) {
       case ContentType.video:
-        return ShelfSection.film;
+        return isShortDramaSite(adultSiteIdForUnifiedId(siteId), entry!.name)
+            ? ShelfSection.drama
+            : ShelfSection.film;
+      case ContentType.mixed:
+        // 综合站什么都有：视频条目按短剧站判据分，书 / 漫画 / 音频
+        // 条目落回 kind 判，不整站扫进影视。
+        if (kind == 'video' || kind == 'manju') {
+          return isShortDramaSite(adultSiteIdForUnifiedId(siteId), entry!.name)
+              ? ShelfSection.drama
+              : ShelfSection.film;
+        }
       case ContentType.comic:
         return ShelfSection.comic;
       case ContentType.audio:
@@ -60,15 +96,22 @@ ShelfSection shelfSectionOf(MediaItem item) {
         return ShelfSection.music;
       case ContentType.novel:
         return ShelfSection.novel;
-      case ContentType.mixed:
       case null:
-        break;
+        // 来源站已注销 / 未登记：视频 kind 的站内条目默认影视，
+        // 短剧站 id 集里的才归短剧；书 / 漫画 / 音频 kind 落回 kind 判。
+        if (kind == 'video' || kind == 'manju') {
+          return isShortDramaSite(adultSiteIdForUnifiedId(siteId), '')
+              ? ShelfSection.drama
+              : ShelfSection.film;
+        }
     }
   }
-  if (item.badge.trim() == '演员库' &&
-      (id.startsWith('code:') || id.startsWith('local:'))) {
+  final badge = item.badge.trim();
+  if (badge == '短剧' || badge == '漫剧') return ShelfSection.drama;
+  if (badge == '演员库' && (id.startsWith('code:') || id.startsWith('local:'))) {
     return ShelfSection.film;
   }
+  if (kind == 'video' || kind == 'manju') return ShelfSection.drama;
   if (kind == 'manga') return ShelfSection.comic;
   if (kind == 'audio') {
     return _isMusicItem(item) ? ShelfSection.music : ShelfSection.audio;

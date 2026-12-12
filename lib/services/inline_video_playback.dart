@@ -1414,6 +1414,9 @@ class InlineVideoPlayback {
     return {
       'id': contentId,
       'kind': series.kind,
+      // 来源身份随历史走：历史自动入架靠它判真实分区。
+      'source': series.source,
+      'badge': series.badge,
       'title': series.title,
       'bookId': contentId,
       'seriesId': contentId,

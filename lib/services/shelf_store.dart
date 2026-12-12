@@ -97,8 +97,52 @@ class ShelfStore {
     return value is Map;
   }
 
-  bool containsItem(MediaItem item) =>
-      _openBox?.containsKey(keyOf(item)) ?? false;
+  /// 视频类 kind 的异名键：同一部作品当年可能以 video 入架、现在以
+  /// film 入架（影视站收藏 kind 修正前后），键不同会变成两张卡。
+  /// 入架 / 切换 / 查在架时把 video / film / manju 三把键看成同一部，
+  /// 只对带 seriesId 或 engine: / 网盘形状 id 的条目生效，普通书不碰。
+  static const _videoKinds = {'video', 'film', 'manju'};
+
+  static List<String> _alternateVideoKeys(MediaItem item) {
+    if (!_videoKinds.contains(item.kind)) return const [];
+    final idPart = item.seriesId ?? item.id;
+    return [
+      for (final kind in _videoKinds)
+        if (kind != item.kind) keyFor(kind, idPart),
+      // 详情页收藏 id 是 engine:<站>:<书目>、键却按 seriesId 落，
+      // 老记录也可能按整 id 落键，两把都认。
+      if (item.seriesId != null && item.seriesId != item.id)
+        for (final kind in _videoKinds) keyFor(kind, item.id),
+    ];
+  }
+
+  bool containsItem(MediaItem item) {
+    final box = _openBox;
+    if (box == null) return false;
+    if (box.containsKey(keyOf(item))) return true;
+    return _alternateVideoKeys(item).any(box.containsKey);
+  }
+
+  /// 详情页查「已追剧」：kind + 条目 id + seriesId 三种落键形状都认
+  /// （含 video / film 异名），与 [toggle] 的落键口径对齐。
+  bool containsShelfItem({
+    required String kind,
+    required String id,
+    String? seriesId,
+  }) {
+    final box = _openBox;
+    if (box == null) return false;
+    final kinds = _videoKinds.contains(kind) ? _videoKinds : {kind};
+    for (final k in kinds) {
+      if (box.containsKey(keyFor(k, id))) return true;
+      if (seriesId != null &&
+          seriesId.isNotEmpty &&
+          box.containsKey(keyFor(k, seriesId))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Newest first. Callers that need the official ordering (置顶 → 最近阅读)
   /// sort further; this is only the storage order.
@@ -129,8 +173,9 @@ class ShelfStore {
     final box = _openBox;
     if (box == null) return false;
     final key = keyOf(item);
-    if (box.containsKey(key)) {
-      await box.delete(key);
+    final alternates = _alternateVideoKeys(item).where(box.containsKey);
+    if (box.containsKey(key) || alternates.isNotEmpty) {
+      await box.deleteAll([key, ...alternates].where(box.containsKey));
       _revision.value++;
       return false;
     }
@@ -142,6 +187,9 @@ class ShelfStore {
   Future<void> add(MediaItem item) async {
     final box = _openBox;
     if (box == null) return;
+    // 同一部旧的异 kind 记录清掉，只留当前这一份，不出双卡。
+    final alternates = _alternateVideoKeys(item).where(box.containsKey);
+    if (alternates.isNotEmpty) await box.deleteAll(alternates);
     await box.put(keyOf(item), _recordOf(item, DateTime.now()));
     _revision.value++;
   }
@@ -188,6 +236,21 @@ class ShelfStore {
       final key = keyOf(item);
       final old = box.get(key);
       if (old is Map && old['auto'] != true) continue; // 手动收藏不碰
+      // 同一部已以异 kind 手动收藏（video↔film 修正前后）：自动条目
+      // 不再另起一份，避免影视 / 短剧两区各一张卡；异 kind 的自动
+      // 旧记录清掉，让新 kind 的这一份归位。
+      var manualAlternate = false;
+      for (final altKey in _alternateVideoKeys(item)) {
+        final alt = box.get(altKey);
+        if (alt is! Map) continue;
+        if (alt['auto'] == true) {
+          await box.delete(altKey);
+          changed++;
+        } else {
+          manualAlternate = true;
+        }
+      }
+      if (manualAlternate) continue;
       final tomb = hidden[key];
       if (old is! Map && tomb != null && timeMs <= tomb) continue;
       final at = timeMs > 0
@@ -196,7 +259,9 @@ class ShelfStore {
       if (old is Map &&
           ((old['addedAt'] as num?)?.toInt() ?? 0) >= at.millisecondsSinceEpoch &&
           (old['title']?.toString() ?? '') == item.title &&
-          (old['cover']?.toString() ?? '') == item.cover) {
+          (old['cover']?.toString() ?? '') == item.cover &&
+          (old['source']?.toString() ?? '') == item.source &&
+          (old['badge']?.toString() ?? '') == item.badge) {
         continue;
       }
       final record = _recordOf(item, at)..['auto'] = true;
@@ -347,6 +412,10 @@ class ShelfStore {
     'author': item.author,
     'badge': item.badge,
     'ep': item.ep,
+    // 来源身份必须落盘：旧版不存 source，读回时影视站 / 网盘条目
+    // 只剩 kind=video，分区判定只能把它们扫进短剧区（2026-12-12
+    // 用户实报）。存下来后分区与点开都认得出真实类型。
+    'source': item.source,
     'seriesId': item.seriesId,
     'episodeId': item.episodeId,
     'addedAt': addedAt.millisecondsSinceEpoch,
@@ -373,6 +442,9 @@ class ShelfStore {
       badge: raw['badge']?.toString() ?? '',
       ep: raw['ep']?.toString() ?? '',
       kind: raw['kind']?.toString() ?? 'book',
+      // 老记录没存 source：给空串而不是默认 'fanqie'，分区判定靠
+      // id 前缀兜底，不把站内条目误认成番茄原生。
+      source: raw['source']?.toString() ?? '',
       seriesId: raw['seriesId']?.toString(),
       episodeId: raw['episodeId']?.toString(),
     );

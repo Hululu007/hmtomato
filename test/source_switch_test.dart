@@ -48,11 +48,25 @@ void main() {
     expect(contentTypeForLegadoSource(sourceOf(2)), ContentType.comic);
     expect(contentTypeForLegadoSource(sourceOf(0)), ContentType.novel);
     expect(contentTypeForLegadoSource(sourceOf(3)), ContentType.novel);
-    expect(engineShelfKindFor(ContentType.video), 'video');
+    // 视频站按短剧站判据分 kind：影视站 film、短剧站 video
+    // （2026-12-12 书架串区修复，旧版一律 video 扫进短剧区）。
+    expect(engineShelfKindFor(ContentType.video), 'film');
+    expect(
+      engineShelfKindFor(ContentType.video, siteId: 'hongguo'),
+      'video',
+    );
+    expect(
+      engineShelfKindFor(
+        ContentType.video,
+        siteId: 'somesite',
+        siteName: '某短剧站',
+      ),
+      'video',
+    );
     expect(engineShelfKindFor(ContentType.comic), 'manga');
     expect(engineShelfKindFor(ContentType.audio), 'audio');
     expect(engineShelfKindFor(ContentType.novel), 'book');
-    expect(engineShelfKindFor(ContentType.mixed), 'book');
+    expect(engineShelfKindFor(ContentType.mixed), 'film');
   });
 
   test('类型区分：旧条目默认综合，类型过滤只留指定类型', () {

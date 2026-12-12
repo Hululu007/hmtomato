@@ -463,6 +463,12 @@ class SourceRegistry {
 
   /// 测试专用重置：清掉已加载状态与全部登记行，让单测能模拟
   /// 全新安装态重新 load。生产代码不调。
+  /// 测试专用：直接注入登记行（书架分区判据要认来源站分型，
+  /// 单测不走完整 load 链）。生产代码不调。
+  void debugSetCustomForTest(List<SourceEntry> entries) {
+    _custom = List.unmodifiable(entries);
+  }
+
   void debugResetForTest() {
     _loaded = false;
     _custom = const [];

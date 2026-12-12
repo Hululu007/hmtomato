@@ -628,8 +628,13 @@ Future<void> _openDramaSitePlayback(
   final entry = SourceRegistry.instance.customById(siteId);
   // 播放页收藏与详情页收藏同规则：按站点登记的内容类型定架子，
   // 未登记的站按当前内容定（视频 video、音频 audio）。
-  String shelfKind(String fallback) =>
-      entry == null ? fallback : engineShelfKindFor(entry.contentType);
+  String shelfKind(String fallback) => entry == null
+      ? fallback
+      : engineShelfKindFor(
+          entry.contentType,
+          siteId: siteId,
+          siteName: entry.name,
+        );
   DramaSiteDetail? cachedDetail;
   Future<DramaSiteDetail> loadSiteDetail() async {
     final ready = cachedDetail;
@@ -1080,7 +1085,9 @@ Future<void> _openDramaSitePlayback(
           builder: (_) => KernelPlayerPage(
             bookId: seriesId,
             sourceScopeId: siteId,
-            kind: 'video',
+            // 历史 kind 与收藏同口径：影视站 film、短剧站 video，
+            // 历史自动入架才不会把影视作品扫进短剧区。
+            kind: shelfKind('video'),
             title: title,
             cover: cover,
             eps: chapters,
@@ -1149,10 +1156,15 @@ RegisteredPlayType? registeredPlayTypeFor(ContentType? type) {
   }
 }
 
-String engineShelfKindFor(ContentType type) {
+/// 站内条目入书架 / 进历史的 kind：视频站按短剧站判据分——短剧站
+/// 'video'、影视站 'film'（与卡片 kind [videoCardKindForSite] 同口径）。
+/// 旧版视频站一律记 'video'，影视作品全被扫进书架短剧区
+/// （2026-12-12 用户实报）。
+String engineShelfKindFor(ContentType type, {String siteId = '', String siteName = ''}) {
   switch (type) {
     case ContentType.video:
-      return 'video';
+    case ContentType.mixed:
+      return videoCardKindForSite(adultSiteIdForUnifiedId(siteId), siteName);
     case ContentType.comic:
       return 'manga';
     case ContentType.audio:
@@ -1409,12 +1421,26 @@ Future<void> _openDramaSiteItem(
     cover: item.cover,
     episodeLabel: item.remark,
   );
+  // 详情 kind 与收藏 kind 同一份：影视站 film、短剧站 video，
+  // 播放历史与收藏入架都按真实类型分区。
+  final detailShelfKind = entry == null
+      ? switch (coreReadingKinds[siteId]) {
+          'comic' => 'manga',
+          'audio' => 'audio',
+          'novel' => 'book',
+          _ => 'video',
+        }
+      : engineShelfKindFor(
+          entry.contentType,
+          siteId: siteId,
+          siteName: entry.name,
+        );
   await Navigator.push(
     context,
     MaterialPageRoute<void>(
       builder: (_) => SeriesDetailPage(
         seriesId: item.id,
-        kind: 'video',
+        kind: detailShelfKind,
         title: item.title,
         cover: item.cover,
         // 阅读区（小说 / 漫画 / 听书）不挂影视区那套视频内联播放器：
@@ -1427,14 +1453,7 @@ Future<void> _openDramaSiteItem(
         // 绑，其它站的收藏条目点开认不出来源站，会掉进书籍详情页报
         // 「简介加载失败 / 该书不存在或已停止合作」（2026-12-06 实报）。
         shelfSiteId: siteId,
-        shelfKind: entry == null
-            ? switch (coreReadingKinds[siteId]) {
-                'comic' => 'manga',
-                'audio' => 'audio',
-                'novel' => 'book',
-                _ => 'video',
-              }
-            : engineShelfKindFor(entry.contentType),
+        shelfKind: detailShelfKind,
         initialDetail: initialDetail,
         directoryLoader: (id) async {
           final loaded = await loadSiteDetail();

@@ -59,6 +59,26 @@ void main() {
     expect(rec.auto, isFalse);
   });
 
+  test('历史 source/badge 随自动入架落盘，异 kind 旧自动记录归位清掉', () async {
+    final store = ShelfStore.instance;
+    // 旧自动记录：影视作品当年记 kind=video、无 source，躺在短剧区。
+    await store.upsertAutoHistory([(item('MUKD-599', 'video'), 1000)]);
+    expect(store.records().single.item.kind, 'video');
+    // 新历史带真实 kind + source：同一部只留 film 一份。
+    final fromHistory = HistoryShelfSync.itemFromHistory({
+      'id': 'MUKD-599',
+      'kind': 'film',
+      'title': '某片',
+      'source': 'engine:filmsite',
+      'time': 1000,
+    })!;
+    await store.upsertAutoHistory([(fromHistory, 1000)]);
+    final records = store.records();
+    expect(records, hasLength(1));
+    expect(records.single.item.kind, 'film');
+    expect(records.single.item.source, 'engine:filmsite');
+  });
+
   test('删除自动条目墓碑防复活，再看更新时间重新入架', () async {
     final store = ShelfStore.instance;
     await store.upsertAutoHistory([(item('1', 'manga'), 1000)]);
