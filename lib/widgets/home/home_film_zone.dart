@@ -165,9 +165,15 @@ class _HomeFilmZoneState extends State<HomeFilmZone> {
       final page = await client
           .catalog(categoryId, 1)
           .timeout(ApiClient.dramaCatalogTimeout + _clientTimeoutMargin);
+      // 首页推荐必须视频（2026-12-12 用户令）：目录卡（女优/
+      // 分类/标签 folder）不进影视区推荐，先滤再取数，
+      // 不够就少推，不拿文件夹凑。
       return _FilmSiteItems(
         siteId: site.id,
-        items: page.items.take(_filmItemsPerSite).toList(),
+        items: page.items
+            .where((item) => !item.isFolder)
+            .take(_filmItemsPerSite)
+            .toList(),
       );
     } catch (_) {
       return null;

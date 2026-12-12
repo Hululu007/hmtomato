@@ -162,6 +162,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('首页推荐必须视频：目录卡不进影视区推荐', (tester) async {
+      await setPhoneSurface(tester);
+      final sites = <({String id, String name, String kind})>[
+        (id: 'video1', name: '测试视频站', kind: 'video'),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                HomeFilmZone(
+                  gridWidth: 328,
+                  sites: sites,
+                  clientForSite: (id) => _FakeFilmClient(
+                    title: '',
+                    items: const [
+                      DramaSiteItem(
+                        id: 'f1',
+                        title: '女优目录卡',
+                        cover: '',
+                        kind: 'folder',
+                        folderId: 'f1',
+                      ),
+                      DramaSiteItem(id: 'v1', title: '真视频作品', cover: ''),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('真视频作品'), findsOneWidget);
+      expect(find.text('女优目录卡'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('池子超过 3 站时「换一批」换下 3 个站', (tester) async {
       await setPhoneSurface(tester);
       final sites = <({String id, String name, String kind})>[
@@ -290,9 +328,13 @@ class _FakeFilmClient extends DramaSiteContentClient {
     required this.title,
     this.throwCatalog = false,
     this.emptyCatalog = false,
+    this.items,
   });
 
   final String title;
+
+  /// 指定 catalog 条目（目录卡过滤测试用）；为空时按 [title] 出一条。
+  final List<DramaSiteItem>? items;
 
   /// catalog 抛错：模拟超时/报错的站（记失败）。
   final bool throwCatalog;
@@ -312,7 +354,7 @@ class _FakeFilmClient extends DramaSiteContentClient {
       return const DramaSiteCatalogPage(items: [], hasMore: false);
     }
     return DramaSiteCatalogPage(
-      items: [DramaSiteItem(id: 'v1', title: title, cover: '')],
+      items: items ?? [DramaSiteItem(id: 'v1', title: title, cover: '')],
       hasMore: false,
     );
   }

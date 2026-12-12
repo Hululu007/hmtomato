@@ -280,10 +280,17 @@ Future<List<MediaItem>> loadShuffleFilmItems({
         tried++;
         final page = await client.catalog(category.id, 1);
         if (page.items.isEmpty) continue;
+        // 首页推荐必须视频（2026-12-12 用户令）：目录卡（女优/
+        // 分类/标签 folder）不进推荐，先滤再取数，不占名额；
+        // 不够就少推，不拿文件夹凑。
         return [
-          for (final item in page.items.take(8))
-            if (item.id.isNotEmpty && item.title.isNotEmpty)
-              _shuffleItem(item, entry),
+          for (final item in page.items
+              .where((item) =>
+                  !item.isFolder &&
+                  item.id.isNotEmpty &&
+                  item.title.isNotEmpty)
+              .take(8))
+            _shuffleItem(item, entry),
         ];
       }
       return const [];
