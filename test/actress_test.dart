@@ -4,6 +4,8 @@ import 'package:fqapp/actress/actress_database.dart';
 import 'package:fqapp/actress/actress_list_page.dart';
 import 'package:fqapp/actress/actress_models.dart';
 import 'package:fqapp/actress/actress_play.dart';
+import 'package:fqapp/actress/actress_film_library.dart';
+import 'package:fqapp/actress/actress_film_ranking_page.dart';
 import 'package:fqapp/actress/actress_widgets.dart';
 import 'package:fqapp/actress/actress_crosssite_probe.dart';
 import 'package:fqapp/actress/actress_adapter_http.dart';
@@ -943,6 +945,100 @@ void main() {
 
     // 用例「详情页点卡库里无地址报库里暂无播放地址」已删除（2026-11-30 整搬批测试处置）：整搬后点卡落作品详情页（ActressWorkDetailPage），无地址的全灭中文原因在作品详情页出（其自有全灭用例覆盖），页内直报形态随旧页退役。
 
+
+    test('影片榜组装：库内榜单优先、人气补齐去重限每人3部', () {
+      ActressPerson person(String name, {int works = 0, int? rank}) =>
+          ActressPerson(
+            displayName: name,
+            worksCount: works,
+            missavRank: rank,
+          );
+      ActressWork work(String code, {String date = ''}) => ActressWork(
+        personId: 1,
+        codeKey: code,
+        titleKey: code,
+        codeDisplay: code,
+        title: '片 $code',
+        date: date,
+      );
+      final entries = buildFilmRanking(
+        ranked: const [
+          FilmLibraryEntry(
+            vodId: 'aaa-001',
+            title: '库内榜首',
+            code: 'AAA-001',
+          ),
+        ],
+        candidates: [
+          // 人气低但作品多：排在人气高者之后。
+          (
+            person: person('低人气', works: 500),
+            works: [work('BBB-001'), work('BBB-002')],
+          ),
+          (
+            person: person('高人气', works: 10, rank: 1),
+            works: [
+              work('AAA-001'), // 与库内榜单同番号，去重。
+              work('CCC-001', date: '2026-01-01'),
+              work('CCC-002', date: '2026-06-01'),
+              work('CCC-003'),
+              work('CCC-004'),
+            ],
+          ),
+          // 占位名不进榜。
+          (person: person('素人', works: 9999), works: [work('DDD-001')]),
+        ],
+      );
+      expect(
+        entries.map((e) => e.code).toList(),
+        // 库内榜首在前；高人气每人限 3 部且新日期在前；低人气接后。
+        ['AAA-001', 'CCC-002', 'CCC-001', 'CCC-003', 'BBB-001', 'BBB-002'],
+      );
+      expect(entries.first.fromLibraryRanking, isTrue);
+      expect(entries.first.heatLabel, '库内榜单');
+      expect(entries[1].heatLabel, startsWith('热度 '));
+      expect(entries[1].actressLabel, '高人气');
+    });
+
+    testWidgets('影片榜页：标题影片榜、库内榜单在前人气补齐在后', (tester) async {
+      final hot = await seedPerson('高人气女', works: 0, rank: 1);
+      await db.upsertWorks(hot.localId, [
+        const RosterFilm(code: 'HOT-001', title: '人气片一'),
+        const RosterFilm(code: 'HOT-002', title: '人气片二'),
+      ], site: ActressRosterSourceId.chaoliu.name);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FilmRankingPage(
+            repository: repository,
+            store: store,
+            database: db,
+            rankedLoader: () async => const [
+              FilmLibraryEntry(
+                vodId: 'top-001',
+                title: '库内榜首片',
+                code: 'TOP-001',
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('影片榜'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('film-rank-1')),
+          matching: find.text('库内榜首片'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('film-rank-2')),
+          matching: find.textContaining('HOT-'),
+        ),
+        findsOneWidget,
+      );
+    });
 
   });
 }

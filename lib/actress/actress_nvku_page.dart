@@ -21,6 +21,7 @@ import 'actress_magnet_import.dart';
 import 'actress_mjv_mapping.dart';
 import 'actress_models.dart';
 import 'actress_nvku_cache.dart';
+import 'actress_film_ranking_page.dart';
 import 'javdb_actress_merge.dart';
 import 'actress_json_fallback.dart' show normalizeActressJsonName;
 import 'missav_categories.dart';
@@ -1628,19 +1629,21 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
   }
 
   /// 快捷入口行（2026-11-26 照 AvPlay 首页入口排的摆法）：
-  /// 圆角方块（魔蚁卡片装饰）里图标在上、文字在下，一排三件：
-  /// 全部 / 女优 / 本地数据库（收藏随游戏摘除，2026-12-10；
-  /// 排行榜 2026-12-12 用户令删除——胶卷轮播已替代排行榜
-  /// 作用，排行榜页与入口一并摘除）。「全部」回首页最新
-  /// 上架，三件都是本页内切页签：本地数据库 2026-12-04 起
-  /// 也改本页内切换（原是推独立页）。
+  /// 圆角方块（魔蚁卡片装饰）里图标在上、文字在下，一排四件：
+  /// 全部 / 女优 / 影片榜 / 本地数据库（收藏随游戏摘除，
+  /// 2026-12-10）。AvPlay 那排第四个是「磁力」，我们没有磁力
+  /// 功能，不编——换成影片榜；「全部」回首页最新上架。除影片
+  /// 榜是推页外其余三件都是本页内切页签：
+  /// 本地数据库 2026-12-04 起也改本页内切换（原是推独立页）。
+  /// 影片榜 2026-12-12 定版：原「排行榜」（排女优）一度删
+  /// 除、用户改口恢复并改影片榜——按影片火热度排前 100 部。
   /// 2026-11-29 再缩小一档（用户令「框框还要缩小」）：内边
   /// 距 10→6、图标 23→20、图标与文字间隔 5→3、字号 12→11，
   /// 整框高约 65dp → 约 52dp。2026-12-12 再往上缩一点
   /// （用户令）：内边距 6→4、图标 20→18、间隔 3→2、女优框
-  /// 头像轮播 22→20，整框高约 52dp → 约 44dp。女优框的
-  /// 图标位是人气前十头像轮播（见 _ActressAvatarCarousel），
-  /// 没数据时回落原人像图标。
+  /// 头像轮播 22→20，整框高约 52dp → 约 44dp，四件同此紧凑
+  /// 尺寸。女优框的图标位是人气前十头像轮播
+  /// （见 _ActressAvatarCarousel），没数据时回落原人像图标。
   Widget _entranceRow() {
     Widget item({
       required String keyName,
@@ -1699,6 +1702,13 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
                 : _ActressAvatarCarousel(entries: _rankAvatars),
             label: '女优',
             onTap: () => _selectTab(1),
+          ),
+          const SizedBox(width: 8),
+          item(
+            keyName: 'nvku-entrance-film-ranking',
+            iconSlot: iconOf(Icons.emoji_events_outlined),
+            label: '影片榜',
+            onTap: _openFilmRanking,
           ),
           const SizedBox(width: 8),
           item(
@@ -1763,8 +1773,23 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
     }
   }
 
-  /// 本地数据库页签（2026-12-04 用户令改本页内切换）：入口
-  /// 不再跳页——把本机库页（ActressLocalDbPage）
+  /// 影片榜页（影片火热度前 100 部）：入口行奖杯件推页
+  /// （2026-12-12 用户令，原排行榜改影片榜）。
+  void _openFilmRanking() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FilmRankingPage(
+          repository: widget.repository,
+          store: widget.store,
+          database: widget.database ?? SqfliteActressDatabase.instance,
+        ),
+      ),
+    );
+  }
+
+  /// 本地数据库页签（2026-12-04 用户令改本页内切换）：影片榜
+  /// 旁边那颗入口不再跳页——把本机库页（ActressLocalDbPage）
   /// 以内嵌形态当第四个页签摆进 IndexedStack，点入口只切
   /// 下方列表成本地数据库的视频列表（已挂载库的分类条＋封
   /// 面卡网格，点卡进挂载库详情页），点其他功能件切回去。

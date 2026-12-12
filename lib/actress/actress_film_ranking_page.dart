@@ -1,0 +1,396 @@
+import 'package:flutter/material.dart';
+
+import 'actress_av_style.dart';
+import 'actress_database.dart';
+import 'actress_film_library.dart';
+import 'actress_library_db.dart';
+import 'actress_models.dart';
+import 'actress_work_detail_page.dart';
+import 'actress_adapter_repository.dart';
+import 'actress_adapter_store.dart';
+
+/// 影片榜一条：名次由列表顺序定，本类只带卡片要显的字段。
+class FilmRankEntry {
+  const FilmRankEntry({
+    required this.vodId,
+    required this.code,
+    required this.title,
+    this.coverUrl = '',
+    this.actressLabel = '',
+    required this.heatLabel,
+    required this.fromLibraryRanking,
+  });
+
+  /// 库内 vod_id（库内榜单条目有值，点开走本地详情入口）；
+  /// 人气补齐条目为空，点开走番号入口。
+  final String vodId;
+
+  /// 番号显示形（大写带横杠优先）。
+  final String code;
+  final String title;
+  final String coverUrl;
+  final String actressLabel;
+
+  /// 热度标注：库内榜单条目显「库内榜单」，人气补齐条目显
+  /// 「热度 N」（女优人气分，见 [buildFilmRanking]）。
+  final String heatLabel;
+
+  /// 是否来自库内 video_ranking 榜单表。
+  final bool fromLibraryRanking;
+}
+
+/// 组装影片榜前 [limit] 部（纯函数，供测试与页面共用）。
+///
+/// 排序依据（2026-12-12 用户令「按照影片火热度或者评分来排
+/// 前100部」；核库结论：导入库 videos 表没有影片评分/播放量/
+/// 收藏数字段，不编造）：
+/// 1. 库内榜单优先：导入库自带 video_ranking 表（vod_id +
+///    rank_no，库方给的热度序，约 50 条）按表内顺序在前；
+///    瘦身库没有这张表，这段为空。
+/// 2. 不足 [limit] 按女优人气补齐：候选女优按人气分
+///    （[actressRankScore]：MissAV/whos 名次换算名气分 +
+///    潮流推荐 + 作品分；视频库模式没有名次/评分，人气分
+///    只剩作品分）从高到低，每位女优最多占 [perActressCap]
+///    部（防一位女优刷满整榜），同女优作品按日期新→旧；
+///    与库内榜单同番号去重（库内那份留）。
+List<FilmRankEntry> buildFilmRanking({
+  required List<FilmLibraryEntry> ranked,
+  required List<({ActressPerson person, List<ActressWork> works})> candidates,
+  int limit = 100,
+  int perActressCap = 3,
+}) {
+  final entries = <FilmRankEntry>[];
+  final seenCodes = <String>{};
+  String codeKeyOf(String code) =>
+      code.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]'), '');
+
+  for (final film in ranked) {
+    if (entries.length >= limit) break;
+    final code = film.code.isNotEmpty ? film.code : film.vodId;
+    final key = codeKeyOf(code);
+    if (key.isNotEmpty && !seenCodes.add(key)) continue;
+    entries.add(
+      FilmRankEntry(
+        vodId: film.vodId,
+        code: code.toUpperCase(),
+        title: film.displayTitle,
+        coverUrl: film.coverUrl,
+        actressLabel: film.actress,
+        heatLabel: '库内榜单',
+        fromLibraryRanking: true,
+      ),
+    );
+  }
+
+  final sorted = [...candidates]
+    ..sort((a, b) => compareActressRank(a.person, b.person));
+  for (final candidate in sorted) {
+    if (entries.length >= limit) break;
+    final person = candidate.person;
+    if (actressPseudoNames.contains(person.displayName.trim())) continue;
+    final works = [...candidate.works]
+      ..sort((a, b) {
+        final byDate = b.date.compareTo(a.date);
+        if (byDate != 0) return byDate;
+        return a.codeKey.compareTo(b.codeKey);
+      });
+    var taken = 0;
+    for (final work in works) {
+      if (entries.length >= limit || taken >= perActressCap) break;
+      final code = work.codeDisplay.isNotEmpty
+          ? work.codeDisplay
+          : work.codeKey;
+      final key = codeKeyOf(code);
+      if (key.isEmpty || !seenCodes.add(key)) continue;
+      taken++;
+      entries.add(
+        FilmRankEntry(
+          vodId: '',
+          code: code.toUpperCase(),
+          title: work.displayTitle,
+          coverUrl: work.coverUrl,
+          actressLabel: person.displayName,
+          heatLabel: '热度 ${actressRankScore(person)}',
+          fromLibraryRanking: false,
+        ),
+      );
+    }
+  }
+  return entries;
+}
+
+/// 影片榜（2026-12-12 用户令：原「排行榜」改影片榜，按影片
+/// 火热度排前 100 部，不再排女优）。取数与排序依据见
+/// [buildFilmRanking]；点卡进标准作品详情页（库内榜单条目
+/// 走本地入口、人气补齐条目走番号入口）。
+class FilmRankingPage extends StatefulWidget {
+  const FilmRankingPage({
+    super.key,
+    required this.repository,
+    required this.store,
+    required this.database,
+    this.rankedLoader,
+  });
+
+  final AppRepository repository;
+  final LocalStore store;
+  final ActressDatabase database;
+
+  /// 测试注入：库内榜单取数；不传时现建 FilmLibraryService
+  /// 读导入库 video_ranking 表。
+  final Future<List<FilmLibraryEntry>> Function()? rankedLoader;
+
+  @override
+  State<FilmRankingPage> createState() => _FilmRankingPageState();
+}
+
+class _FilmRankingPageState extends State<FilmRankingPage> {
+  var _entries = <FilmRankEntry>[];
+  var _loading = true;
+  var _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<List<FilmLibraryEntry>> _loadRanked() async {
+    final loader = widget.rankedLoader;
+    if (loader != null) return loader();
+    final service = FilmLibraryService(database: widget.database);
+    return service.listLibraryFilms(rankedOnly: true, offset: 0, limit: 100);
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    setState(() => _loading = true);
+    var ranked = const <FilmLibraryEntry>[];
+    try {
+      ranked = await _loadRanked();
+    } catch (_) {
+      // 库内榜单取不到（没导入/瘦身库无表）不整榜空白：
+      // 下面人气补齐照常组榜。
+      ranked = const [];
+    }
+    var candidates =
+        const <({ActressPerson person, List<ActressWork> works})>[];
+    if (ranked.length < 100) {
+      try {
+        final persons = await widget.database.allPersonsForRanking(
+          sex: ActressSexFilter.all,
+        );
+        final top = persons
+            .where(
+              (person) =>
+                  !actressPseudoNames.contains(person.displayName.trim()),
+            )
+            .toList()
+          ..sort(compareActressRank);
+        final picked = top.take(60).toList();
+        candidates = [
+          for (final person in picked)
+            (
+              person: person,
+              works: await widget.database.worksForPerson(
+                person.localId,
+                offset: 0,
+                limit: 8,
+              ),
+            ),
+        ];
+      } catch (_) {
+        candidates = const [];
+      }
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _entries = buildFilmRanking(ranked: ranked, candidates: candidates);
+      _loading = false;
+    });
+  }
+
+  void _openEntry(FilmRankEntry entry) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'detail'),
+        builder: (_) => entry.fromLibraryRanking && entry.vodId.isNotEmpty
+            ? ActressWorkDetailPage.local(
+                vodId: entry.vodId,
+                fallback: ActressLibraryDbFallback.shared,
+                repository: widget.repository,
+              )
+            : ActressWorkDetailPage.byCode(
+                code: entry.code,
+                title: entry.title,
+                poster: entry.coverUrl,
+                fallback: ActressLibraryDbFallback.shared,
+                repository: widget.repository,
+              ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.emoji_events_outlined),
+            SizedBox(width: 8),
+            Text('影片榜'),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: [
+                Text(
+                  '火热度前 100 部',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurface,
+                  ),
+                ),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    '库内榜单优先 · 不足按女优人气补齐',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(child: _buildBody(colors)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(ColorScheme colors) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_entries.isEmpty) {
+      return Center(
+        child: Text(
+          '暂无影片榜数据（先导入数据库）',
+          style: TextStyle(color: colors.onSurfaceVariant),
+        ),
+      );
+    }
+    return ListView.builder(
+      key: const ValueKey('film-ranking-list'),
+      itemCount: _entries.length,
+      itemBuilder: (context, index) {
+        final entry = _entries[index];
+        final rank = index + 1;
+        return ListTile(
+          key: ValueKey('film-rank-$rank'),
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _RankBadge(rank: rank),
+              const SizedBox(width: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 72,
+                  height: 48,
+                  child: entry.coverUrl.isEmpty
+                      ? ColoredBox(color: AvStyle.fieldFill)
+                      : Image.network(
+                          entry.coverUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              ColoredBox(color: AvStyle.fieldFill),
+                        ),
+                ),
+              ),
+            ],
+          ),
+          title: Text(
+            entry.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            [
+              if (entry.code.isNotEmpty) entry.code,
+              if (entry.actressLabel.isNotEmpty) entry.actressLabel,
+              entry.heatLabel,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => _openEntry(entry),
+        );
+      },
+    );
+  }
+}
+
+/// 名次徽标：前三名金/银/铜底色区分，其余只显示名次数字。
+class _RankBadge extends StatelessWidget {
+  const _RankBadge({required this.rank});
+
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final Color? background;
+    final Color? foreground;
+    switch (rank) {
+      case 1:
+        background = const Color(0xFFD4A017);
+        foreground = Colors.white;
+      case 2:
+        background = const Color(0xFF9AA0A6);
+        foreground = Colors.white;
+      case 3:
+        background = const Color(0xFFB07A4F);
+        foreground = Colors.white;
+      default:
+        background = null;
+        foreground = null;
+    }
+    return SizedBox(
+      width: 28,
+      child: Center(
+        child: background == null
+            ? Text(
+                '$rank',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: colors.onSurfaceVariant,
+                ),
+              )
+            : CircleAvatar(
+                radius: 13,
+                backgroundColor: background,
+                child: Text(
+                  '$rank',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
