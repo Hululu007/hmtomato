@@ -61,7 +61,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('多媒体页刮削衔接', () {
-    testWidgets('刮后成果进轮播：番号条目上轮播、无搜索与文件夹入口', (tester) async {
+    testWidgets('刮后成果进轮播与分类段：无搜索与文件夹入口', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
           _video('cloud:pan115', 'f1', 'ABC-123 某作品.mkv'),
@@ -93,7 +93,8 @@ void main() {
       expect(find.text('ABC-123 某作品.mkv'), findsWidgets);
       expect(find.byKey(const ValueKey('pan-multimedia-search')), findsNothing);
       expect(find.byKey(const ValueKey('pan-multimedia-view-folder')), findsNothing);
-      expect(find.text('最近加入'), findsNothing);
+      expect(find.text('最近加入'), findsOneWidget);
+      expect(find.text('有码'), findsWidgets); // 轮播角标＋分类段头
     });
   });
 

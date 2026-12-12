@@ -3064,9 +3064,9 @@ class _ActressWorkDetailPageState extends State<ActressWorkDetailPage> {
   Widget _infoCard() {
     final rows = <(String, String, bool)>[
       if (_code.isNotEmpty) ('番号', _code, true),
-      if (_date.isNotEmpty) ('发行日期', _date, false),
+      if (_date.isNotEmpty) ('上市时间', _date, false),
       if (_duration.isNotEmpty) ('长度', _duration, false),
-      if (_maker.isNotEmpty) ('制作商', _maker, false),
+      if (_maker.isNotEmpty) ('片商', _maker, false),
       if (_series.isNotEmpty) ('系列', _series, false),
       if (_director.isNotEmpty) ('导演', _director, false),
       if (_typeName.isNotEmpty) ('类型', _typeName, false),

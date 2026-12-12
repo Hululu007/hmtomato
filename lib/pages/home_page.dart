@@ -47,7 +47,11 @@ import '../widgets/home/home_cell_renderers.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import '../widgets/home/home_feed_states.dart';
+import '../cloud_drive/cloud_drive_client.dart'
+    show CloudDriveContentClient;
+import '../cloud_drive/cloud_drive_engine.dart' show CloudDriveEngine;
 import '../widgets/home/home_hero.dart';
+import '../widgets/home/home_scrape_progress_button.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_reading_row.dart';
 import '../widgets/home/home_shelf.dart';
@@ -1296,6 +1300,11 @@ class _HomePageState extends ConsumerState<HomePage> {
         key: _heroKey,
         onSearch: _openSearch,
         onRefresh: _refresh,
+        // 网盘档顶栏刷新钮换刮削旋转进度（12.89 用户令）；
+        // 其余分类保留刷新钮，下拉刷新仍在。
+        scrapeProgressButton: label == panHomeCategoryLabel
+            ? const HomeScrapeProgressButton()
+            : null,
         onCategory: _openCategory,
         brandSubtitle: label == '短剧'
             ? dramaSiteById(_dramaSiteId).name
@@ -2416,21 +2425,41 @@ class _HomePageState extends ConsumerState<HomePage> {
     //（番茄详情拿这个 id 查不到书）；番茄与书旗卡保持原路由。
     if (item.source.startsWith('engine:')) {
       final siteId = item.source.substring('engine:'.length);
-      unawaited(
-        openDramaSiteItem(
-          context,
-          siteId,
-          DramaSiteItem(
-            id: item.seriesId ?? item.id,
-            title: item.title,
-            cover: item.cover,
-            remark: item.ep,
-          ),
-        ),
-      );
+      unawaited(_openEngineItem(siteId, item));
       return;
     }
     openBookDetail(context, item);
+  }
+
+  /// 引擎条目打开：网盘刮削条目（siteId=cloud:<盘>、ep 带
+  /// 原文件名）先种条目再直达详情播放，不进网盘界面、不下
+  /// 钻文件夹（12.89 首页推荐混入刮削视频）；其余站原路。
+  Future<void> _openEngineItem(String siteId, MediaItem item) async {
+    if (siteId.startsWith('cloud:') && item.ep.isNotEmpty) {
+      try {
+        final client = await SourceRegistry.instance.clientFor(siteId);
+        if (client is CloudDriveContentClient) {
+          await client.seedFileEntry(
+            fileId: CloudDriveEngine.fileIdOf(item.seriesId ?? item.id),
+            fileName: item.ep,
+            isFolder: false,
+          );
+        }
+      } catch (_) {
+        // 种不成也照常开详情，详情侧如实报错不假装。
+      }
+      if (!mounted) return;
+    }
+    await openDramaSiteItem(
+      context,
+      siteId,
+      DramaSiteItem(
+        id: item.seriesId ?? item.id,
+        title: item.title,
+        cover: item.cover,
+        remark: item.ep,
+      ),
+    );
   }
 
   Future<void> _resumeItem(MediaItem item) async {

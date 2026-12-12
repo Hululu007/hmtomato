@@ -3,6 +3,11 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../cloud_drive/pan_media_wall.dart' show buildPanMediaWall;
+import '../cloud_drive/pan_scrape_auto_queue.dart'
+    show PanScrapeAutoQueue;
+import '../cloud_drive/pan_scrape_settings.dart'
+    show PanScrapeSettingsStore;
 import '../models/media_item.dart';
 import '../services/drama_site_content.dart';
 import '../services/midnight_gate.dart';
@@ -242,7 +247,11 @@ Future<List<MediaItem>> loadShuffleFilmItems({
               entry.contentType == ContentType.mixed))
         entry,
   ];
-  if (candidates.isEmpty) return const [];
+  // 网盘刮削视频混入推荐（12.89 用户令）：与站点推荐同轨
+  // 混排打散、不单独开区；只推刮到的视频（文件夹/未识别/
+  // 广告组不进），点开种条目直达详情播放不进网盘。刮削库
+  // 空/没登录时为空批，推荐保持原样。
+  final scrapedFuture = loadScrapedRecommendItems(rng: rng);
 
   bool isAdult(SourceEntry entry) =>
       entry.extra['isAdult'] == true || MidnightGate.isAdultName(entry.name);
@@ -297,6 +306,11 @@ Future<List<MediaItem>> loadShuffleFilmItems({
     // 用已到批次继续混排。
   }
   final items = [for (final batch in batches) ...batch];
+  try {
+    items.addAll(await scrapedFuture.timeout(const Duration(seconds: 3)));
+  } catch (_) {
+    // 刮削库读不到不拖累站点推荐。
+  }
   if (items.isEmpty) return const [];
   items.shuffle(rng);
   // 同一部片可能被几个站都收录：按标题去重，只留先到的那条。
@@ -323,3 +337,60 @@ MediaItem _shuffleItem(DramaSiteItem item, SourceEntry entry) => MediaItem(
   // 打 engine 前缀：主页据此走站内详情链路，全程不跳外部站点。
   source: 'engine:${entry.id}',
 );
+
+
+/// 首页推荐混入的网盘刮削视频（12.89）：读刮削缓存组墙，
+/// 只取刮到成果的视频条目（非文件夹、带原文件名可直达），
+/// 成人分类在 18 开关关时不进。source 打 engine:cloud:<盘>，
+/// ep 带原文件名供主页种条目直达详情。
+Future<List<MediaItem>> loadScrapedRecommendItems({
+  Random? rng,
+  int limit = 6,
+}) async {
+  try {
+    final settings = await PanScrapeSettingsStore().load();
+    final records =
+        await PanScrapeAutoQueue.sharedCacheFor(settings).allRecords();
+    if (records.isEmpty) return const [];
+    final scope = <String>{
+      for (final key in records.keys)
+        if (key.contains('|')) key.split('|').first,
+    };
+    if (scope.isEmpty) return const [];
+    final wall = buildPanMediaWall(records: records, providerScope: scope);
+    const adultCategories = {
+      'coded', 'uncensored', 'fc2', 'domestic_adult',
+      'western', 'amateur', 'actress',
+    };
+    final seen = <String>{};
+    final entries = [
+      for (final entry in [
+        ...wall.recent,
+        for (final group in wall.groups) ...group.entries,
+      ])
+        if (entry.scraped &&
+            !entry.isFolder &&
+            entry.fileName.isNotEmpty &&
+            (MidnightGate.activated.value ||
+                !adultCategories.contains(entry.categoryId)) &&
+            seen.add(entry.identityKey))
+          entry,
+    ]..shuffle(rng ?? Random());
+    return [
+      for (final entry in entries.take(limit))
+        MediaItem(
+          id: entry.itemId,
+          title: entry.title,
+          cover: entry.cover,
+          author: '',
+          badge: '',
+          ep: entry.fileName,
+          kind: 'video',
+          seriesId: entry.itemId,
+          source: 'engine:cloud:${entry.providerId}',
+        ),
+    ];
+  } catch (_) {
+    return const [];
+  }
+}

@@ -282,6 +282,10 @@ Future<List<DramaSiteItem>> loadSiteRelatedItems(
     for (final item in items) {
       if (item.id == selfId) continue;
       if (item.title.isEmpty) continue;
+      // 推荐只推视频不推文件夹（12.89 用户令）：网盘 catalog
+      // 首页全是文件夹卡（全部/最近接收/云下载…），不滤就整区
+      // 都是文件夹；推荐不够就少推，不拿文件夹凑数。
+      if (item.kind == 'folder') continue;
       if (!seen.add(item.id)) continue;
       out.add(item);
       if (out.length >= maxItems) break;

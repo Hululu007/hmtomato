@@ -22,7 +22,7 @@
 /// - 视图缓存与静默刷新、聚合去重都照魔蚁口径；未登录时
 ///   是空态，提示去设置页登录。
 ///
-/// 首页「网盘」档的内容区用它（12.88 起首页只留轮播）；
+/// 首页「网盘」档的内容区用它（轮播＋爆米花式分类段）；
 /// 刮削设置与网盘登入统一在设置页，首页不再挂入口。
 library;
 
@@ -50,6 +50,7 @@ import 'pan_scrape_archiver.dart';
 import 'pan_scrape_auto_queue.dart';
 import 'pan_scrape_move_executor.dart';
 import 'pan_media_wall.dart';
+import 'pan_strm_virtual_library.dart';
 import 'pan_scrape_adapters_impl.dart';
 import 'pan_scrape_archive.dart';
 import 'pan_scrape_cache.dart';
@@ -786,9 +787,30 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
         _wallData = wall;
         _wallLoading = false;
       });
+      // .strm 虚拟分类同步落 app 本地库（12.89）：不移动
+      // 网盘文件、不改导入库原文件；全量重建清死条目。
+      unawaited(PanStrmVirtualLibrary.instance.syncFromWall(wall));
     } catch (_) {
       if (mounted) setState(() => _wallLoading = false);
     }
+  }
+
+  /// 点继续观看卡：重建条目走既有打开链，播放器打开后
+  /// 按历史自动续播（续播判定在播放侧，本页不重复实现）。
+  /// 文件条目先按墙卡同口径种条目直达（见 [_openWallFile]）。
+  void _onTapContinueWatching(PanContinueWatchingEntry entry) {
+    final panEntry = _PanEntry(
+      entry.providerId,
+      DramaSiteItem(id: entry.itemId, title: entry.title, cover: entry.cover),
+    );
+    unawaited(
+      _openWallFile(
+        providerId: entry.providerId,
+        itemId: entry.itemId,
+        fileName: entry.fileName,
+        panEntry: panEntry,
+      ),
+    );
   }
 
   /// 点墙上卡片（12.88 口径）：刮削到的视频/文件夹一律
@@ -909,9 +931,10 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
   @override
   Widget build(BuildContext context) {
     if (_drives.isEmpty) return _loggedOutView();
-    // 12.88 用户令：网盘首页只留轮播。刮削进度、网盘 chip、
-    // 搜索框、媒体库/文件夹切换、最近加入、分类区全部不画；
-    // 刮削设置与网盘登入搬到设置页（同一登入口）。
+    // 网盘首页：轮播＋分类段（最近加入/继续观看/按类别/
+    // 未识别/广告组）。页眉杂项不画（刮削进度、网盘 chip、
+    // 搜索框、媒体库/文件夹切换、面包屑）；刮削设置与网盘
+    // 登入在设置页，首页不挂入口。
     return Column(
       key: const ValueKey('pan-multimedia-body'),
       children: [Expanded(child: _wallBody())],
@@ -932,7 +955,7 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
             const SizedBox(height: 8),
             const Text(
               '请到「设置 → 网盘」登录 115 / 夸克 / 阿里 / 百度 / 移动云盘，'
-              '刮削到的视频会在这里以轮播显示',
+              '刮削到的视频会在这里按分类显示',
               textAlign: TextAlign.center,
             ),
           ],
@@ -962,7 +985,7 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
               const SizedBox(height: 8),
               const Text(
                 '在「设置 → 网盘刮削设置」打开启动刮削后，'
-                '后台刮到的影片会自动出现在这里轮播',
+                '后台刮到的影片会自动出现在这里，按分类分组显示',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -972,9 +995,9 @@ class _CloudMultimediaBodyState extends State<CloudMultimediaBody> {
     }
     return PanMediaWallView(
       data: data,
-      heroOnly: true,
       onTapEntry: _onTapWallEntry,
       onLongPressEntry: (entry) => unawaited(_rescrapeWallEntry(entry)),
+      onTapContinue: _onTapContinueWatching,
       providerNameOf: _driveName,
     );
   }

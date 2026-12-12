@@ -642,28 +642,26 @@ String? panWallSubtitle(PanMediaWallEntry entry) {
 // ---------------------------------------------------------------------------
 
 typedef PanMediaWallTap = void Function(PanMediaWallEntry entry);
-typedef PanMediaWallSeeAll = void Function(String categoryId);
 typedef PanContinueTap = void Function(PanContinueWatchingEntry entry);
 
-class PanMediaWallView extends StatelessWidget {
+/// 爆米花式分类首页：轮播 → 继续观看 → 最近加入 → 按真实
+/// 类别分段（电影/电视剧/动漫/纪录片/综艺/有码/无码/FC2/
+/// 国产成人/欧美/素人/女优作品/其他，只显数据里真有的段）
+/// → 未识别 → 广告组。每段段头带数量与「全部 ›」，点开在
+/// 本页原地展开网格看全段（不跳文件夹浏览），再点收起。
+class PanMediaWallView extends StatefulWidget {
   const PanMediaWallView({
     super.key,
     required this.data,
     required this.onTapEntry,
     required this.onLongPressEntry,
-    this.onSeeAllGroup,
     this.onTapContinue,
     this.providerNameOf,
-    this.heroOnly = false,
   });
 
   final PanMediaWallData data;
   final PanMediaWallTap onTapEntry;
   final PanMediaWallTap onLongPressEntry;
-
-  /// 组头「全部 ›」：参数是该组对应的文件夹视图分类 id
-  /// （最近加入传空串＝不筛选）。
-  final PanMediaWallSeeAll? onSeeAllGroup;
 
   /// 继续观看卡点击（缺省时该段只展示不可点，页面应传入）。
   final PanContinueTap? onTapContinue;
@@ -671,10 +669,15 @@ class PanMediaWallView extends StatelessWidget {
   /// 网盘 id → 显示名（多盘同墙时卡面标注来源盘用）。
   final String Function(String providerId)? providerNameOf;
 
-  /// 网盘首页口径（12.88 用户令）：只留轮播，不画继续观看/
-  /// 最近加入/分类/未识别/广告组；hero 为空时用最近刮到的
-  /// 正记录兜底进轮播，刮削库不因缺封面整页空白。
-  final bool heroOnly;
+  @override
+  State<PanMediaWallView> createState() => _PanMediaWallViewState();
+}
+
+class _PanMediaWallViewState extends State<PanMediaWallView> {
+  /// 已原地展开看全部的段 id。
+  final _expandedSections = <String>{};
+
+  PanMediaWallData get data => widget.data;
 
   /// 墙里是否跨多个网盘（全部网盘聚合时卡面带来源标注）。
   bool get _multiProvider {
@@ -691,8 +694,8 @@ class PanMediaWallView extends StatelessWidget {
 
   String? _subtitle(BuildContext context, PanMediaWallEntry entry) {
     final base = panWallSubtitle(entry);
-    if (_multiProvider && providerNameOf != null) {
-      final name = providerNameOf!(entry.providerId);
+    if (_multiProvider && widget.providerNameOf != null) {
+      final name = widget.providerNameOf!(entry.providerId);
       return base == null ? name : '$name · $base';
     }
     return base;
@@ -700,54 +703,49 @@ class PanMediaWallView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (heroOnly) {
-      final entries = data.hero.isNotEmpty ? data.hero : data.recent;
-      return SingleChildScrollView(
-        key: const ValueKey('pan-media-wall'),
-        child: entries.isEmpty
-            ? const SizedBox.shrink()
-            : PanMediaHeroCarousel(entries: entries, onTapEntry: onTapEntry),
-      );
-    }
-    // 段序照 Yumilo 三段式：hero → 继续观看 → 最近加入
-    // → 按库（分型）分组 → 未识别兜底 → 广告组。
+    // 轮播保持 12.88 样子：hero 为空时用最近刮到的正记录
+    // 兜底进轮播，刮削库不因缺封面整页空白。
+    final heroEntries = data.hero.isNotEmpty ? data.hero : data.recent;
+    // 段序：轮播 → 继续观看 → 最近加入 → 按真实类别分段
+    // （爆米花式，只显数据里真有的类别）→ 未识别 → 广告组。
     return SingleChildScrollView(
       key: const ValueKey('pan-media-wall'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (data.hero.isNotEmpty)
-            PanMediaHeroCarousel(entries: data.hero, onTapEntry: onTapEntry),
+          if (heroEntries.isNotEmpty)
+            PanMediaHeroCarousel(
+              entries: heroEntries,
+              onTapEntry: widget.onTapEntry,
+            ),
           if (data.continueWatching.isNotEmpty) _continueSection(context),
           if (data.recent.isNotEmpty)
             _section(
               context,
+              sectionId: '__recent',
               title: '最近加入',
               entries: data.recent,
-              seeAllCategoryId: '',
             ),
           for (final group in data.groups)
             _section(
               context,
+              sectionId: group.id,
               title: group.label,
               entries: group.entries,
-              seeAllCategoryId: group.id == panMediaWallOtherGroupId
-                  ? null
-                  : group.id,
             ),
           if (data.unidentified.isNotEmpty)
             _section(
               context,
+              sectionId: 'unidentified',
               title: '未识别',
               entries: data.unidentified,
-              seeAllCategoryId: 'unidentified',
             ),
           if (data.ads.isNotEmpty)
             _section(
               context,
+              sectionId: '__ads',
               title: panAdCollectionLabel,
               entries: data.ads,
-              seeAllCategoryId: null,
             ),
           const SizedBox(height: 12),
         ],
@@ -795,9 +793,9 @@ class PanMediaWallView extends StatelessWidget {
                 ),
                 child: _ContinueWatchingCard(
                   entry: entry,
-                  onTap: onTapContinue == null
+                  onTap: widget.onTapContinue == null
                       ? null
-                      : () => onTapContinue!(entry),
+                      : () => widget.onTapContinue!(entry),
                 ),
               );
             },
@@ -807,12 +805,44 @@ class PanMediaWallView extends StatelessWidget {
     );
   }
 
+  Widget _entryCard(
+    BuildContext context,
+    PanMediaWallEntry entry,
+    double cardWidth,
+  ) {
+    // HomeMediaCard 的 coverWidth 只喂图缓存宽度、不约束
+    // 自身宽，横滑行/网格里都必须外包定宽。
+    return SizedBox(
+      width: cardWidth,
+      child: GestureDetector(
+        key: ValueKey('pan-media-wall-wrap-${entry.itemKey}'),
+        behavior: HitTestBehavior.deferToChild,
+        onLongPress: () => widget.onLongPressEntry(entry),
+        child: HomeMediaCard(
+          key: ValueKey('pan-media-wall-card-${entry.itemKey}'),
+          item: MediaItem(
+            id: entry.itemId,
+            title: entry.title,
+            cover: entry.cover,
+            author: '',
+            badge: entry.isFolder ? '文件夹' : '',
+            ep: _subtitle(context, entry) ?? '',
+            kind: 'film',
+          ),
+          coverWidth: cardWidth,
+          onTap: () => widget.onTapEntry(entry),
+        ),
+      ),
+    );
+  }
+
   Widget _section(
     BuildContext context, {
+    required String sectionId,
     required String title,
     required List<PanMediaWallEntry> entries,
-    required String? seeAllCategoryId,
   }) {
+    final expanded = _expandedSections.contains(sectionId);
     const cardWidth = 104.0;
     final scaler = MediaQuery.textScalerOf(context);
     return Column(
@@ -838,55 +868,61 @@ class PanMediaWallView extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (onSeeAllGroup != null && seeAllCategoryId != null)
-                TextButton(
-                  key: ValueKey('pan-media-wall-seeall-$title'),
-                  onPressed: () => onSeeAllGroup!(seeAllCategoryId),
-                  child: const Text('全部 ›'),
-                ),
+              TextButton(
+                key: ValueKey('pan-media-wall-seeall-$title'),
+                onPressed: () => setState(() {
+                  if (expanded) {
+                    _expandedSections.remove(sectionId);
+                  } else {
+                    _expandedSections.add(sectionId);
+                  }
+                }),
+                child: Text(expanded ? '收起' : '全部 ›'),
+              ),
             ],
           ),
         ),
-        SizedBox(
-          height: homeCardExtent(context, cardWidth, scaler),
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: homeGutter),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
+        if (expanded)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const columns = 3;
+              final gridCardWidth =
+                  (constraints.maxWidth -
+                      homeGutter * 2 -
+                      (columns - 1) * homeGridGap) /
+                  columns;
               return Padding(
-                padding: EdgeInsets.only(
-                  right: index == entries.length - 1 ? 0 : homeGridGap,
-                ),
-                // HomeMediaCard 的 coverWidth 只喂图缓存宽度、
-                // 不约束自身宽，横滑行里必须外包定宽。
-                child: SizedBox(
-                  width: cardWidth,
-                  child: GestureDetector(
-                  key: ValueKey('pan-media-wall-wrap-${entry.itemKey}'),
-                  behavior: HitTestBehavior.deferToChild,
-                  onLongPress: () => onLongPressEntry(entry),
-                  child: HomeMediaCard(
-                    key: ValueKey('pan-media-wall-card-${entry.itemKey}'),
-                    item: MediaItem(
-                      id: entry.itemId,
-                      title: entry.title,
-                      cover: entry.cover,
-                      author: '',
-                      badge: entry.isFolder ? '文件夹' : '',
-                      ep: _subtitle(context, entry) ?? '',
-                      kind: 'film',
-                    ),
-                    coverWidth: cardWidth,
-                    onTap: () => onTapEntry(entry),
-                  ),
-                  ),
+                key: ValueKey('pan-media-wall-grid-$title'),
+                padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+                child: Wrap(
+                  spacing: homeGridGap,
+                  runSpacing: 20,
+                  children: [
+                    for (final entry in entries)
+                      _entryCard(context, entry, gridCardWidth),
+                  ],
                 ),
               );
             },
+          )
+        else
+          SizedBox(
+            height: homeCardExtent(context, cardWidth, scaler),
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: homeGutter),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return Padding(
+                  padding: EdgeInsets.only(
+                    right: index == entries.length - 1 ? 0 : homeGridGap,
+                  ),
+                  child: _entryCard(context, entry, cardWidth),
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }

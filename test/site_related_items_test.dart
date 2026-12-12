@@ -272,4 +272,16 @@ void main() {
     expect(await findSiteCategoryIdForName(client, '电影'), 'c2');
     expect(await findSiteCategoryIdForName(client, '剧集'), isNull);
   });
+
+  test('推荐只推视频：文件夹条目滤掉，不拿文件夹凑数', () async {
+    final client = _StubClient(
+      homeItems: const [
+        DramaSiteItem(id: 'folder:all', title: '全部', cover: '', kind: 'folder'),
+        DramaSiteItem(id: 'folder:recent', title: '最近接收', cover: '', kind: 'folder'),
+        DramaSiteItem(id: 'v1', title: '真视频', cover: ''),
+      ],
+    );
+    final related = await loadSiteRelatedItems(client, _detailWith(), 'self');
+    expect(related.map((e) => e.id).toList(), ['v1']);
+  });
 }

@@ -58,6 +58,10 @@ class HomeHero extends StatelessWidget {
   /// 品牌行右端刷新圆钮的回调：null 时不显示刷新钮（测试与旧调用方）。
   final VoidCallback? onRefresh;
 
+  /// 网盘档顶栏刮削进度钮（12.89）：非空时顶替刷新钮位置；
+  /// 其余分类传 null 保留刷新钮。下拉刷新仍在，刷新功能不丢。
+  final Widget? scrapeProgressButton;
+
   /// 品牌名下方的小字：当前站名（短剧/影视分类下），没有站时传当前分类名。
   final String? brandSubtitle;
 
@@ -71,6 +75,7 @@ class HomeHero extends StatelessWidget {
     super.key,
     required this.onSearch,
     this.onRefresh,
+    this.scrapeProgressButton,
     this.brandSubtitle,
     this.onSiteTap,
     this.onCategory,
@@ -158,7 +163,10 @@ class HomeHero extends StatelessWidget {
                 palette: palette,
                 onTap: onSearch,
               ),
-              if (onRefresh != null) ...[
+              if (scrapeProgressButton != null) ...[
+                const SizedBox(width: 8),
+                scrapeProgressButton!,
+              ] else if (onRefresh != null) ...[
                 const SizedBox(width: 8),
                 _roundButton(
                   key: const Key('home_brand_refresh'),

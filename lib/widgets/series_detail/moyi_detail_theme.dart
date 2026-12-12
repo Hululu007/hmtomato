@@ -165,10 +165,11 @@ BoxDecoration moyiCardDecoration({double radius = 16, Color? fill}) =>
       border: Border.all(color: moyiPurple.withValues(alpha: 0.55), width: 1),
     );
 
-/// 详情页标题：白字粗体（剧照背景上）。
+/// 详情页标题：白字粗体（剧照背景上）。12.89 用户令改 8
+/// （截图页走这套样式，原 17 才是「还是那么大」的定根）。
 const TextStyle moyiTitleStyle = TextStyle(
-  fontSize: 17,
-  height: 1.45,
+  fontSize: 8,
+  height: 1.35,
   fontWeight: FontWeight.w700,
   color: Colors.white,
 );

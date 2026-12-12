@@ -345,6 +345,9 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   int _fillGeneration = 0;
   bool _fillStarted = false;
 
+  /// 集后到时用集标题重提番号补全只重试一次（12.89）。
+  bool _fillRetriedWithEpisodes = false;
+
   /// 补全是否已落定（JAV 补全或非 JAV 搜索回填跑完，成败都算）。
   /// 底线说明要等落定后才判断「全空」。
   bool _fillSettled = false;
@@ -543,14 +546,38 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 番号——提到走 JavDB 番号补全（测试缝 [SeriesDetailPage.filmFillLoader]
   /// 优先，否则真服务 `fillFilmDetailByCode`）；提不到番号走非 JAV
   /// 同站同名搜索回填。代次守卫照 `_codeMetaGeneration` 先例。
+  /// 提番号的附加文本：集标题（网盘刮削番号在集文件名里）
+  /// ＋站详情 extra 值。
+  List<String> _fillCodeTexts() => [
+    for (final episode in _episodes.take(6)) episode.title,
+    ...?_filmDetail?.extra.values,
+  ];
+
+  String _resolveFillCode() => resolveFilmCode(
+    id: widget.seriesId,
+    title: _titleText,
+    remark: _detail.episodeLabel,
+    extraTexts: _fillCodeTexts(),
+  );
+
+  /// 集后到兜底：补全已落定且为空、现能从集标题提番号时
+  /// 重跑番号补全一次（12.89 定根修复）。
+  void _maybeRetryFilmFill() {
+    if (_fillRetriedWithEpisodes || !_fillSettled || !_isFilmSite) return;
+    if (_fill != null && !_fill!.isEmpty) return;
+    if (_searchFill != null) return;
+    final code = _resolveFillCode();
+    if (code.isEmpty) return;
+    _fillRetriedWithEpisodes = true;
+    _fillStarted = false;
+    _fillSettled = false;
+    unawaited(_loadFilmFill());
+  }
+
   Future<void> _loadFilmFill() async {
     if (_fillStarted || !_isFilmSite) return;
     _fillStarted = true;
-    final code = resolveFilmCode(
-      id: widget.seriesId,
-      title: _titleText,
-      remark: _detail.episodeLabel,
-    );
+    final code = _resolveFillCode();
     if (code.isEmpty) {
       await _loadSearchFill();
       return;
@@ -653,11 +680,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     final fill = _fill;
     if (fill != null) return fill.code;
     if (!_isFilmSite) return '';
-    return resolveFilmCode(
-      id: widget.seriesId,
-      title: _titleText,
-      remark: _detail.episodeLabel,
-    );
+    return _resolveFillCode();
   }
 
   /// 生效简介：本站详情优先，其次番号补全，其次同名搜索回填。
@@ -799,7 +822,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       final items = await _request(() => loader(widget.seriesId));
       if (!mounted) return;
       setState(() {
-        _recommendedItems = items.take(6).toList(growable: false);
+        // 推荐只推视频不推文件夹（12.89）：加载器已滤，这里再守一道。
+        _recommendedItems = items
+            .where((item) => item.kind != 'folder')
+            .take(6)
+            .toList(growable: false);
         _recommendedDone = true;
       });
     } catch (_) {
@@ -825,6 +852,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       for (final item in items) {
         if (item.id == widget.seriesId) continue;
         if (item.title.isEmpty) continue;
+        if (item.kind == 'folder') continue;
         if (shown.contains(item.id)) continue;
         if (picked.any((other) => other.id == item.id)) continue;
         picked.add(item);
@@ -963,6 +991,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     if (widget.episodes.isNotEmpty || widget.seriesId.isEmpty) {
       _episodesDone = true;
       _maybeEntryAutoPlay();
+      _maybeRetryFilmFill();
       unawaited(_loadTmdbDetail());
       return;
     }
@@ -988,6 +1017,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _syncEpisodes();
       });
       _maybeEntryAutoPlay();
+      _maybeRetryFilmFill();
       unawaited(_loadTmdbDetail());
     } catch (_) {
       if (!mounted) return;
@@ -1815,6 +1845,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 标题区布局（12.89 用户参考图）：小封面独立占左
+                  // 一列；封面右边信息区第一行标题平铺占右侧整宽
+                  // 换行（芯片不再占标题右边把标题挤成窄列）；
+                  // 标题下面信息胶囊/分类标签/集数行，再下面追剧/
+                  // 刷剧/一起看小芯片一行；站源卡、选集照旧在后。
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1824,22 +1859,12 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // 标题行（2026-12-10 用户令）：「追剧 / 刷剧 /
-                            // 一起看」不再占一整行大按钮，改成跟标题同一行
-                            // 平铺的小芯片（高 26、字号 12、无图标、横向
-                            // 内边距 8）；标题长时标题换行，按钮不被挤扁。
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(child: _filmTitleRow()),
-                                const SizedBox(width: 8),
-                                ..._titleActionChips(),
-                              ],
-                            ),
+                            _filmTitleRow(),
+                            ..._filmMetaLines(),
                             ..._filmInfoCapsules(),
                             const SizedBox(height: 8),
                             // 分类标签（站原字段 category + tags，见 _filmCategories）：
-                            // 标题正下方的横排小标签，照原始版 fqapp 可点，点后按
+                            // 横排小标签，照原始版 fqapp 可点，点后按
                             // 标签筛出本站电影；没数据时整行不占位。
                             ..._filmCategoryTags(),
                             if (count > 0)
@@ -1850,6 +1875,8 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
                                 ),
                                 style: moyiGoldLineStyle,
                               ),
+                            const SizedBox(height: 8),
+                            Row(children: _titleActionChips()),
                           ],
                         ),
                       ),
@@ -1980,7 +2007,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     }
     if (fill != null && fill.releaseDate.isNotEmpty) {
       rows.add((
-        label: '发行日期',
+        label: '上市时间',
         value: fill.releaseDate,
         keyName: 'film-info-release-date',
       ));
@@ -1993,7 +2020,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       ));
     }
     if (fill != null && fill.maker.isNotEmpty) {
-      rows.add((label: '制作商', value: fill.maker, keyName: 'film-info-maker'));
+      rows.add((label: '片商', value: fill.maker, keyName: 'film-info-maker'));
     }
     if (fill != null && fill.series.isNotEmpty) {
       rows.add((label: '系列', value: fill.series, keyName: 'film-info-series'));
@@ -2256,6 +2283,52 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
 
   /// 参考图式信息胶囊：年份 / 地区优先站内字段，缺失才用 TMDB；
   /// TMDB 评分单独成徽标。没有真数据就不画，不拿分类冒充地区。
+  /// 标题下信息行（12.89 用户参考图）：主演/又名/导演一行，
+  /// 片商/上市时间/系列一行，小灰签式。有才显、没有留空不
+  /// 编造。数据：主演走合并演员（站/补全/元数据），导演走
+  /// 生效导演，片商/上市时间/系列/又名走番号补全（本地库
+  /// 优先＋站点链，补到写覆盖层），站 extra 兜底。
+  List<Widget> _filmMetaLines() {
+    final fill = _fill;
+    final cast = _mergedCast().map((c) => c.name).take(4).join(' / ');
+    final origin = fill?.originTitle ?? '';
+    final director = _effectiveDirector();
+    final maker = (fill?.maker.isNotEmpty ?? false)
+        ? fill!.maker
+        : _filmExtra('maker');
+    final release = (fill?.releaseDate.isNotEmpty ?? false)
+        ? fill!.releaseDate
+        : _filmExtra('date');
+    final series = fill?.series ?? '';
+    final line1 = [
+      if (cast.isNotEmpty) '主演：$cast',
+      if (origin.isNotEmpty && origin != _titleText) '又名：$origin',
+      if (director.isNotEmpty) '导演：$director',
+    ];
+    final line2 = [
+      if (maker.isNotEmpty) '片商：$maker',
+      if (release.isNotEmpty) '上市时间：$release',
+      if (series.isNotEmpty) '系列：$series',
+    ];
+    if (line1.isEmpty && line2.isEmpty) return const [];
+    const style = TextStyle(fontSize: 12, height: 1.5, color: Colors.white60);
+    return [
+      const SizedBox(height: 6),
+      if (line1.isNotEmpty)
+        Text(
+          line1.join('  '),
+          key: const ValueKey('film-detail-meta-line1'),
+          style: style,
+        ),
+      if (line2.isNotEmpty)
+        Text(
+          line2.join('  '),
+          key: const ValueKey('film-detail-meta-line2'),
+          style: style,
+        ),
+    ];
+  }
+
   List<Widget> _filmInfoCapsules() {
     final meta = _tmdbFill?.metadata;
     final year = _filmExtra('year').isNotEmpty

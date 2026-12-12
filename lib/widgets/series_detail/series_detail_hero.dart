@@ -10,10 +10,11 @@ import 'series_detail_theme.dart';
 
 /// 头部：封面、标题、`全80集 · 8.7万次播放`、分类标签，紧接播放 / 收藏。
 ///
-/// 尺寸照版式稿右机的渲染结果：外边距 4/16，封面 96×136 圆角 6；标题是
-/// 浏览器默认 `h1` 的样子（26sp / 1.5 行高 / 上下各 0.67em ≈ 17.4 外边距），
-/// 所以它比封面低一截、也比封面的字更大；状态行 12（1.5 行高），标签 11
-/// （1.5 行高，胶囊高 20.5）；动作行上距 14、间距 8、高 40。
+/// 尺寸：外边距 4/16，封面 96×136 圆角 6；标题手机 8sp
+/// （12.89 用户令改 8；原 26sp 太大，截图实报），宽屏按比例
+/// 12sp，行高 1.35，长标题完整换行不截断；状态行 12
+/// （1.5 行高），标签 11（1.5 行高，胶囊高 20.5）；动作行
+/// 上距 14、间距 8、高 40。
 class SeriesDetailHero extends StatelessWidget {
   const SeriesDetailHero({
     super.key,
@@ -57,7 +58,7 @@ class SeriesDetailHero extends StatelessWidget {
             children: [
               _cover(palette),
               const SizedBox(width: 14),
-              Expanded(child: _titleColumn(palette)),
+              Expanded(child: _titleColumn(context, palette)),
             ],
           ),
         ),
@@ -69,21 +70,19 @@ class SeriesDetailHero extends StatelessWidget {
     );
   }
 
-  Widget _titleColumn(HomePalette palette) => Column(
+  Widget _titleColumn(BuildContext context, HomePalette palette) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        // 浏览器 `h1` 默认 margin-block: 0.67em（26sp → 17.4）。
-        padding: const EdgeInsets.symmetric(vertical: 17.4),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         // #477：剧名可长按复制（交互取舍见 CopyableText）。
+        // 长标题完整换行不截断（12.89 与 DetailHero 同口径）。
         child: CopyableText(
           title,
           textKey: const ValueKey('series-detail-title'),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 26,
-            height: 1.5,
+            fontSize: MediaQuery.sizeOf(context).width >= 840 ? 12 : 8,
+            height: 1.35,
             fontWeight: FontWeight.w700,
             color: palette.ink,
           ),

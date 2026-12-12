@@ -10,7 +10,8 @@ import 'detail_style.dart';
 /// category meta line, the single rating, the rank pill, the update line and
 /// the tags stacked to its right.
 ///
-/// Mockup: 6/16 padding, a 14 gap, a 16/1.35 title, and a 5dp gap between the
+/// Mockup: 6/16 padding, a 14 gap, an 8/1.35 title (12.89 用户令改 8，
+/// 桌面按比例 12), and a 5dp gap between the
 /// rows of `.hcol`. Each row appears only when it has data. The title
 /// deliberately has no `maxLines` so it always wraps in full rather than
 /// truncating.
@@ -65,7 +66,7 @@ class DetailHero extends StatelessWidget {
             textKey: const Key('detail_book_title'),
             style: TextStyle(
               color: palette.ink,
-              fontSize: desktop ? 20 : 14,
+              fontSize: desktop ? 12 : 8,
               fontWeight: FontWeight.w700,
               height: 1.35,
             ),

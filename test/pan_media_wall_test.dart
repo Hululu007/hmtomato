@@ -525,6 +525,56 @@ void main() {
       expect(tapped.single.itemKey, 'pan115|c1');
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets('爆米花式分类段：段头数量/全部展开/未识别广告组靠后', (tester) async {
+      final tapped = <PanMediaWallEntry>[];
+      PanMediaWallEntry e(String k, String t, String c) =>
+          entry(itemKey: k, title: t, cover: 'https://x/$k.jpg', categoryId: c);
+      await tester.pumpWidget(
+        scene(
+          PanMediaWallData(
+            hero: const [],
+            recent: [e('pan115|r1', '最近的片', 'movie')],
+            groups: [
+              PanMediaWallGroup(id: 'movie', label: '电影', entries: [
+                e('pan115|m1', '电影一', 'movie'),
+                e('pan115|m2', '电影二', 'movie'),
+              ]),
+              PanMediaWallGroup(id: 'tv', label: '电视剧', entries: [
+                e('pan115|t1', '剧一', 'tv'),
+              ]),
+            ],
+            unidentified: [e('pan115|u1', '没刮到的', 'unidentified')],
+            ads: [e('pan115|a1', '广告条目', 'unidentified')],
+            scrapedCount: 5,
+          ),
+          onTap: tapped.add,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('最近加入'), findsOneWidget);
+      expect(find.text('电影'), findsOneWidget);
+      expect(find.text('电视剧'), findsOneWidget);
+      expect(find.text('未识别'), findsOneWidget);
+      expect(find.text('2'), findsWidgets);
+      expect(
+        tester.getTopLeft(find.text('电影')).dy,
+        lessThan(tester.getTopLeft(find.text('未识别')).dy),
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('pan-media-wall-seeall-电影')),
+      );
+      await tester.tap(find.byKey(const ValueKey('pan-media-wall-seeall-电影')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('pan-media-wall-grid-电影')),
+        findsOneWidget,
+      );
+      expect(find.text('收起'), findsOneWidget);
+      await tester.tap(find.text('电影二').last);
+      expect(tapped.single.itemKey, 'pan115|m2');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   group('多媒体页视图切换', () {
@@ -534,7 +584,7 @@ void main() {
       }
     }
 
-    testWidgets('网盘首页只留轮播，无文件夹切换入口', (tester) async {
+    testWidgets('网盘首页无页眉杂项，无文件夹切换入口', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
           Drama(
@@ -578,7 +628,6 @@ void main() {
             find.byKey(const ValueKey('pan-media-wall')).evaluate().isNotEmpty,
         isTrue,
       );
-      expect(find.text('最近加入'), findsNothing);
     });
   });
 }

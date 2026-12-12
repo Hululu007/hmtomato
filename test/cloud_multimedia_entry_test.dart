@@ -185,7 +185,7 @@ void main() {
       PanScrapeAutoBootstrap.resetForTest();
     });
 
-    testWidgets('网盘首页只留轮播：无进度/chip/搜索/切换/最近加入/分类', (tester) async {
+    testWidgets('网盘首页无页眉杂项：无进度/chip/搜索/切换/登入口', (tester) async {
       final gateway = _FakeGateway({
         'cloud:pan115||': CatalogPage([
           _video('cloud:pan115', 'f1', '某部电影.mkv'),
@@ -211,7 +211,6 @@ void main() {
       expect(find.byKey(const ValueKey('pan-multimedia-scrape-settings')), findsNothing);
       expect(find.byKey(const ValueKey('pan-multimedia-manage')), findsNothing);
       expect(find.widgetWithText(ChoiceChip, '全部网盘'), findsNothing);
-      expect(find.text('最近加入'), findsNothing);
       expect(find.text('搜索网盘视频'), findsNothing);
     });
 

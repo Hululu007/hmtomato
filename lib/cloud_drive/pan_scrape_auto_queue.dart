@@ -871,6 +871,13 @@ class PanScrapeAutoQueue {
 
   PanScrapeService get service => _service;
 
+  /// 正在刮的文件名（顶栏进度视图用，12.89）。
+  List<String> get inFlightNames =>
+      [for (final job in _inFlight.values) job.name];
+
+  /// 排队待刮条数（顶栏进度视图用，12.89）。
+  int get pendingCount => _pending.length;
+
   /// 设置变更后换服务（缓存实例不变，见 [sharedCacheFor]）。
   void reloadSettings(PanScrapeService next) {
     _service = next;
@@ -1923,6 +1930,17 @@ class PanScrapeAutoBootstrap {
 
   static PanScrapeAutoQueue? get queueOrNull => _queue;
 
+  /// 刮削进度镜像（12.89 顶栏旋转进度钮订阅）：队列未建时
+  /// 为空快照，按钮静止显示刮削入口；_syncForeground 每次
+  /// 同步前台服务时一并镜像，后台刮削一样转。
+  static final progressListenable =
+      ValueNotifier<PanScrapeProgressSnapshot>(
+        const PanScrapeProgressSnapshot({}),
+      );
+
+  /// 后台刮削前台服务是否在跑（进度视图显示用）。
+  static bool get foregroundRunning => _foregroundRunning;
+
   static Future<PanScrapeAutoQueue> start() => _starting ??= _start();
 
   /// 设置页「启动刮削」开关打开时调：确保队列已启动，再发
@@ -1953,6 +1971,7 @@ class PanScrapeAutoBootstrap {
   static void _syncForeground(PanScrapeAutoQueue queue) {
     final settings = queue.service.settings;
     final snapshot = queue.progress.value;
+    progressListenable.value = snapshot;
     final aggregate = snapshot.aggregate;
     // 混合限流：一家撞限流停下、另一家还在刮时继续保活，
     // 不能因汇总 rateLimited 把前台服务撤掉。
@@ -2007,6 +2026,7 @@ class PanScrapeAutoBootstrap {
     }
     _queue = null;
     _starting = null;
+    progressListenable.value = const PanScrapeProgressSnapshot({});
   }
 
   /// 测试注入前台服务桥（断言启停口径，不碰真通道）。

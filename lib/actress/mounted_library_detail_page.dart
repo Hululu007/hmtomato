@@ -500,7 +500,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
         if (!settled.contains('extra')) {
           final rows = <(String, String)>[
             if (meta.director.trim().isNotEmpty) ('导演', meta.director.trim()),
-            if (meta.maker.trim().isNotEmpty) ('制作商', meta.maker.trim()),
+            if (meta.maker.trim().isNotEmpty) ('片商', meta.maker.trim()),
           ];
           if (rows.isNotEmpty) {
             overlay = overlay.copyWith(extraInfo: rows);
@@ -1215,7 +1215,7 @@ class _MountedLibraryDetailPageState extends State<MountedLibraryDetailPage> {
                 ],
                 if (overlay.dateText.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text('发行日期：${overlay.dateText}'),
+                  Text('上市时间：${overlay.dateText}'),
                 ],
                 const SizedBox(height: 20),
                 const Text(

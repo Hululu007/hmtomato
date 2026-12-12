@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../actress/actress_crosssite_probe.dart' show extractAvId;
 import '../actress/actress_javdb_api.dart';
 import '../actress/actress_library_db.dart';
@@ -104,6 +108,45 @@ class FilmDetailFill {
   /// 线：磁力是补全项之一，不许只补封面演员不补磁力）。
   final List<String> magnets;
 
+  Map<String, dynamic> toJson() => {
+    'code': code, 'cover': cover, 'synopsis': synopsis,
+    'cast': [for (final c in cast) {'name': c.name, 'avatar': c.avatar}],
+    'director': director, 'maker': maker, 'series': series,
+    'releaseDate': releaseDate, 'durationText': durationText,
+    'score': score, 'scoreCount': scoreCount, 'originTitle': originTitle,
+    'tags': tags, 'stills': stills, 'onewkStills': onewkStills,
+    'ltxlibStills': ltxlibStills, 'javbusStills': javbusStills,
+    'javlibraryStills': javlibraryStills, 'magnets': magnets,
+  };
+
+  factory FilmDetailFill.fromJson(Map<String, dynamic> json) {
+    String str(String k) => (json[k] ?? '').toString();
+    List<String> list(String k) => [
+      for (final v in (json[k] as List? ?? const []))
+        if (v.toString().isNotEmpty) v.toString(),
+    ];
+    return FilmDetailFill(
+      code: str('code'), cover: str('cover'), synopsis: str('synopsis'),
+      cast: [
+        for (final row in (json['cast'] as List? ?? const []))
+          if (row is Map)
+            FilmFillCast(
+              name: (row['name'] ?? '').toString(),
+              avatar: (row['avatar'] ?? '').toString(),
+            ),
+      ],
+      director: str('director'), maker: str('maker'), series: str('series'),
+      releaseDate: str('releaseDate'), durationText: str('durationText'),
+      score: str('score'),
+      scoreCount: (json['scoreCount'] as num?)?.toInt() ?? 0,
+      originTitle: str('originTitle'), tags: list('tags'),
+      stills: list('stills'), onewkStills: list('onewkStills'),
+      ltxlibStills: list('ltxlibStills'),
+      javbusStills: list('javbusStills'),
+      javlibraryStills: list('javlibraryStills'), magnets: list('magnets'),
+    );
+  }
+
   /// 补来的数据字段全空 = 三路都没补到东西（code 是入参番号、
   /// 不是补来的数据，不计在内，否则回填番号的 fill 永不为空）。
   bool get isEmpty =>
@@ -134,17 +177,27 @@ String resolveFilmCode({
   required String id,
   required String title,
   String remark = '',
+  Iterable<String> extraTexts = const [],
 }) {
   var code = JavCodeMeta.resolveCode(id: id, title: title);
   if (code.isNotEmpty) return code;
-  if (remark.isNotEmpty) {
-    code = JavCodeMeta.resolveCode(id: '', title: remark);
+  // 网盘刮削作品标题是中文名、番号只在集文件名里（12.89
+  // 定根：MIDA-817 详情没补到就是番号没提出来）：remark 与
+  // extraTexts（集标题、详情 extra 值）逐条同法提。
+  for (final text in [remark, ...extraTexts]) {
+    if (text.trim().isEmpty) continue;
+    code = JavCodeMeta.resolveCode(id: '', title: text);
     if (code.isNotEmpty) return code;
-    code = extractAvId(title: remark, id: '', sourceId: '') ?? '';
+    code = extractAvId(title: text, id: '', sourceId: '') ?? '';
     if (code.isNotEmpty) return code;
   }
   return '';
 }
+
+/// 本地覆盖层键（12.89）：补到的资料按番号存本地，下次进
+/// 详情直接显示、不重复查站。
+String filmFillOverlayKey(String code) =>
+    'film_fill_overlay_v1:${code.trim().toUpperCase()}';
 
 /// 按番号三路并行补全详情数据，合成一份 [FilmDetailFill]：
 ///
@@ -167,6 +220,28 @@ Future<FilmDetailFill> fillFilmDetailByCode({
 }) async {
   final trimmedCode = code.trim();
   if (trimmedCode.isEmpty) return const FilmDetailFill();
+  // 本地覆盖层优先（只在生产真链路：测试注入任一假路时不
+  // 读不写，免跨用例污染）。命中直接回、不重复查站。
+  final useOverlay =
+      javdbClient == null &&
+      onewkFetch == null &&
+      stillsWebFetch == null &&
+      dbHandle == null &&
+      javlibraryFetch == null;
+  if (useOverlay) {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(filmFillOverlayKey(trimmedCode));
+      if (raw != null && raw.isNotEmpty) {
+        final cached = FilmDetailFill.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
+        if (!cached.isEmpty) return cached;
+      }
+    } catch (_) {
+      // 覆盖层读不到就走真链路，不挡补全。
+    }
+  }
   final handle = dbHandle ?? ActressLibraryDbFallback.shared.handle;
 
   // (a) JavDB 路：补充函数本身失败回 null，这里再兜一层。
@@ -453,7 +528,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     }
   }
 
-  return FilmDetailFill(
+  final result = FilmDetailFill(
     code: trimmedCode,
     cover: cover,
     synopsis: synopsis,
@@ -474,4 +549,16 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     javlibraryStills: javlibraryStills,
     magnets: dbDetail.magnets,
   );
+  if (useOverlay && !result.isEmpty) {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        filmFillOverlayKey(trimmedCode),
+        jsonEncode(result.toJson()),
+      );
+    } catch (_) {
+      // 写覆盖层失败不影响本次显示。
+    }
+  }
+  return result;
 }

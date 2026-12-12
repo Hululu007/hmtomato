@@ -55,9 +55,9 @@ Pan115Gateway? actressPan115GatewayOf(AppRepository repository) =>
     stills: info.stills,
     tags: [for (final tag in info.tags) DetailTag(id: tag, name: tag)],
     extraInfo: [
-      if (info.date.isNotEmpty) ('发行日期', info.date),
+      if (info.date.isNotEmpty) ('上市时间', info.date),
       if (info.duration.isNotEmpty) ('长度', info.duration),
-      if (info.maker.isNotEmpty) ('制作商', info.maker),
+      if (info.maker.isNotEmpty) ('片商', info.maker),
     ],
   );
   return (drama: drama, detail: detail);
