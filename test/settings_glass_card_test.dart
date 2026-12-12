@@ -63,8 +63,8 @@ void main() {
     final delegate =
         grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
     expect(delegate.crossAxisCount, 2);
-    // 11 个分类一件不丢（大屏口径下全部构建）。
-    expect(find.byType(SettingsGlassCard), findsNWidgets(11));
+    // 12 个分类一件不丢（原 11 个＋WASM 书源插件入口，大屏口径下全部构建）。
+    expect(find.byType(SettingsGlassCard), findsNWidgets(12));
     for (final title in [
       '外观',
       '阅读',
@@ -75,6 +75,7 @@ void main() {
       '站源',
       '书源',
       '数据',
+      '书源插件（WASM）',
       '服务',
       '关于',
     ]) {
