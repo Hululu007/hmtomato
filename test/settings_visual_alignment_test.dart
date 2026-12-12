@@ -8,6 +8,7 @@ import 'package:fqapp/pages/settings_page.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/widgets/home/home_back_button.dart';
 import 'package:fqapp/widgets/series_detail/moyi_detail_theme.dart';
+import 'package:fqapp/widgets/settings/settings_glass_card.dart';
 import 'package:fqapp/widgets/settings/settings_widgets.dart';
 import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import 'package:fqapp/widgets/xp/xp_window_kit.dart';
@@ -41,29 +42,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder rowOf(String label) =>
-      find.ancestor(of: find.text(label), matching: find.byType(SettingsRow));
+  Finder cardOf(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.byType(SettingsGlassCard),
+  );
 
   // 设置页已按魔蚁设计全走深紫底：图标砖、图标、尾部值都用 moyi 值，
   // 不再走 HomePalette 浅色板（旧断言已随魔蚁化失效）。
-  testWidgets('设置首页分类行统一使用 moyi 图标砖，尾部值用 moyi 次要字', (tester) async {
+  testWidgets('设置首页分类两列玻璃卡，尾部值用 moyi 次要字', (tester) async {
     await pumpSettings(tester);
 
     // 设置首页现 11 个分类行（直播批加「直播设置」时已变 11 但此处
     // 没跟改、B8 再加「关于」变 12；播放器内嵌改造批按用户令摘除
     // 「直播设置」整类、播放设置收进播放器内嵌菜单，变 11）。
-    expect(find.byType(SettingsRow), findsNWidgets(11));
-    final tile = tester.widget<Container>(
-      find.descendant(of: rowOf('外观'), matching: find.byType(Container)).first,
-    );
-    expect(
-      (tile.decoration! as BoxDecoration).color,
-      moyiSheetCardFill,
-    );
+    // 2026-12-12 用户令：分类不用列表，两列马卡龙玻璃卡；
+    // 800×600 画布下网格懒构建，只断言已建卡与首卡配色。
+    expect(find.byType(SettingsGlassCard), findsWidgets);
+    final card = tester.widget<SettingsGlassCard>(cardOf('外观'));
+    expect(card.palette.gradientStart, const Color(0xFFCDE7F5));
+    expect(card.palette.gradientEnd, const Color(0xFFF6C9DD));
     final icon = tester.widget<Icon>(
-      find.descendant(of: rowOf('外观'), matching: find.byType(Icon)).first,
+      find.descendant(of: cardOf('外观'), matching: find.byType(Icon)).first,
     );
-    expect(icon.color, moyiGold);
+    expect(icon.color, Colors.white);
 
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
@@ -75,18 +76,16 @@ void main() {
   // 故图标砖、图标、尾部值与浅色模式一致走 moyi 值；纯黑白退化是未做
   // 的设计缺口（见收尾备注），不在本轮改——不要把断言改回白底黑字，
   // 那在深紫底上不可读。
-  testWidgets('墨水屏下分类图标砖、图标、尾部值与浅色模式一致走 moyi 值', (tester) async {
+  testWidgets('墨水屏下分类玻璃卡与浅色模式一致，尾部值走 moyi 值', (tester) async {
     einkModeNotifier.value = true;
     await pumpSettings(tester, eink: true);
 
-    final tile = tester.widget<Container>(
-      find.descendant(of: rowOf('外观'), matching: find.byType(Container)).first,
-    );
-    expect((tile.decoration! as BoxDecoration).color, moyiSheetCardFill);
+    final card = tester.widget<SettingsGlassCard>(cardOf('外观'));
+    expect(card.palette.gradientStart, const Color(0xFFCDE7F5));
     final icon = tester.widget<Icon>(
-      find.descendant(of: rowOf('外观'), matching: find.byType(Icon)).first,
+      find.descendant(of: cardOf('外观'), matching: find.byType(Icon)).first,
     );
-    expect(icon.color, moyiGold);
+    expect(icon.color, Colors.white);
 
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
@@ -103,8 +102,8 @@ void main() {
     // 点不到（38h：tap 落点 Offset(97.3, 609.0) 超出视口）；先滚进视口再点。
     // ensureVisible 只改滚动偏移，几何要 pump 一帧才更新，不 pump 的话
     // tap 仍按旧坐标 609 去点（实测）。
-    await tester.ensureVisible(find.text('数据'));
-    await tester.pump();
+    await tester.scrollUntilVisible(find.text('数据'), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('清空历史'));

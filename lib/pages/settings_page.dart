@@ -30,6 +30,7 @@ import '../cloud_drive/cloud_drive_screen.dart';
 import '../cloud_drive/pan_scrape_auto_queue.dart';
 import '../cloud_drive/pan_scrape_settings.dart';
 import '../cloud_drive/pan_scrape_settings_page.dart';
+import '../widgets/settings/settings_glass_card.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/series_detail/moyi_detail_theme.dart';
 import 'api_service_page.dart';
@@ -53,8 +54,9 @@ import 'package:fqapp/widgets/xp/xp_dialog.dart';
 import '../widgets/xp/xp_window_kit.dart';
 import '../widgets/xp/xp_dialog_shell.dart';
 
-/// Settings home: a list of category entries (PiliPlus multi-level
-/// navigation). Each category opens its own CommonSetting-style page.
+/// Settings home: two-column macaron glass category cards (user order
+/// 2026-12-12, colors after the reference screenshots). Each category
+/// opens its own CommonSetting-style page; desktop keeps its body.
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
@@ -346,22 +348,25 @@ class SettingsPage extends StatelessWidget {
       title: '设置',
       body: isWindowsDesktop
           ? DesktopSettingsBody(categories: categories)
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              children: [
-                SettingsGroupCard(
-                  children: [
-                    for (final cat in categories)
-                      SettingsRow(
-                        icon: cat.icon,
-                        iconTile: true,
-                        title: cat.title,
-                        subtitle: cat.subtitle,
-                        onTap: () => _openCategory(context, cat),
-                      ),
-                  ],
-                ),
-              ],
+          : GridView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: 1.32,
+              ),
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                final cat = categories[index];
+                return SettingsGlassCard(
+                  icon: cat.icon,
+                  title: cat.title,
+                  subtitle: cat.subtitle,
+                  palette: settingsGlassPaletteAt(index),
+                  onTap: () => _openCategory(context, cat),
+                );
+              },
             ),
     );
   }

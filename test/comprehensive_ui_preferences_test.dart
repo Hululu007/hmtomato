@@ -83,8 +83,8 @@ void main() {
     // 后面的「清空历史」就找不到（38h）；先滚进视口再点。
     // ensureVisible 只改滚动偏移，几何要 pump 一帧才更新，不 pump 的话
     // tap 仍按旧坐标去点（实测）。
-    await tester.ensureVisible(find.text('数据'));
-    await tester.pump();
+    await tester.scrollUntilVisible(find.text('数据'), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('清空历史'));
