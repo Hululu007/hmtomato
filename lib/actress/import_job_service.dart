@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../services/app_log.dart';
+import '../services/db_write_gate.dart';
 import '../services/import_debug_log.dart';
 import '../services/import_failure_record.dart';
 import '../services/import_memory_pragmas.dart';
@@ -335,6 +336,9 @@ class ImportJobService {
       phase: ImportJobPhase.running,
       sourceName: sourceName,
     );
+    // 刮削侧批量写让路（12.90）：导入期间 strm 同步排队，
+    // 不与导入/读库抢 sqflite 通道。
+    DbWriteGate.importRunning = true;
     await _writeMarker(sourceName);
     unawaited(_foreground.start('正在导入数据库：$sourceName'));
     // 前台服务起没起来异步确认（回执＋轮询服务自报）：结果
@@ -409,6 +413,8 @@ class ImportJobService {
       state.value = terminal;
       await _persistLastResult(terminal);
       unawaited(_foreground.stop(success: false, text: '数据库导入失败'));
+    } finally {
+      DbWriteGate.importRunning = false;
     }
     return true;
   }

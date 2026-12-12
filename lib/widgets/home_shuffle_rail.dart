@@ -350,6 +350,13 @@ MediaItem _shuffleItem(DramaSiteItem item, SourceEntry entry) => MediaItem(
 /// 只取刮到成果的视频条目（非文件夹、带原文件名可直达），
 /// 成人分类在 18 开关关时不进。source 打 engine:cloud:<盘>，
 /// ep 带原文件名供主页种条目直达详情。
+/// 刮削推荐候选池进程级缓存（12.90 提速）：组墙是全量
+/// O(n) 主 isolate 计算，首页每次刷新都重组会堵住切页与
+/// 演员库首屏。缓存键 = 记录数 + 最新记录时刻 + 18 开关，
+/// 没变就复用候选池、只重新打散取样。
+List<MediaItem>? _scrapedPoolCache;
+String _scrapedPoolKey = '';
+
 Future<List<MediaItem>> loadScrapedRecommendItems({
   Random? rng,
   int limit = 6,
@@ -359,6 +366,17 @@ Future<List<MediaItem>> loadScrapedRecommendItems({
     final records =
         await PanScrapeAutoQueue.sharedCacheFor(settings).allRecords();
     if (records.isEmpty) return const [];
+    var latestAt = 0;
+    for (final record in records.values) {
+      if (record.atMs > latestAt) latestAt = record.atMs;
+    }
+    final poolKey =
+        '${records.length}|$latestAt|${MidnightGate.activated.value}';
+    final cachedPool = _scrapedPoolCache;
+    if (cachedPool != null && _scrapedPoolKey == poolKey) {
+      final sample = [...cachedPool]..shuffle(rng ?? Random());
+      return sample.take(limit).toList(growable: false);
+    }
     final scope = <String>{
       for (final key in records.keys)
         if (key.contains('|')) key.split('|').first,
@@ -382,9 +400,9 @@ Future<List<MediaItem>> loadScrapedRecommendItems({
                 !adultCategories.contains(entry.categoryId)) &&
             seen.add(entry.identityKey))
           entry,
-    ]..shuffle(rng ?? Random());
-    return [
-      for (final entry in entries.take(limit))
+    ];
+    final pool = [
+      for (final entry in entries)
         MediaItem(
           id: entry.itemId,
           title: entry.title,
@@ -397,6 +415,10 @@ Future<List<MediaItem>> loadScrapedRecommendItems({
           source: 'engine:cloud:${entry.providerId}',
         ),
     ];
+    _scrapedPoolCache = pool;
+    _scrapedPoolKey = poolKey;
+    final sample = [...pool]..shuffle(rng ?? Random());
+    return sample.take(limit).toList(growable: false);
   } catch (_) {
     return const [];
   }

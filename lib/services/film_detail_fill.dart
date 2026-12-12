@@ -228,6 +228,7 @@ Future<FilmDetailFill> fillFilmDetailByCode({
       stillsWebFetch == null &&
       dbHandle == null &&
       javlibraryFetch == null;
+  FilmDetailFill? overlayPartial;
   if (useOverlay) {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -236,7 +237,16 @@ Future<FilmDetailFill> fillFilmDetailByCode({
         final cached = FilmDetailFill.fromJson(
           jsonDecode(raw) as Map<String, dynamic>,
         );
-        if (!cached.isEmpty) return cached;
+        // 核心字段齐（演员/厂商/剧照/简介任一在场）才算命中
+        // 直接回；残份（只剩磁力/封面等）不算命中，重跑真
+        // 链路补齐，残份在合成时作兜底合并。
+        final coreHit =
+            cached.cast.isNotEmpty ||
+            cached.maker.isNotEmpty ||
+            cached.stills.isNotEmpty ||
+            cached.synopsis.isNotEmpty;
+        if (coreHit) return cached;
+        if (!cached.isEmpty) overlayPartial = cached;
       }
     } catch (_) {
       // 覆盖层读不到就走真链路，不挡补全。
@@ -292,6 +302,8 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     var date = '';
     var tags = const <String>[];
     var magnets = const <String>[];
+    var dbCast = const <FilmFillCast>[];
+    var dbStills = const <String>[];
     try {
       final search = await handle({
         'op': 'search',
@@ -328,6 +340,29 @@ Future<FilmDetailFill> fillFilmDetailByCode({
               }
               // 磁力是补全项之一：detail 自带的 magnetUrls 全
               // 量原样带走（去重保序），页面磁力区只认这一份。
+              // 演员表（名字+头像）与库内剧照一并带走：此前
+              // 反查路只取简介/封面/标签/磁力，库里明明有
+              // 演员与剧照却没进补全（12.90 详情资料缺口）。
+              final rawCast = item['actressInfo'];
+              if (rawCast is List) {
+                dbCast = [
+                  for (final row in rawCast)
+                    if (row is Map &&
+                        (row['name'] ?? '').toString().trim().isNotEmpty)
+                      FilmFillCast(
+                        name: (row['name'] ?? '').toString().trim(),
+                        avatar: (row['avatar'] ?? '').toString().trim(),
+                      ),
+                ];
+              }
+              final rawStills = item['stills'];
+              if (rawStills is List) {
+                dbStills = [
+                  for (final url in rawStills)
+                    if (url.toString().trim().isNotEmpty)
+                      url.toString().trim(),
+                ];
+              }
               final rawMagnets = item['magnetUrls'];
               if (rawMagnets is List) {
                 final seen = <String>{};
@@ -351,6 +386,8 @@ Future<FilmDetailFill> fillFilmDetailByCode({
       date: date,
       tags: tags,
       magnets: magnets,
+      cast: dbCast,
+      stills: dbStills,
     );
   }();
 
@@ -370,12 +407,16 @@ Future<FilmDetailFill> fillFilmDetailByCode({
   var series = '';
   var maker = '';
   var director = '';
+  var javdbSynopsis = '';
   final javdbCast = <FilmFillCast>[];
   final movie = javdb?.movie;
   final extra = javdb?.extra;
   if (extra != null) {
     score = extra.score;
     scoreCount = extra.scoreCount;
+    // JavDB 详情自带简介此前整字段丢弃（12.90 缺口）：收进
+    // 简介候选，本地库简介更长时仍取本地。
+    javdbSynopsis = extra.synopsis.trim();
     cover = extra.poster;
     originTitle = extra.originTitle;
     tags = extra.tags;
@@ -493,10 +534,11 @@ Future<FilmDetailFill> fillFilmDetailByCode({
   if (releaseDate.isEmpty) releaseDate = dbDetail.date;
   if (tags.isEmpty) tags = dbDetail.tags;
 
-  // ---- 简介：(b) 与 (c) 取更长的一份 ----
-  final synopsis = dbDetail.content.length > sameCode.content.length
+  // ---- 简介：本地两路与 JavDB 三份取最长的一份 ----
+  var synopsis = dbDetail.content.length > sameCode.content.length
       ? dbDetail.content
       : sameCode.content;
+  if (javdbSynopsis.length > synopsis.length) synopsis = javdbSynopsis;
 
   // ---- 番号元数据兜底：导演/制作商空位、年份、演员追加 ----
   if (codeMeta != null) {
@@ -528,6 +570,43 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     }
   }
 
+  // 本地库演员兜底：JavDB/元数据都没给演员时用库内演员表。
+  if (cast.isEmpty && dbDetail.cast.isNotEmpty) {
+    for (final person in dbDetail.cast) {
+      final key = actressNameKey(person.name);
+      if (key.isEmpty || !castKeys.add(key)) continue;
+      var avatar = person.avatar;
+      if (avatar.isEmpty) avatar = sameCode.avatarByKey[key] ?? '';
+      cast.add(FilmFillCast(name: person.name, avatar: avatar));
+    }
+  }
+  // 本地库剧照兜底：各在线路都无剧照时用库内剧照。
+  if (stills.isEmpty &&
+      onewkStills.isEmpty &&
+      ltxlibStills.isEmpty &&
+      javbusStills.isEmpty &&
+      javlibraryStills.isEmpty &&
+      dbDetail.stills.isNotEmpty) {
+    stills = dbDetail.stills.take(24).toList(growable: false);
+  }
+  // 覆盖层残份兜底合并：真链路这次没补到的字段用残份填，
+  // 不让重跑把已有资料洗掉。
+  final partial = overlayPartial;
+  if (partial != null) {
+    if (cover.isEmpty) cover = partial.cover;
+    if (synopsis.isEmpty) synopsis = partial.synopsis;
+    if (director.isEmpty) director = partial.director;
+    if (maker.isEmpty) maker = partial.maker;
+    if (series.isEmpty) series = partial.series;
+    if (releaseDate.isEmpty) releaseDate = partial.releaseDate;
+    if (durationText.isEmpty) durationText = partial.durationText;
+    if (score.isEmpty) score = partial.score;
+    if (originTitle.isEmpty) originTitle = partial.originTitle;
+    if (tags.isEmpty) tags = partial.tags;
+    if (cast.isEmpty) cast.addAll(partial.cast);
+    if (stills.isEmpty) stills = partial.stills;
+  }
+
   final result = FilmDetailFill(
     code: trimmedCode,
     cover: cover,
@@ -547,7 +626,9 @@ Future<FilmDetailFill> fillFilmDetailByCode({
     ltxlibStills: ltxlibStills,
     javbusStills: javbusStills,
     javlibraryStills: javlibraryStills,
-    magnets: dbDetail.magnets,
+    magnets: dbDetail.magnets.isNotEmpty
+        ? dbDetail.magnets
+        : (partial?.magnets ?? const []),
   );
   if (useOverlay && !result.isEmpty) {
     try {

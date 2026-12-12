@@ -77,7 +77,10 @@ class DramaSiteItem {
     this.category = '',
   });
 
-  bool get isFolder => kind == 'folder';
+  /// 目录卡判定：kind 声明 folder，或带 folderId（下钻目标）
+  /// 任一成立即目录卡——生产者漏填 kind 时 folderId 兜底，
+  /// 推荐/首页过滤不因单字段缺失漏进文件夹（12.90）。
+  bool get isFolder => kind == 'folder' || folderId.isNotEmpty;
   String get drillId => folderId.isNotEmpty ? folderId : id;
 
   /// [category] 的 TVBox 叫法别名，蜘蛛侧字段名对照用。
@@ -285,7 +288,7 @@ Future<List<DramaSiteItem>> loadSiteRelatedItems(
       // 推荐只推视频不推文件夹（12.89 用户令）：网盘 catalog
       // 首页全是文件夹卡（全部/最近接收/云下载…），不滤就整区
       // 都是文件夹；推荐不够就少推，不拿文件夹凑数。
-      if (item.kind == 'folder') continue;
+      if (item.isFolder) continue;
       if (!seen.add(item.id)) continue;
       out.add(item);
       if (out.length >= maxItems) break;

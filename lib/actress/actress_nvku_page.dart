@@ -1209,15 +1209,23 @@ class _ActressNvkuPageState extends State<ActressNvkuPage> {
       unawaited(_loadWorks(reset: true));
       return;
     }
-    final opened = await openActressWorkDrama(
-      context,
-      drama: drama,
-      database: widget.database ?? SqfliteActressDatabase.instance,
-      repository: widget.repository,
-      store: widget.store,
-    );
-    if (opened || !mounted) return;
-    await _playSiteForm(drama);
+    try {
+      final opened = await openActressWorkDrama(
+        context,
+        drama: drama,
+        database: widget.database ?? SqfliteActressDatabase.instance,
+        repository: widget.repository,
+        store: widget.store,
+      );
+      if (opened || !mounted) return;
+      await _playSiteForm(drama);
+    } catch (_) {
+      // 打开链抛错要诚实提示，不许点了没反应（12.90）。
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这部暂时打不开，请重试')));
+    }
   }
 
   /// 站源形态直进播放器（原点卡行为）：只剩提不出番号的

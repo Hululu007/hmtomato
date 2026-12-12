@@ -519,7 +519,14 @@ class _ActressListPageState extends State<ActressListPage> {
     // 落盘名单缓存先读进内存（2026-11-30 列表缓存令）：
     // 冷启后第一次进名单页，进程级缓存是空的，落盘份在
     // 这里接上——命中就不查库、不重拉合并。
-    await NvkuEntryCache.ensureDiskLoaded();
+    // 落盘缓存读带超时（12.90）：磁盘/通道慢时不堵名单首
+    // 屏，超时直接查库（缓存晚到只惠及下次进页）。
+    try {
+      await NvkuEntryCache.ensureDiskLoaded()
+          .timeout(const Duration(milliseconds: 600));
+    } catch (_) {
+      // 超时/读失败都继续查库，不整页转圈干等。
+    }
     if (!mounted || generation != _generation) return;
     if (_restorePersonsFromEntryCache()) return;
     // 2026-11-22 用户令最终口径：库缺失/空库不再自动生成（不灌

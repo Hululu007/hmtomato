@@ -32,6 +32,7 @@ import '../services/api_client.dart';
 import '../services/backend_transport.dart';
 import '../services/drama_site_content.dart' show DramaSiteItem;
 import '../services/detail_stills_resolver.dart';
+import '../services/detail_related_items.dart';
 import '../services/film_detail_fill.dart';
 import '../services/review_aggregate.dart' show ShortReview;
 import '../services/hongguo_seasons.dart';
@@ -124,6 +125,7 @@ class SeriesDetailPage extends StatefulWidget {
     this.onFilmCategoryTap,
     this.siteSearchLoader,
     this.filmFillLoader,
+    this.detailRelatedLoader,
     this.shortReviewsLoader,
     this.tmdbDetailLoader,
     this.engineSiteId = '',
@@ -265,6 +267,15 @@ class SeriesDetailPage extends StatefulWidget {
   final Future<FilmDetailFill> Function(String code, CodeMeta? meta)?
   filmFillLoader;
 
+  /// 关联推荐加载器（测试缝，12.90）：非空时页面用它代替直调
+  /// `loadDetailRelatedItems`；生产为空走真服务（本地库同女优
+  /// 优先、JavDB 相关补位）。参数是番号与演员名表。
+  final Future<List<DramaSiteItem>> Function(
+    String code,
+    List<String> actressNames,
+  )?
+  detailRelatedLoader;
+
   /// 短评聚合加载器（测试缝）；生产为空走共享聚合服务
   /// （JavDB 网页 / JavLibrary / 站内评论三源去重）。
   final Future<List<ShortReview>> Function(String code)? shortReviewsLoader;
@@ -372,6 +383,13 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   List<DramaSiteItem> _relatedItems = const [];
   bool _relatedDone = false;
   bool _relatedStarted = false;
+
+  /// 关联推荐（12.90 用户令）：本地库同女优/同类 + JavDB
+  /// 相关作品，带封面的真作品。非空时推荐视频区取前 6、
+  /// 相关推荐区取接下来 6，本站目录推荐整块让位——不拿
+  /// 文件夹/分类卡凑数。补全落定后按番号+演员名取一次。
+  List<DramaSiteItem> _dbRelatedItems = const [];
+  bool _dbRelatedStarted = false;
 
   /// 详情页「作品」区：全量（不设 12 张上限），点卡进作品详情页。
   List<DramaSiteItem> _worksItems = const [];
@@ -593,9 +611,46 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _fill = fill;
         _fillSettled = true;
       });
+      unawaited(_loadDbRelated());
     } catch (_) {
       if (!mounted || generation != _fillGeneration) return;
       setState(() => _fillSettled = true);
+      unawaited(_loadDbRelated());
+    }
+  }
+
+  /// 关联推荐取数（12.90）：补全落定后按番号 + 演员名走
+  /// 本地库/JavDB 关联数据，只跑一次、失败整区不显。番号
+  /// 与演员都提不到就不取（短剧/非 JAV 不硬凑关联）。
+  Future<void> _loadDbRelated() async {
+    if (_dbRelatedStarted || !_isFilmSite) return;
+    // 测试缝对称：注入了假补全却没注入假关联时不跑真关联
+    // 取数（真链路带联网/库定时器，会污染假时钟用例）。
+    if (widget.filmFillLoader != null &&
+        widget.detailRelatedLoader == null) {
+      return;
+    }
+    final code = _resolveFillCode();
+    final actressNames = [for (final person in _mergedCast()) person.name];
+    if (code.isEmpty && actressNames.isEmpty) return;
+    _dbRelatedStarted = true;
+    try {
+      final loader = widget.detailRelatedLoader;
+      final items = loader != null
+          ? await loader(code, actressNames)
+          : await loadDetailRelatedItems(
+              code: code,
+              actressNames: actressNames,
+            );
+      if (!mounted) return;
+      setState(() {
+        _dbRelatedItems = items
+            .where((item) => !item.isFolder)
+            .take(12)
+            .toList(growable: false);
+      });
+    } catch (_) {
+      // 关联取不到整区不显，本站推荐兜底照旧。
     }
   }
 
@@ -631,6 +686,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
     final detailLoader = widget.siteDetailLoader;
     if (search == null) {
       if (mounted) setState(() => _fillSettled = true);
+      unawaited(_loadDbRelated());
       return;
     }
     try {
@@ -649,6 +705,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       }
       if (hit == null || detailLoader == null) {
         setState(() => _fillSettled = true);
+        unawaited(_loadDbRelated());
         return;
       }
       final hasGap =
@@ -658,6 +715,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
           _effectiveStills().isEmpty;
       if (!hasGap) {
         setState(() => _fillSettled = true);
+        unawaited(_loadDbRelated());
         return;
       }
       final detail = await detailLoader(hit.id);
@@ -667,9 +725,11 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
         _searchFillCover = hit!.cover;
         _fillSettled = true;
       });
+      unawaited(_loadDbRelated());
     } catch (_) {
       if (!mounted) return;
       setState(() => _fillSettled = true);
+      unawaited(_loadDbRelated());
     }
   }
 
@@ -824,7 +884,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       setState(() {
         // 推荐只推视频不推文件夹（12.89）：加载器已滤，这里再守一道。
         _recommendedItems = items
-            .where((item) => item.kind != 'folder')
+            .where((item) => !item.isFolder)
             .take(6)
             .toList(growable: false);
         _recommendedDone = true;
@@ -852,7 +912,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       for (final item in items) {
         if (item.id == widget.seriesId) continue;
         if (item.title.isEmpty) continue;
-        if (item.kind == 'folder') continue;
+        if (item.isFolder) continue;
         if (shown.contains(item.id)) continue;
         if (picked.any((other) => other.id == item.id)) continue;
         picked.add(item);
@@ -877,7 +937,10 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       final items = await _request(() => loader(widget.seriesId));
       if (!mounted) return;
       setState(() {
-        _worksItems = items;
+        // 作品区只出真作品，目录卡不进（12.90 同推荐口径）。
+        _worksItems = items
+            .where((item) => !item.isFolder)
+            .toList(growable: false);
         _worksDone = true;
       });
     } catch (_) {
@@ -2808,7 +2871,12 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 小卡片网格（与魔蚁 `_recommendedSection` 同一套列宽档）。
   /// 没回来或取不到时整块不占位，不留空白块；点卡片进详情页。
   Widget _filmRecommendedSection() {
-    if (!_recommendedDone || _recommendedItems.isEmpty) {
+    // 关联数据优先（12.90）：本地库/JavDB 真作品前 6；
+    // 关联为空才回本站同分类推荐（已滤目录卡）。
+    final items = _dbRelatedItems.isNotEmpty
+        ? _dbRelatedItems.take(6).toList(growable: false)
+        : _recommendedItems;
+    if (items.isEmpty || (_dbRelatedItems.isEmpty && !_recommendedDone)) {
       return const SizedBox.shrink(
         key: ValueKey('series-detail-recommended-section'),
       );
@@ -2817,7 +2885,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       sectionKey: 'series-detail-recommended-section',
       cardPrefix: 'film-recommended-card',
       title: '推荐视频',
-      items: _recommendedItems,
+      items: items,
     );
   }
 
@@ -2825,7 +2893,13 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
   /// 已展示的条目与当前这部，取 6 个，小卡片网格。
   /// 没回来或取不到时整块不占位，不留空白块；点卡片进详情页。
   Widget _filmRelatedSection() {
-    if (!_relatedDone || _relatedItems.isEmpty) {
+    // 关联数据接下来 6 条；关联已出但不够 7 条就少推，
+    // 不回本站首页目录凑（12.90 用户令）。关联为空才回
+    // 本站首页推荐（已滤目录卡）。
+    final items = _dbRelatedItems.isNotEmpty
+        ? _dbRelatedItems.skip(6).take(6).toList(growable: false)
+        : _relatedItems;
+    if (items.isEmpty || (_dbRelatedItems.isEmpty && !_relatedDone)) {
       return const SizedBox.shrink(
         key: ValueKey('series-detail-related-section'),
       );
@@ -2834,7 +2908,7 @@ class _SeriesDetailPageState extends State<SeriesDetailPage> {
       sectionKey: 'series-detail-related-section',
       cardPrefix: 'film-related-card',
       title: '相关推荐',
-      items: _relatedItems,
+      items: items,
     );
   }
 

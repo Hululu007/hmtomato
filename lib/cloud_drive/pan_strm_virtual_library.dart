@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../services/db_write_gate.dart';
 import 'pan_media_wall.dart';
 import 'pan_scrape_archive.dart' show panCategoryLabel;
 
@@ -140,25 +142,121 @@ class PanStrmVirtualLibrary {
     return db;
   }
 
+  /// 条目集指纹（纯函数）：条目没变时同步整段跳过——此前
+  /// 每次组墙都全表删+批量重插，刮削进行中墙频繁重组，
+  /// sqflite 写事务与演员库读库抢同一条平台通道，演员库
+  /// 首屏被堵转圈（12.90 用户报「读数据库变慢」定根之一）。
+  static String entriesFingerprint(List<PanStrmVirtualEntry> entries) {
+    var hash = 0x811c9dc5;
+    void mix(String text) {
+      for (final unit in text.codeUnits) {
+        hash ^= unit;
+        hash = (hash * 0x01000193) & 0x7fffffff;
+      }
+    }
+
+    for (final entry in entries) {
+      mix(
+        '${entry.itemKey}|${entry.title}|${entry.cover}|'
+        '${entry.categoryId}|${entry.maker}|${entry.code};',
+      );
+    }
+    return '${entries.length}:$hash';
+  }
+
+  static const _fingerprintKey = 'pan_strm_virtual_fingerprint_v1';
+  String? _lastFingerprint;
+
   /// 全量同步：以当前刮削成果为准重建表（新增进、已删清）。
-  /// 失败静默（虚拟库是组织层，不挡墙面与播放）。
+  /// 指纹没变直接跳过（不打开库、不写事务）。失败静默
+  /// （虚拟库是组织层，不挡墙面与播放）。
   Future<int> syncFromWall(PanMediaWallData wall) async {
+    // 导入进行中让路（12.90）：不写、不更新指纹，下次组墙
+    // 再同步，导入与演员库读不被批量写堵住。
+    if (DbWriteGate.importRunning) return -2;
     try {
       final entries = buildPanStrmVirtualEntries(wall);
+      final fingerprint = entriesFingerprint(entries);
+      var known = _lastFingerprint;
+      if (known == null) {
+        final prefs = await SharedPreferences.getInstance();
+        known = prefs.getString(_fingerprintKey);
+        _lastFingerprint = known;
+      }
+      if (known == fingerprint) return entries.length;
       final db = await _open();
       final now = DateTime.now().millisecondsSinceEpoch;
-      await db.transaction((txn) async {
-        await txn.delete(tableName);
-        final batch = txn.batch();
-        for (final entry in entries) {
-          batch.insert(
-            tableName,
-            entry.toRow(now),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await batch.commit(noResult: true);
-      });
+      // 增量分片写（12.90 隔离）：不再全表删+整批重插的
+      // 长写事务——只写新增/变化行、删消失行，每片 200
+      // 行一个小事务、片间 await 让行，演员库读不被一整
+      // 段写堵在 sqflite 队列后面。写只进本库文件
+      // pan_strm_virtual.db，导入库原文件一个字节不碰。
+      final existingRows = await db.query(
+        tableName,
+        columns: const [
+          'item_key',
+          'title',
+          'cover',
+          'category_id',
+          'maker',
+          'code',
+        ],
+      );
+      final existing = <String, String>{
+        for (final row in existingRows)
+          row['item_key'].toString():
+              '${row['title']}|${row['cover']}|'
+              '${row['category_id']}|${row['maker']}|${row['code']}',
+      };
+      final wantedKeys = <String>{};
+      final upserts = <PanStrmVirtualEntry>[];
+      for (final entry in entries) {
+        wantedKeys.add(entry.itemKey);
+        final signature =
+            '${entry.title}|${entry.cover}|'
+            '${entry.categoryId}|${entry.maker}|${entry.code}';
+        if (existing[entry.itemKey] != signature) upserts.add(entry);
+      }
+      final deletes = [
+        for (final key in existing.keys)
+          if (!wantedKeys.contains(key)) key,
+      ];
+      const chunkSize = 200;
+      for (var start = 0; start < deletes.length; start += chunkSize) {
+        final chunk = deletes.skip(start).take(chunkSize).toList();
+        await db.transaction((txn) async {
+          final batch = txn.batch();
+          for (final key in chunk) {
+            batch.delete(
+              tableName,
+              where: 'item_key = ?',
+              whereArgs: [key],
+            );
+          }
+          await batch.commit(noResult: true);
+        });
+      }
+      for (var start = 0; start < upserts.length; start += chunkSize) {
+        final chunk = upserts.skip(start).take(chunkSize);
+        await db.transaction((txn) async {
+          final batch = txn.batch();
+          for (final entry in chunk) {
+            batch.insert(
+              tableName,
+              entry.toRow(now),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          await batch.commit(noResult: true);
+        });
+      }
+      _lastFingerprint = fingerprint;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_fingerprintKey, fingerprint);
+      } catch (_) {
+        // 指纹落盘失败只影响下次冷启多同步一轮。
+      }
       return entries.length;
     } catch (_) {
       return -1;

@@ -21,6 +21,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: deprecated_member_use
+import 'package:sqflite/sqflite.dart' show Sqflite, SqfliteOptions;
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
 import 'dart:async';
@@ -105,6 +107,21 @@ Future<void> main() async {
   // 噪声里。因此整条启动流程收进同一个受保护的 Zone。
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // sqflite 安卓默认单线程池：所有库共用一条 FIFO 队列，
+    // 刮削侧 strm 虚拟库批量写会堵住演员库导入库的读
+    // （12.90 定根，用户报读库慢/作品打不开同一根）。扩到
+    // 4 线程：不同库并行、同库仍 FIFO（插件池实现保证），
+    // 写入与导入库读隔离。必须在任何开库之前设；失败不挡
+    // 启动（退回单线程老行为）。
+    try {
+      // ignore: deprecated_member_use
+      await Sqflite.devSetOptions(
+        // ignore: deprecated_member_use
+        SqfliteOptions()..androidThreadCount = 4,
+      );
+    } catch (_) {
+      // 非安卓/通道不可用时静默退回默认。
+    }
     // 网络容灾（DoH）先装再跑鉴权门：鉴权帖拉取走 package:http，
     // 此前 HttpOverrides 在鉴权之后才装，仓库/CF 在 DNS 污染网络下裸直连
     // 必挂、部分用户整页「鉴权异常」。只调装配顺序，不改鉴权源与判定。

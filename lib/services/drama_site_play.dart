@@ -3,8 +3,15 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../actress/actress_library_db.dart'
+    show ActressLibraryDbFallback;
+import '../actress/actress_work_detail_page.dart'
+    show ActressWorkDetailPage;
 import '../cloud_drive/cloud_drive_client.dart';
 import '../cloud_drive/cloud_drive_factory.dart';
+import '../actress/actress_adapter_repository.dart'
+    show XiuxianAppRepository;
+import 'detail_related_items.dart' show detailRelatedActressPrefix;
 import '../models/chapter_media.dart';
 import '../models/media_item.dart';
 import '../models/playlet_comment.dart';
@@ -1253,25 +1260,6 @@ Future<void> _openDramaSiteItem(
       : await SourceRegistry.instance.clientFor(siteId);
   if (!context.mounted) return;
   if (client == null) return;
-  // 通用 folder 下钻：女优/分类卡先进入作品网格，作品卡再走
-  // 本函数进标准详情。folderId 对 py/Java 是目录 URL
-  // （categoryContent 取作品），对海阔是 @rule 子页地址
-  // （catalog 内求值成网格）。
-  if (isGenericFolderDrillDown(item)) {
-    final rooted = FolderDrillContentClient(client, item.drillId, item.title);
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => SiteBrowsePage(
-          siteId: siteId,
-          siteName: item.title,
-          client: rooted,
-          initialCategoryId: item.drillId,
-        ),
-      ),
-    );
-    return;
-  }
   // 网盘文件夹下钻：文件夹条目不走详情/扣费，进钉死在该文件夹
   // 上的浏览页（rooted 客户端），标题用文件夹名，分类直接选中
   // 该文件夹；文件夹里的文件条目再点按走回本函数正常详情链。
@@ -1292,6 +1280,25 @@ Future<void> _openDramaSiteItem(
           client: rooted,
           initialCategoryId:
               '${CloudDriveContentClient.folderItemPrefix}$folderId',
+        ),
+      ),
+    );
+    return;
+  }
+  // 通用 folder 下钻：女优/分类卡先进入作品网格，作品卡再走
+  // 本函数进标准详情。folderId 对 py/Java 是目录 URL
+  // （categoryContent 取作品），对海阔是 @rule 子页地址
+  // （catalog 内求值成网格）。
+  if (isGenericFolderDrillDown(item)) {
+    final rooted = FolderDrillContentClient(client, item.drillId, item.title);
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SiteBrowsePage(
+          siteId: siteId,
+          siteName: item.title,
+          client: rooted,
+          initialCategoryId: item.drillId,
         ),
       ),
     );
@@ -1522,8 +1529,31 @@ Future<void> _openDramaSiteItem(
                 ),
               )
             : null,
-        onOpenRelatedFilm: (related) =>
-            openDramaSiteItem(context, siteId, related),
+        // 关联推荐（本地库/JavDB，id 打 actress: 前缀）点开走
+        // 演员库作品详情按番号入口（页内本地反查+在线搜线+
+        // 自动播）；本站推荐照旧回本站详情。
+        onOpenRelatedFilm: (related) {
+          if (related.id.startsWith(detailRelatedActressPrefix)) {
+            final code = related.id
+                .substring(detailRelatedActressPrefix.length)
+                .trim();
+            if (code.isEmpty) return;
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                settings: const RouteSettings(name: 'detail'),
+                builder: (_) => ActressWorkDetailPage.byCode(
+                  code: code,
+                  title: related.title,
+                  poster: related.cover,
+                  fallback: ActressLibraryDbFallback.shared,
+                  repository: XiuxianAppRepository.shared,
+                ),
+              ),
+            );
+            return;
+          }
+          openDramaSiteItem(context, siteId, related);
+        },
         // 影视区分类标签点按：站名取注册名（定制站）/ 站表名（内置站），
         // 查不到的站直接用站号作标题，不编假名。
         onFilmCategoryTap: (tag) => openFilmCategoryTag(

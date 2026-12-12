@@ -465,7 +465,11 @@ class ActressDbImportService {
           );
           return chunk;
         });
-        await sink.addStream(maybeGunzipStream(counted));
+        // 停滞超时（12.90）：60 秒没读到新块判定卡住，诚实
+        // 报错收尾，不许无限卡在「已处理 0 条」。
+        await sink.addStream(
+          maybeGunzipStream(counted.timeout(const Duration(seconds: 60))),
+        );
       } finally {
         await sink.close();
       }

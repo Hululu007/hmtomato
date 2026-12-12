@@ -174,11 +174,17 @@ class CloudDriveContentClient implements DramaSiteContentClient {
   DramaSiteItem _asItem(Drama drama) {
     _remember(drama);
     if (drama.isFolder) {
+      // kind/folderId 必须一并给（12.90 定根）：此前只编码
+      // id 前缀 + remark，kind 留空——所有按 kind/isFolder
+      // 滤目录卡的推荐/首页过滤对网盘文件夹全部失效，详情
+      // 页推荐区整区都是文件夹卡（用户 12.89 截图实报）。
       return DramaSiteItem(
         id: '$folderItemPrefix${drama.folderId}',
         title: drama.title,
         cover: drama.cover,
         remark: '文件夹',
+        kind: 'folder',
+        folderId: drama.folderId,
       );
     }
     return DramaSiteItem(

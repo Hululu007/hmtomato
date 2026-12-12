@@ -75,7 +75,12 @@ Future<void> openLocalActressWork(
   String? playableVodId;
   final service = FilmLibraryService(database: database);
   try {
-    final entries = await service.entriesForCodes([work.codeKey]);
+    // 库查询带超时（12.90 定根）：此前裸 await，库慢/被后台
+    // 写事务堵住时点卡毫无反应（用户报「一个打不开」）。
+    // 超时直接走按番号入口，详情页自己反查本地线路。
+    final entries = await service
+        .entriesForCodes([work.codeKey])
+        .timeout(const Duration(seconds: 3), onTimeout: () => const []);
     for (final row in jsonEntriesForWorkCode(entries, work.codeKey)) {
       if (row.playable) {
         playableVodId = row.vodId;
